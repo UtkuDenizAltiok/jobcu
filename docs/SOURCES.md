@@ -90,6 +90,14 @@ address (Recruitee's answers the same public `/api/offers/` there).
 `src/jobcu/data/employers.json` is the directory; `tools/check_employers.py` is its maintenance tool.
 Directory membership does not establish reachable vacancies or engineering recall.
 
+**Personio, 2026-12-01: titles the search words miss.** Personio's list gives every job's title
+and offices but no date; Jobcu opened only the pages of jobs whose title matched the search words
+and dropped the rest, and Personio gave no job in any search from early November to 1 December
+(Sungrow EMEA alone lists dozens). Like SuccessFactors, SmartRecruiters and Pinpoint, a job new on
+the list since its last reading (`listmemory`) now goes by its title to the person's AI, and its
+page is opened only if it keeps it; a page without a publication time keeps the first-sight day.
+The first reading after this change records each list; new titles come from the next search on.
+
 ## Access and protocol records
 
 ### TU Berlin's job exchange (Stellenticket) and Dynex Semiconductor — 2026-11-26
