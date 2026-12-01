@@ -173,7 +173,9 @@ def job_key(group: JobGroup) -> str:
 
 def job_point(group: JobGroup) -> Point | None:
     """Where the job is: a job site's coordinates if any, otherwise its town's centre, otherwise
-    the town the ad's own text names. A town the ad names goes before a place only a feed says."""
+    the town the ad's own text names. A town the ad names goes before a place only a feed says,
+    and the town the employer's own career site names before a job site's map point far from it
+    (`employers_town`)."""
     country = job_country(group)
     if country is None:
         return None
@@ -182,16 +184,40 @@ def job_point(group: JobGroup) -> Point | None:
         return Point(town.latitude, town.longitude, country, "town", town.name) if town else None
     if workplace_conflict(group):
         return None
+    stated = employers_town(group, country)
+    contradicted = False
     for copy in group.copies:
         if copy.latitude is not None and copy.longitude is not None and _counts(group, copy):
+            if stated is not None and group.source_kinds.get(copy.source) != "employer" and (
+                    place_list.km(stated.latitude, stated.longitude, copy.latitude,
+                                  copy.longitude) > HOME_TOWN_KM):
+                contradicted = True
+                continue
             town = place_list.locate(copy.location_text, country)
             return Point(copy.latitude, copy.longitude, country, "address",
                          town.name if town else copy.location_text)
+    if contradicted:
+        return Point(stated.latitude, stated.longitude, country, "town", stated.name)
     for text in job_places(group):
         town = place_list.locate(text, country)
         if town is not None:
             return Point(town.latitude, town.longitude, country, "town", town.name)
     return None
+
+
+def employers_town(group: JobGroup, country: str) -> place_list.Town | None:
+    """The one town the employer's own career site names for the job, or None.
+
+    A job site's map point far from it is that site's guess, not the workplace: Adzuna placed
+    Rowden's job at "Bristol, Somerset, BS34 6FE" (the employer's own page; Stoke Gifford, north
+    Bristol) at Stockland Bristol, a village near Bridgwater 46 km away, and the job was ruled out
+    at 933 minutes by public transport from Bristol (search 23)."""
+    own = [copy for copy in group.copies if group.source_kinds.get(copy.source) == "employer"]
+    if any(place_list.names_more_places(copy.location_text) for copy in own):
+        return None  # "Bristol (+2 others)": the job site's point may be another workplace
+    towns = _distinct([town for copy in own
+                       if (town := place_list.locate(copy.location_text, country)) is not None])
+    return towns[0] if len(towns) == 1 else None
 
 
 def _counts(group: JobGroup, copy) -> bool:

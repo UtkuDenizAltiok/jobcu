@@ -5,8 +5,12 @@ suitable jobs, then cost, then speed. Every item states why it matters and how t
 done. Implementation details belong in pull requests; current behavior is described in
 [ENGINEERING](ENGINEERING.md) and source evidence in [SOURCES](SOURCES.md).
 
-## Recently completed (October and November 2026)
+## Recently completed (October to December 2026)
 
+- A job site's map point far from the one town the employer's own career site names no longer
+  decides the travel time: a job site placed a Bristol job (the employer's page gave a north
+  Bristol postcode) at a village of a similar name 46 km away, and the job was ruled out at 933
+  minutes by public transport. A point inside the employer's town is still used as the address.
 - When Google refuses its half-price Flex processing, the work that can wait (title checks,
   scoring, requirement checks, reading look-up answers) goes through Google's Batch processing,
   also at half price, instead of at the normal price. Flex was refused at every attempt on a
