@@ -7,6 +7,7 @@ import httpx
 
 from jobcu.keystore import KeyStore
 from jobcu.keywords import SearchTerm
+from jobcu.placenames import OTHER
 from jobcu.sources import all_sources, eightfold
 from jobcu.sources.base import SourceContext, SourceReport
 from jobcu.sources.careers import Employer
@@ -71,7 +72,7 @@ def test_robots_rules_follow_the_standard_not_the_first_match():
     assert RobotsRules("User-agent: *\nDisallow:").allows("https://x.example/a")
 
 
-def test_opens_only_recent_jobs_whose_address_matches():
+def test_opens_only_recent_jobs_whose_address_matches_and_lists_the_others_by_address():
     opened = []
 
     def handler(request):
@@ -90,11 +91,69 @@ def test_opens_only_recent_jobs_whose_address_matches():
         EMPLOYER, context(handler), countries=["DE"], start=NOW - timedelta(hours=24),
         terms=[term("Power Electronics Engineer")]))
     assert opened == ["/careers/job/1-power-electronics-engineer-munich"]
-    job = jobs[0]
+    job, listed = jobs  # the old Dresden job is left out
+    # A title the words miss goes to the person's AI by its address's words, page unopened.
+    assert (listed.title, listed.location_text) == ("senior accountant munich",) * 2
+    assert listed.source_job_id == "jobs.example.com/2" and not listed.description_is_complete
     assert job.title == "Power Electronics Engineer (f/m/div)" and job.location_text == "Munich"
     assert job.source_job_id == "jobs.example.com/1" and job.company == "Example Semiconductors"
     assert job.date_precision == "exact" and job.description_is_complete
     assert job.closes_at == datetime(2027, 3, 22, 10, 39, 53, tzinfo=UTC)
+
+
+def test_a_job_the_ai_keeps_by_its_address_is_read_from_its_page():
+    from jobcu.sources.base import JobQuery
+    from jobcu.sources.careers import keep_job
+
+    opened = []
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text=ROBOTS)
+        if request.url.path == "/careers/sitemap.xml":
+            return httpx.Response(200, text=sitemap(
+                entry(7, "staff-engineer-product-application-m%C3%BCnchen"),
+                entry(8, "staff-engineer-test-engineering-singapore")))
+        opened.append(request.url.path)
+        return httpx.Response(200, text=page("Staff Engineer Product Application", "München"))
+
+    ctx = context(handler)
+    source = eightfold.EightfoldSource()
+    start = NOW - timedelta(hours=24)
+    query = JobQuery(["DE"], [], [term("Power Electronics Engineer")], 24, NOW)
+    kept = [found for listed in source.list_jobs(EMPLOYER, ctx, countries=["DE"], start=start,
+                                                 terms=query.terms)
+            if (found := keep_job(listed, EMPLOYER, query, start)) is not None]
+    # The Singapore job is abroad; the Munich one waits for the person's AI, unopened.
+    assert [job.title for job in kept] == ["staff engineer product application münchen"]
+    assert kept[0].title_unmatched and kept[0].country == "DE" and opened == []
+    full = source.load_details(kept[0], ctx)
+    assert opened == ["/careers/job/7-staff-engineer-product-application-münchen"]
+    assert full.title == "Staff Engineer Product Application" and full.location_text == "München"
+    assert full.source_job_id == kept[0].source_job_id and full.description_is_complete
+    assert full.date_precision == "exact"
+    # An ad read already is not asked for again.
+    assert source.load_details(full, ctx) is full and len(opened) == 1
+
+
+def test_the_page_s_country_decides_for_a_town_of_the_same_name_abroad():
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text=ROBOTS)
+        data = {"@type": "JobPosting", "title": "Plasma Etch Engineer",
+                "datePosted": NOW.isoformat(), "description": "<p>Etch.</p>",
+                "jobLocation": {"address": {"addressLocality": "Gloucester",
+                                            "addressRegion": "MA", "addressCountry": "US"}}}
+        return httpx.Response(
+            200, text=f'<script type="application/ld+json">{json.dumps(data)}</script>')
+
+    listed = eightfold.FoundJob(
+        source="eightfold", source_job_id="jobs.example.com/9", title="plasma etch engineer "
+        "gloucester ma", company="Example Semiconductors", location_text="plasma etch engineer "
+        "gloucester ma", country="GB",
+        url="https://jobs.example.com/careers/job/9-plasma-etch-engineer-gloucester-ma")
+    full = eightfold.EightfoldSource().load_details(listed, context(handler))
+    assert full.title == "Plasma Etch Engineer" and full.country == OTHER
 
 
 def test_the_directory_check_reads_places_from_the_addresses_alone():
