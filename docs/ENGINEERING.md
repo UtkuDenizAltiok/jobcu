@@ -26,7 +26,11 @@ happens before a new search is created or source collection begins, including wi
    search words, and refresh discovered employers when due. These readings are made once per
    profile with the careful model and effort (`reasoning_effort`); the many small steps (title
    check, scoring, structuring look-ups) use the everyday setting (`scoring_effort`), so a
-   cheaper everyday setting never changes which ads a search finds. A profile reading is used
+   cheaper everyday setting never changes which ads a search finds. Job sites match words
+   literally and each reading words its list a little differently, so words earlier readings of
+   the same documents and note wrote, and the newest lacks, follow its own for 60 days (up to 8
+   titles and 5 field words per language; `keywords.with_earlier_words`, table
+   `search_words_written`). A profile reading is used
    and kept only when complete (`profile.reading_problems`: at least one language and one wanted
    role, no entry holding several degrees or notes, and nothing lost against the last complete
    reading of the same documents and note by any model); otherwise it is asked for again, up to

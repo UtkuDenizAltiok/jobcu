@@ -340,6 +340,19 @@ MIGRATIONS: list[str] = [
     """
     ALTER TABLE profile_cache ADD COLUMN documents_key TEXT;
     """,
+    # 30: The search words the person's AI wrote for their documents (keywords.py), so a word an
+    # earlier reading wrote and a newer one drops keeps finding ads for a while: job sites match
+    # words literally, and each reading words its list a little differently.
+    """
+    CREATE TABLE search_words_written (
+        identity TEXT NOT NULL,
+        language TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        text TEXT NOT NULL,
+        written_at TEXT NOT NULL,
+        PRIMARY KEY (identity, language, text)
+    );
+    """,
 ]
 
 
