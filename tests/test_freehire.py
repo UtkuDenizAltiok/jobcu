@@ -98,6 +98,28 @@ def test_employer_originals_are_complete_ads_and_board_copies_are_not():
     assert search["open_within_days"] == "3"
 
 
+def test_an_ad_without_its_own_address_links_through_freehire_s_redirect(caplog):
+    # Since late November 2026 FreeHire's reads without a paid plan leave `url` empty and give
+    # `apply_url`, its redirect to the employer's page; a whole search's ads were left out.
+    go = "https://freehire.me/api/v1/go/{}?src=web"
+    jobs = [ad("a", url="", apply_url=go.format("a")),
+            ad("b", source="adzuna", url="", apply_url=go.format("b")),
+            ad("c", url="https://jobs.example.com/c"),
+            ad("d", url="", apply_url=""),  # applications on FreeHire itself: no page elsewhere
+            ad("e", url="", apply_url="https://elsewhere.example/go/e")]
+    with caplog.at_level("WARNING", logger="jobcu.sources.freehire"):
+        found = list(freehire.FreeHireSource().search(query(), context(answering(jobs))))
+    by_id = {job.source_job_id: job for job in found}
+    assert set(by_id) == {"a", "b", "c"}
+    assert by_id["a"].url == "https://freehire.me/api/v1/go/a?src=api"
+    # The redirect forwards to the employer's page but isn't its address.
+    assert by_id["a"].employer_url is None and by_id["a"].description_is_complete
+    assert by_id["b"].url == "https://freehire.me/api/v1/go/b?src=api"
+    assert not by_id["b"].description_is_complete
+    assert by_id["c"].url == by_id["c"].employer_url == "https://jobs.example.com/c"
+    assert "FreeHire: 2 of 5 ads came without a link and were left out" in caplog.text
+
+
 def test_without_its_source_list_every_ad_is_still_found_as_a_board_copy():
     jobs = [ad("a")]
     found = list(freehire.FreeHireSource().search(
