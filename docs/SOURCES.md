@@ -1001,6 +1001,14 @@ FreeHire had the same vacancy, read from Workday, with a 4,000-7,000-character a
 Jobcu now asks FreeHire for such ads, at most 60 a search, inside FreeHire's stated 120
 requests a minute and the person's choice to use FreeHire (its terms allow the API for one's
 own job search).
+
+**2026-12-01: the same ad from the employer's other career system.** In the next live search
+Workday's wd5 server hid its ads; 20 Workday copies stayed without an ad. FreeHire had 3 of them
+(4,000-11,000 characters), each read from another of the employer's own systems (Applied
+Materials' Eightfold site, without an address), which Jobcu didn't take: only a copy read from
+Workday counted. A copy FreeHire read from any system its source list names as employers' own
+(237 on 2026-12-01, every career system Jobcu reads among them) now counts too, matched by the
+same employer and title in the job's country; job boards' copies still don't.
 ### Source checks — 2026-10-30
 
 - **EURES** has a public search interface (`POST

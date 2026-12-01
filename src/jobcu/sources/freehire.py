@@ -154,7 +154,9 @@ class FreeHireSource(JobSource):
         except SourceError as exc:
             log.warning("FreeHire's source list wasn't read: %s", exc)
             return frozenset()
-        return frozenset(name for name in names if isinstance(name, str))
+        found = frozenset(name for name in names if isinstance(name, str))
+        _remember_employer_sources(found)
+        return found
 
     def _get(self, path: str, params: dict, budget: RequestBudget, ctx: SourceContext,
              one_search: bool = False) -> dict:
@@ -301,6 +303,15 @@ def _text(value) -> str:
 SAME_AD_REQUESTS = 60
 # A copy shorter than this is a summary, not the ad.
 SAME_AD_CHARS = 500
+# The sources FreeHire reads from employers' own career systems, from its source list as last
+# read (`FreeHireSource._original_sources`, at every search before the full ads are read).
+_employer_sources: frozenset[str] = frozenset()
+
+
+def _remember_employer_sources(found: frozenset[str]) -> None:
+    global _employer_sources
+    if found:
+        _employer_sources = found
 
 
 def same_ad(job: FoundJob, ctx: SourceContext) -> FoundJob | None:
@@ -308,8 +319,11 @@ def same_ad(job: FoundJob, ctx: SourceContext) -> FoundJob | None:
     won't show it to Jobcu: on 2026-11-27 Workday put every ad of its wd1 and wd3 servers behind a
     human check (never passed), and FreeHire, which reads Workday itself, had 7 of 8 such jobs with
     their whole ad. One request: the job's title in its country. The vacancy is matched by its own
-    address, else by employer and title, and only a copy FreeHire read from the same career system
-    counts. None when there is no such copy or FreeHire doesn't answer."""
+    address, else by employer and title. Only a copy from the same career system or from another of
+    the employer's own systems counts (FreeHire's source list says which are employers'): FreeHire
+    read Applied Materials' ad behind Workday's check from its Eightfold site (search 23), while a
+    job board's copy may be a summary or another firm's. None when there is no such copy or FreeHire
+    doesn't answer."""
     # Imported here: the duplicate rules import the sources.
     from jobcu.dedupe import normal_company, normal_title
 
@@ -323,14 +337,18 @@ def same_ad(job: FoundJob, ctx: SourceContext) -> FoundJob | None:
     except (httpx.HTTPError, ValueError, AttributeError):
         return None
     key = _address_key(job.url)
+    employers = _employer_sources
     for item in items if isinstance(items, list) else []:
-        if not isinstance(item, dict) or _text(item.get("source")) != job.source:
+        source = _text(item.get("source")) if isinstance(item, dict) else ""
+        if not source or not (source == job.source or source in employers):
             continue
         same = (key and _address_key(_text(item.get("url"))) == key) or (
             normal_company(html.unescape(_text(item.get("company")))) == normal_company(job.company)
             and normal_title(html.unescape(_text(item.get("title")))) == normal_title(job.title))
         description = html_to_text(_text(item.get("description")))
         if same and len(description) >= SAME_AD_CHARS:
+            log.info("Full ad from FreeHire's copy (%s) for a %s job whose own site hid it",
+                     source, job.source)
             return dataclasses.replace(job, description=description, description_is_complete=True)
     return None
 

@@ -217,7 +217,8 @@ cover that continuation, while usage is cumulative.
   earlier than the list's (`WorkdaySource._from_own_site`, `sitemaps.job_pages`). Otherwise,
   for a person who uses FreeHire, FreeHire's copy of the same vacancy (one request: the title in
   the job's country; the same address, or the same employer and title; only a copy read from
-  Workday itself, with a whole ad) gives the ad, at most 60 times a search
+  Workday itself or from another of the employer's own career systems, as FreeHire's source list
+  names them, with a whole ad) gives the ad, at most 60 times a search
   (`WorkdaySource._from_freehire`, `freehire.same_ad`).
 - Direct links: the employer's own page (an employer source's page, a supplied employer address, a
   page of an employer's application system, or the employer's posting found online) is marked

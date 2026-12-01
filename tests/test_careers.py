@@ -1507,6 +1507,47 @@ def test_workday_reads_an_ad_behind_a_check_from_freehire_s_copy_of_the_same_vac
     assert asked == [{"q": 'title:"Hardware Engineer"', "countries": "ie", "limit": "20"}]
 
 
+@pytest.mark.parametrize(("known", "used"), [
+    # FreeHire's source list names Eightfold among the employers' own systems.
+    (frozenset({"workday", "eightfold"}), True),
+    # Its list wasn't read in this run: only the same career system counts.
+    (frozenset(), False),
+])
+def test_workday_reads_an_ad_behind_a_check_from_the_employers_other_career_system(
+        monkeypatch, known, used):
+    # FreeHire kept the employer's ad from its other career site, without an address; the
+    # employer and the title are the same in the job's country.
+    monkeypatch.setattr(freehire, "_employer_sources", known)
+    copy = freehire_copy(source="eightfold", path="")
+    copy["url"] = ""
+    asked = []
+    ctx = context(freehire_handler([copy], asked), "workday")
+    board = employer("workday", "https://fakeco.wd5.myworkdayjobs.com/External")
+    source = wd.WorkdaySource()
+    [listed] = source.list_jobs(board, ctx, countries=["IE"], start=NOW - timedelta(days=7))
+    if not used:
+        with pytest.raises(Blocked):
+            source.load_details(listed, ctx)
+        return
+    full = source.load_details(listed, ctx)
+    assert full.description.startswith("The whole fictional ad as FreeHire keeps it.")
+    assert full.description_is_complete and full.source == "workday"
+
+
+def test_freehire_s_source_list_tells_which_copies_are_employers_own(monkeypatch):
+    from test_freehire import ad, answering, query
+    from test_freehire import context as freehire_context
+
+    monkeypatch.setattr(freehire, "_employer_sources", frozenset())
+    handler = answering([ad("a")], originals=("greenhouse", "eightfold"))
+    list(freehire.FreeHireSource().search(query(), freehire_context(handler)))
+    assert freehire._employer_sources == frozenset({"greenhouse", "eightfold"})
+    # A list that couldn't be read keeps the one read before.
+    failing = answering([ad("a")], facets_status=503)
+    list(freehire.FreeHireSource().search(query(), freehire_context(failing)))
+    assert freehire._employer_sources == frozenset({"greenhouse", "eightfold"})
+
+
 @pytest.mark.parametrize("case", ["job board's copy", "summary", "switched off", "spent"])
 def test_freehire_gives_no_ad_without_the_whole_ad_from_the_same_career_system(case):
     from jobcu.settings import Settings, save_settings
