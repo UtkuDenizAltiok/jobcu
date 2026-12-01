@@ -304,7 +304,8 @@ class GeminiAdapter(ProviderAdapter):
                 served = True
                 return answer
             except (_FlexRefused, _FlexLost) as failed:
-                log.info("Flex tried again and still unavailable; sending at the normal price: %s",
+                log.info("Flex tried again and still unavailable; sending %s: %s",
+                         "it by Batch" if batchable else "at the normal price",
                          failed.error.detail or failed.error.message)
         finally:
             # Any other failure (a lost connection while waiting) follows the normal retry rules,

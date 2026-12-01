@@ -315,6 +315,19 @@ def test_flex_is_tried_again_after_ten_minutes_and_taken_ends_the_batching(servi
     assert not client.batching()
 
 
+def test_a_request_flex_still_refuses_when_tried_again_goes_by_batch_and_says_so(service, caplog):
+    client, fake, posts, _ = service(batching=True)
+    adapter = client.adapter()
+    now = [5000.0]
+    adapter._clock = lambda: now[0]
+    adapter._flex_paused_at = now[0] - 600
+    with caplog.at_level("INFO", logger="jobcu.ai.gemini_adapter"):
+        assert ask(client).ok
+    assert [post.get("service_tier") for post in posts] == ["flex"] and len(fake.created) == 1
+    assert "Flex tried again and still unavailable; sending it by Batch" in caplog.text
+    assert "normal price" not in caplog.text
+
+
 def test_a_request_sent_to_wait_in_a_batch_stays_there_after_flex_is_served_again(service):
     # The client sent it to wait with many others; Flex being taken again meanwhile must not
     # turn the waiting requests into a burst of Flex requests.
