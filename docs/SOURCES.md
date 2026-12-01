@@ -97,6 +97,16 @@ and dropped the rest, and Personio gave no job in any search from early November
 the list since its last reading (`listmemory`) now goes by its title to the person's AI, and its
 page is opened only if it keeps it; a page without a publication time keeps the first-sight day.
 The first reading after this change records each list; new titles come from the next search on.
+**Eightfold, 2026-12-01: titles the search words miss.** Eightfold sites list each job in a sitemap
+whose addresses spell its title and town ("staff-engineer-product-application-munich"); Jobcu
+opened only the jobs whose address matched a search title. Employers name jobs their own way, and
+in every search from early November to 1 December Eightfold gave no job at all (Infineon,
+STMicroelectronics, Eaton, Qualcomm, Applied Materials and seven more). Recent jobs whose address
+the words miss now go to the person's AI with the other career-site titles; a page is opened
+only for a job it keeps, and the page's own country decides (Applied Materials' "gloucester ma"
+is in Massachusetts). Measured live with the last search's words: 4 jobs to look at in a 24-hour
+window (most of these employers' recent changes are outside Europe), 28 in seven days, with the
+sitemaps' 28 requests and no page opened before the AI's check.
 
 ## Access and protocol records
 
