@@ -462,6 +462,51 @@ def test_job_sites_coordinates_come_first():
     assert travel.job_point(group("Fürstenfeldbruck")).how == "town"
 
 
+def _copy(source, location, latitude=None, longitude=None, job_id="1"):
+    return FoundJob(source=source, source_job_id=job_id, url=f"https://{source}.test/{job_id}",
+                    title="Engineer", company="FakeCo", location_text=location, country="GB",
+                    latitude=latitude, longitude=longitude, posted_at=NOW, date_precision="exact")
+
+
+KINDS = {"feed": "aggregator", "career": "employer", "board": "job_board"}
+
+
+def test_the_employers_own_town_beats_a_job_sites_map_point_far_from_it():
+    # The feed put the job at a village of a similar name 46 km away; the employer's own career
+    # site says Bristol (north Bristol postcode).
+    job = JobGroup([_copy("feed", "Stockland Bristol, Bridgwater", 51.1857, -3.0900),
+                    _copy("career", "Bristol, Somerset, BS34 6FE", job_id="2")],
+                   source_kinds=KINDS)
+    point = travel.job_point(job)
+    assert (point.how, point.town) == ("town", "Bristol")
+    assert place_distance(point, "Bristol") < 1
+
+
+def test_a_job_sites_map_point_inside_the_employers_town_is_kept():
+    job = JobGroup([_copy("feed", "Bristol", 51.5050, -2.5600),
+                    _copy("career", "Bristol, BS34 6FE", job_id="2")],
+                   source_kinds=KINDS)
+    point = travel.job_point(job)
+    assert (point.how, point.latitude, point.longitude) == ("address", 51.5050, -2.5600)
+
+
+def test_a_job_sites_map_point_stays_when_the_employer_names_no_single_town():
+    for second in ("Bristol (+2 others)", "Leeds"):
+        job = JobGroup([_copy("feed", "Somewhere", 51.1857, -3.0900),
+                        _copy("career", "Bristol", job_id="2"),
+                        _copy("career", second, job_id="3")], source_kinds=KINDS)
+        assert travel.job_point(job).how == "address"
+    # A job board isn't the employer: its town doesn't overrule the feed's point either.
+    job = JobGroup([_copy("feed", "Somewhere", 51.1857, -3.0900),
+                    _copy("board", "Bristol", job_id="2")], source_kinds=KINDS)
+    assert travel.job_point(job).how == "address"
+
+
+def place_distance(point, name):
+    town = places.find(name, point.country)
+    return places.km(point.latitude, point.longitude, town.latitude, town.longitude)
+
+
 @pytest.mark.parametrize(("country", "expected"), [
     ("DE", "2026-09-23T08:30:00Z"), ("GB", "2026-09-23T09:30:00Z"),
     ("FI", "2026-09-23T07:30:00Z"),
