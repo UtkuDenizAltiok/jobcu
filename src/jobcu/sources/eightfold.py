@@ -8,21 +8,28 @@ page carries the standard job data (schema.org JobPosting): the exact posting ti
 the full ad and the closing date. Their robots.txt closes most of the site but explicitly allows
 `/careers` for every crawler.
 
-Jobcu reads the sitemap, keeps the jobs changed since the window began whose address matches
-the search words, and opens only those pages. The board is written "host/domain", for example
-"jobs.infineon.com/infineon.com".
+Jobcu reads the sitemap and keeps the jobs changed since the window began. It opens the pages of
+those whose address matches the search words; the others go by their address's words (title and
+town) to the person's AI with the other career-site titles the words miss, and a page is opened
+only for a job the AI keeps (`load_details`). Employers name their jobs their own way: in 23
+searches up to 1 December 2026 the search words matched no recent Infineon, STMicroelectronics or
+Eaton address ("staff engineer product application munich"), and Eightfold gave no job at all.
+The board is written "host/domain", for example "jobs.infineon.com/infineon.com".
 """
 
+import dataclasses
 import re
 import xml.etree.ElementTree as ElementTree
 from collections.abc import Iterator
 from datetime import timedelta
+from urllib.parse import unquote
 
 from jobcu.freshness import parse_iso
 from jobcu.jobposting import find_job_posting
 from jobcu.sources.base import FoundJob, SourceContext, SourceError
 from jobcu.sources.careers import CareerSystemSource, Employer
 from jobcu.sources.matching import term_matches
+from jobcu.sources.sitemaps import posting_country
 
 _NS = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
 _JOB = re.compile(r"/careers/job/(?P<id>\d+)-?(?P<slug>[^?]*)")
@@ -51,38 +58,49 @@ class EightfoldSource(CareerSystemSource):
             found = _JOB.search(url)
             if not found:
                 continue
-            words = found.group("slug").replace("-", " ").strip()
+            words = " ".join(unquote(found.group("slug")).replace("-", " ").split())
             changed = parse_iso((entry.findtext(f"{_NS}lastmod") or "").strip())
+            # The address's words name the title and the place ("staff engineer product
+            # application munich").
+            listed = FoundJob(source="eightfold", source_job_id=f"{host}/{found.group('id')}",
+                              url=url, title=words, company=employer.name, location_text=words)
             if start is None and terms is None:
-                # The directory check: the address's words say enough about the place.
-                yield FoundJob(source="eightfold", source_job_id=f"{host}/{found.group('id')}",
-                               url=url, title=words, company=employer.name,
-                               location_text=words)
+                yield listed  # the directory check: the address says enough about the place
                 continue
             if since and changed and changed < since:
                 continue
             if terms and not any(term_matches(term.text, words) for term in terms
                                  if term.kind == "job_title"):
+                # Its address's words go to the person's AI with the other titles the search
+                # words miss (careers.keep_job); its page waits until the AI keeps it.
+                yield listed
                 continue
-            job = self._job(url, found.group("id"), host, employer, ctx)
+            job = self._read(listed, ctx)
             if job is not None:
                 yield job
 
-    def _job(self, url: str, job_id: str, host: str, employer: Employer,
-             ctx: SourceContext) -> FoundJob | None:
+    def load_details(self, job: FoundJob, ctx: SourceContext) -> FoundJob:
+        """The page of a job listed by its address alone, once the person's AI kept it."""
+        if job.description_is_complete:
+            return job
+        return self._read(job, ctx) or job
+
+    def _read(self, job: FoundJob, ctx: SourceContext) -> FoundJob | None:
+        """The job with its page's title, place, dates and whole ad; None when the page has
+        no job data."""
         try:
-            posting = find_job_posting(self.get(url, ctx).text)
+            posting = find_job_posting(self.get(job.url, ctx).text)
         except SourceError:
             return None
         if posting is None or not posting.title:
             return None
-        return FoundJob(
-            source="eightfold",
-            source_job_id=f"{host}/{job_id}",
-            url=url,
+        return dataclasses.replace(
+            job,
             title=posting.title,
-            company=employer.name,
-            location_text=posting.location_text,
+            location_text=posting.location_text or job.location_text,
+            # The page's own country: an address's town can be another town of that name
+            # (Applied Materials' "gloucester ma" in Massachusetts read as Gloucester, England).
+            country=posting_country(posting) or job.country,
             posted_at=posting.date_posted,
             date_precision=("exact" if posting.date_has_time else "day")
             if posting.date_posted else "unknown",
