@@ -16,6 +16,9 @@ more) and from some job boards, with a public search API that needs no key. Chec
 - Copies FreeHire took from other job boards (Adzuna, Reed, EURES, XING, ...) carry that board's
   link and maybe only part of the ad. FreeHire's facets say which of its sources are employers'
   own systems; only their copies count as the complete ad on the employer's own page.
+- Links (its API reference, November 2026): reads without a paid plan leave `url` empty and give
+  `apply_url`, FreeHire's redirect that counts the click and forwards to the employer's page. An
+  ad's link is its `url` when set, else that redirect, marked as handed out by an API client.
 
 On 2026-11-02 a hardware engineering search's titles found 34 FreeHire ads in two days that
 Jobcu had searched; 22 had reached Jobcu through no other source, about a third of them relevant.
@@ -82,11 +85,24 @@ class FreeHireSource(JobSource):
     name = "FreeHire"
     kind = "aggregator"
     date_lag_hours = LAG_HOURS
+    answered = linkless = 0
 
     def search(self, query: JobQuery, ctx: SourceContext) -> Iterator[FoundJob]:
         searches = plan_searches(query.terms, query.countries)
         if not searches:
             return
+        # Ads in FreeHire's answers, and those without any link (left out): a change in its
+        # answers (2026-12-01: links moved from `url` to `apply_url`) shows here, not in silence.
+        self.answered = self.linkless = 0
+        try:
+            yield from self._search(query, ctx, searches)
+        finally:
+            if self.linkless:
+                log.warning("FreeHire: %d of %d ads came without a link and were left out",
+                            self.linkless, self.answered)
+
+    def _search(self, query: JobQuery, ctx: SourceContext,
+                searches: list[dict]) -> Iterator[FoundJob]:
         budget = RequestBudget(self.id, self.name, LIMITS)
         # Ads dated before the window never count (filters.py); they only show that a copy
         # found fresh elsewhere is a repost.
@@ -138,8 +154,13 @@ class FreeHireSource(JobSource):
             if not isinstance(items, list):
                 raise SourceError("FreeHire didn't answer with a job list.")
             for item in items:
-                if isinstance(item, dict) and (
-                        job := to_found_job(item, query.countries, originals)):
+                if not isinstance(item, dict):
+                    continue
+                self.answered += 1
+                if not (_text(item.get("url")).startswith(("https://", "http://"))
+                        or redirect_link(item)):
+                    self.linkless += 1
+                if job := to_found_job(item, query.countries, originals):
                     yield job
             total = (body.get("meta") or {}).get("total")
             if len(items) < PAGE_SIZE or (isinstance(total, int) and offset + PAGE_SIZE >= total):
@@ -213,8 +234,9 @@ def _phrase(text: str) -> str:
 def to_found_job(item: dict, searched: list[str], originals: frozenset[str]) -> FoundJob | None:
     identity = _text(item.get("public_slug"))
     title = html.unescape(_text(item.get("title")))
-    url = _text(item.get("url"))
-    if not identity or not title or not url.startswith(("https://", "http://")):
+    own = _text(item.get("url"))
+    url = own if own.startswith(("https://", "http://")) else redirect_link(item)
+    if not identity or not title or not url:
         return None
     reality = item.get("reality") if isinstance(item.get("reality"), dict) else {}
     if reality.get("fake_freshness") is True:
@@ -244,7 +266,8 @@ def to_found_job(item: dict, searched: list[str], originals: frozenset[str]) -> 
         description=html_to_text(_text(item.get("description"))),
         description_is_complete=original and bool(_text(item.get("description"))),
         work_mode=_WORK_MODES.get(_text(item.get("work_mode"))),
-        employer_url=url if original else None,
+        # FreeHire's redirect isn't the employer's own address, though it forwards there.
+        employer_url=url if original and url == own else None,
         closes_at=parse_closing(_text(item.get("application_deadline"))),
     )
 
@@ -295,6 +318,19 @@ def _country(location: str, listed, searched: list[str]) -> str | None:
 
 def _text(value) -> str:
     return value.strip() if isinstance(value, str) else ""
+
+
+# FreeHire's redirect to the employer's page; its API reference asks the client handing the link
+# out to name itself in `src` ("api" for an API client like Jobcu).
+REDIRECT = re.compile(r"^https://freehire\.me/api/v1/go/[^/?#\s]+")
+
+
+def redirect_link(item: dict) -> str:
+    """The ad's FreeHire redirect, `src=api`, or "" when it has none (an ad that takes
+    applications on FreeHire itself has no page elsewhere). On 2026-12-01 a 24-hour search's 207
+    FreeHire ads all came with an empty `url`; reading only `url` had left 194 of them out."""
+    match = REDIRECT.match(_text(item.get("apply_url")))
+    return f"{match.group(0)}?src=api" if match else ""
 
 
 # Full ads asked for in one search for jobs whose employer's own site hides them: a small share of

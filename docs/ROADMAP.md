@@ -7,6 +7,9 @@ done. Implementation details belong in pull requests; current behavior is descri
 
 ## Recently completed (October to December 2026)
 
+- FreeHire's ads are found again: its answers now carry each ad's link as its redirect to the
+  employer's page instead of the page's address, and Jobcu had left out every ad without an
+  address (194 of a 24-hour search's 207). A count of ads without any link is logged.
 - An ad Workday hides behind its human check is also taken from FreeHire's copy read from the
   employer's other career system (Applied Materials' Eightfold site), not only from its copy of
   Workday: 3 of the 20 Workday jobs without an ad in a live search had their whole ad there.
