@@ -754,12 +754,19 @@ def _learn_career_sites(run, settings, jobs, http) -> None:
             log.exception("Learning career sites from job links failed")
             return
         if added:
-            run.note(f"Jobcu found {len(added)} more employer{'s' if len(added) != 1 else ''}' "
-                     f"own job lists in the links of this search's jobs ({_listed(added)}). "
-                     "They are read from your next search on.")
+            run.note(learned_note(added))
 
     run.learning = threading.Thread(target=learn, name="learn-sites", daemon=True)
     run.learning.start()
+
+
+def learned_note(added: list[str]) -> str:
+    """The search's note about the employers' own job lists found in its jobs' links."""
+    if len(added) == 1:
+        return (f"Jobcu found one more employer's own job list in the links of this search's "
+                f"jobs ({added[0]}). It is read from your next search on.")
+    return (f"Jobcu found {len(added)} more employers' own job lists in the links of this "
+            f"search's jobs ({_listed(added)}). They are read from your next search on.")
 
 
 def _find_and_score(run, settings, client, keys, http, profile, plan, query, checkpoint) -> None:
