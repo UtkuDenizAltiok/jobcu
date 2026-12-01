@@ -445,6 +445,17 @@ def test_a_search_learns_sites_beside_its_steps_and_says_what_it_found(monkeypat
     assert "smartrecruiters" in asked["systems"] and "phenom" not in asked["systems"]
 
 
+def test_the_note_about_learned_lists_reads_well_for_one_and_for_several():
+    from jobcu.search import learned_note
+
+    assert learned_note(["Beacon Hospital"]) == (
+        "Jobcu found one more employer's own job list in the links of this search's jobs "
+        "(Beacon Hospital). It is read from your next search on.")
+    assert learned_note(["Beacon Hospital", "FakeCo"]).startswith(
+        "Jobcu found 2 more employers' own job lists in the links of this search's jobs "
+        "(Beacon Hospital, FakeCo")
+
+
 def test_another_address_of_a_list_jobcu_reads_is_not_learned_again(monkeypatch):
     from jobcu.sources.careers import save_found_employer
 
