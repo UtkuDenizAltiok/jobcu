@@ -7,6 +7,9 @@ done. Implementation details belong in pull requests; current behavior is descri
 
 ## Recently completed (October to December 2026)
 
+- An ad Workday hides behind its human check is also taken from FreeHire's copy read from the
+  employer's other career system (Applied Materials' Eightfold site), not only from its copy of
+  Workday: 3 of the 20 Workday jobs without an ad in a live search had their whole ad there.
 - A job site's map point far from the one town the employer's own career site names no longer
   decides the travel time: a job site placed a Bristol job (the employer's page gave a north
   Bristol postcode) at a village of a similar name 46 km away, and the job was ruled out at 933
