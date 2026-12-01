@@ -32,6 +32,9 @@ NEVER_READ = frozenset({
     "arbeitsagentur", "cv-library", "glassdoor", "google", "indeed", "jobleads", "jooble",
     "linkedin", "monster", "reed", "stepstone", "totaljobs", "xing", "ziprecruiter",
 })
+# Sites whose links only forward the browser to the employer's page and count the click
+# (FreeHire's /api/v1/go/ redirect): reading one first would count a second visit.
+FORWARDS_ONLY = frozenset({"freehire"})
 # Sites known to repeat ads: their own /apply address only passes people on. On any other site it
 # may be the application form itself, and the person should see the ad first. Learn4Good's
 # "Bewerben" is its own click-through address (`index.php?controller=job_page&action=click`):
@@ -156,7 +159,7 @@ def _may_read(url: str) -> bool:
         parts = urlsplit(url)
         host = (parts.hostname or "").lower().rstrip(".")
         if (parts.scheme not in {"http", "https"} or "." not in host or parts.username
-                or parts.password or _site_words(host) & NEVER_READ
+                or parts.password or _site_words(host) & (NEVER_READ | FORWARDS_ONLY)
                 or any(host == name or host.endswith("." + name) for name in APPLICATION_SYSTEMS)):
             return False
         return all(ipaddress.ip_address(address[4][0]).is_global

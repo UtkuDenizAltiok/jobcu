@@ -208,6 +208,9 @@ def test_too_large_a_page_keeps_the_link(monkeypatch):
     "https://www.arbeitsagentur.de/jobsuche/jobdetail/1",
     "https://fictional.wd1.myworkdayjobs.com/careers/job/1",
     "https://job-boards.greenhouse.io/fictional/jobs/1",
+    # FreeHire's redirect only forwards the browser and counts the click: read first, it would
+    # count twice.
+    "https://freehire.me/api/v1/go/hardware-engineer-fakeco-1a2b?src=api",
     "http://127.0.0.1:8765/api/health",
     "http://192.168.1.2/job",
     "http://localhost/job",

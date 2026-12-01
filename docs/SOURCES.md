@@ -978,6 +978,15 @@ merged. On 2026-11-02 its facets counted 229,817 open ads in Germany, 124,731 in
   Some of those systems Jobcu doesn't read itself (SmartRecruiters' interface admits only
   LinkedIn's crawler; its career pages are read for those who switch them on, below): Jobcu reads
   FreeHire's copy, and a click on such a link opens it as it is.
+- **Links (2026-12-01).** FreeHire's reads without a paid plan now leave `url` empty and give
+  `apply_url`, its redirect that counts the click and forwards to the employer's page (its API
+  reference, November 2026; the paid plans keep `url`). Jobcu read only `url`, so a 24-hour
+  search's 207 FreeHire ads gave 13 jobs: 194 were left out unnoticed. An ad's link is now `url`
+  when set, else that redirect (`src=api`, as the reference asks of a client handing links out);
+  Jobcu never requests it during a search, and a click opens it as it is (reading it first would
+  count a second click). The redirect isn't the employer's own address, so such a card shows
+  FreeHire's link until another source has the employer's page. Ads with no link at all are
+  counted in the log. Replayed: 86 jobs inside the window instead of 13.
 - **EURES titles.** German EURES copies are the Bundesagentur's vacancies with the agency's
   occupation added in brackets ("Senior Engineer (m/w/d) (Hardwareentwickler/in)": all 100 of a
   day's sample). Jobcu removes that bracket, so the copy matches the agency's own ad.
