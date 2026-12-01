@@ -10,6 +10,10 @@ done. Implementation details belong in pull requests; current behavior is descri
 - An ad Workday hides behind its human check is also taken from FreeHire's copy read from the
   employer's other career system (Applied Materials' Eightfold site), not only from its copy of
   Workday: 3 of the 20 Workday jobs without an ad in a live search had their whole ad there.
+- A job site's map point far from the one town the employer's own career site names no longer
+  decides the travel time: a job site placed a Bristol job (the employer's page gave a north
+  Bristol postcode) at a village of a similar name 46 km away, and the job was ruled out at 933
+  minutes by public transport. A point inside the employer's town is still used as the address.
 - When Google refuses its half-price Flex processing, the work that can wait (title checks,
   scoring, requirement checks, reading look-up answers) goes through Google's Batch processing,
   also at half price, instead of at the normal price. Flex was refused at every attempt on a
