@@ -18,7 +18,7 @@ If you need more help unpacking, follow [Apple's ZIP instructions](https://suppo
 or [Microsoft's ZIP instructions](https://support.microsoft.com/en-us/windows/experience/storage-filemanagement/zip-and-unzip-files).
 
 The folder contains the app and its guides. Your personal Jobcu data is stored separately.
-The owner's [license](../../LICENSE) applies to the application files.
+Jobcu is free and open source under the [MIT License](../../LICENSE).
 
 ## Start Jobcu
 
