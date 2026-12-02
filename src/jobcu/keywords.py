@@ -3,14 +3,18 @@
 Job sources can't read a CV, so Jobcu turns the profile into short job titles and
 field words, in English and in the job-ad languages of the countries searched.
 Successful word lists can be reused for the same profile, languages and generation request.
+Words an earlier reading of the same documents wrote and the newest one lacks are added after
+its own for a while (`with_earlier_words`).
 Users can see them in "Search details"; job collection and scoring stay fresh.
 """
 
+from collections import Counter
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from jobcu import preparation
+from jobcu import db, preparation
 from jobcu.ai.client import AIClient
 from jobcu.ai.schema import strict_json_schema
 from jobcu.countries import LANGUAGE_NAMES
@@ -19,6 +23,17 @@ from jobcu.profile import Profile
 LANGUAGES_PER_REQUEST = 5
 MAX_TITLES_PER_LANGUAGE = 16
 MAX_FIELD_WORDS_PER_LANGUAGE = 10
+# Each reading of the documents words its list a little differently, and job sites match words
+# literally, so the words a reading drops lose ads. On 2026-12-01 the Bundesagentur's last seven
+# days held 93 jobs that the words dropped between three readings found and the newest 46 words
+# didn't, among them "Absolventen (m/w/d) für die Schaltungsentwicklung" (only
+# "Schaltungsentwicklung" finds it) and "Hardware Entwickler für Embedded Elektronik" (only the
+# spelling "Hardware-Entwickler"). So the words earlier readings wrote are added after the newest
+# list's own, up to these many per language, until EARLIER_WORDS_DAYS after a reading last wrote
+# them.
+EARLIER_WORDS_DAYS = 60
+EARLIER_TITLES_PER_LANGUAGE = 8
+EARLIER_FIELD_WORDS_PER_LANGUAGE = 5
 
 
 LanguageCode = Literal[tuple(LANGUAGE_NAMES)]  # type: ignore[valid-type]
@@ -186,3 +201,37 @@ def tidy_terms(terms: list[SearchTerm], languages: list[str]) -> list[SearchTerm
         tidy.append(SearchTerm(text=text, language=term.language, kind=term.kind))
     order = {code: i for i, code in enumerate(languages)}
     return sorted(tidy, key=lambda t: (order[t.language], t.kind != "job_title"))
+
+
+def with_earlier_words(identity: str, terms: list[SearchTerm], languages: list[str],
+                       now: datetime | None = None) -> tuple[list[SearchTerm], int]:
+    """The search words, followed by those earlier readings of the same documents (`identity`)
+    wrote and this list lacks, and how many were added. This list's words are remembered for
+    the searches after it. Earlier words come after the list's own, so a source that can ask
+    only some words asks the newest first."""
+    now = now or datetime.now(UTC)
+    since = (now - timedelta(days=EARLIER_WORDS_DAYS)).isoformat(timespec="seconds")
+    with db.connect() as conn:
+        conn.executemany(
+            "INSERT INTO search_words_written (identity, language, kind, text, written_at) "
+            "VALUES (?, ?, ?, ?, ?) ON CONFLICT (identity, language, text) DO UPDATE SET "
+            "kind = excluded.kind, written_at = excluded.written_at",
+            [(identity, term.language, term.kind, term.text, now.isoformat(timespec="seconds"))
+             for term in terms])
+        rows = conn.execute(
+            "SELECT language, kind, text FROM search_words_written WHERE identity = ? "
+            "AND written_at >= ? ORDER BY written_at DESC, text", (identity, since)).fetchall()
+    have = {(term.language, term.text.casefold()) for term in terms}
+    limits = {"job_title": EARLIER_TITLES_PER_LANGUAGE,
+              "field_or_skill": EARLIER_FIELD_WORDS_PER_LANGUAGE}
+    counts: Counter = Counter()
+    earlier: list[SearchTerm] = []
+    for language, kind, text in rows:
+        key = (language, text.casefold())
+        if (language not in languages or kind not in limits or key in have
+                or counts[language, kind] >= limits[kind]):
+            continue
+        have.add(key)
+        counts[language, kind] += 1
+        earlier.append(SearchTerm(text=text, language=language, kind=kind))
+    return [*terms, *earlier], len(earlier)

@@ -7,6 +7,10 @@ done. Implementation details belong in pull requests; current behavior is descri
 
 ## Recently completed (October to December 2026)
 
+- Search words an earlier reading of the same documents wrote keep finding ads when a newer
+  reading words its list differently: the words dropped between three readings found 93 of the
+  Bundesagentur's week of jobs that the newest list missed, among them a graduate circuit-design
+  role only "Schaltungsentwicklung" finds.
 - Personio career sites send titles the search words miss to the person's AI when the job is new
   on the list, like other undated career sites, instead of dropping them (Personio had given no
   job in any search since early November).

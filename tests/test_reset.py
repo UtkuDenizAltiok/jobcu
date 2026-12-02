@@ -63,6 +63,8 @@ def populated(temporary_data_dir):
         conn.execute("INSERT INTO list_readings VALUES ('example','board','2026-10-09')")
         conn.execute("INSERT INTO gone_lists VALUES "
                      "('example','board','2026-10-09','2026-10-16')")
+        conn.execute("INSERT INTO search_words_written VALUES "
+                     "('documents','en','job_title','Staff Nurse','2026-10-09')")
         conn.execute("INSERT INTO ai_usage (search_id,step,provider,model,input_tokens,"
                      "output_tokens,cached_input_tokens,reasoning_tokens,web_searches) "
                      "VALUES (7,'scoring','openai_compatible','fictional-model',100,20,0,0,0)")

@@ -54,7 +54,7 @@ from jobcu.documents import DocumentError
 from jobcu.filters import REASONS, apply_rules, fails_a_condition, leaves_for_job_type
 from jobcu.freshness import window_start
 from jobcu.keystore import KeyStore
-from jobcu.keywords import generate_search_words_reusing
+from jobcu.keywords import generate_search_words_reusing, with_earlier_words
 from jobcu.location import (
     ConditionEdit,
     LocationPlan,
@@ -64,7 +64,7 @@ from jobcu.location import (
     interpret_location_reusing,
     needs_checking,
 )
-from jobcu.profile import Profile, progress_detail, read_profile_reusing
+from jobcu.profile import Profile, documents_key, progress_detail, read_profile_reusing
 from jobcu.relevance import quick_pass, screen_titles
 from jobcu.settings import SearchForm, load_settings, save_settings
 from jobcu.sources import accepted_terms, career_sources, disabled_sources
@@ -606,12 +606,16 @@ def run_search(run: SearchRun) -> None:
             cv_text, cover_letter_text, run.form.about_you, run.form.location_text,
         ),
     )
+    terms, earlier = with_earlier_words(
+        documents_key(cv_text, cover_letter_text, run.form.about_you), terms, languages)
     run.set_result("search_words", [term.model_dump() for term in terms])
     run.set_result("languages", [{"code": c, "name": LANGUAGE_NAMES[c]} for c in languages])
     run.set_result("country_names", names)
     detail = f"{len(terms)} search words in {len(languages)} languages"
     if reused:
         detail += " · Using saved search words"
+    if earlier:
+        detail += f" · {earlier} kept from earlier readings of your documents"
     run.update("search_words", "done", detail)
     checkpoint()
 
