@@ -36,6 +36,9 @@ For isolated startup checks, set `JOBCU_DATA_DIR` to a disposable directory outs
 checkout, `JOBCU_NO_BROWSER=1` and `JOBCU_SELFTEST=1`. Normal app port: 8765; preview port: 8799.
 
 
+Jobcu is open source under the [MIT License](LICENSE); contributions are accepted under the same
+licence.
+
 ## Private data
 
 Jobcu stores private data outside the checkout, using the platform data directory unless

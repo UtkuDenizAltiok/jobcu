@@ -7,4 +7,4 @@ try:
 except PackageNotFoundError:  # running from a plain source folder
     __version__ = "0.0.0"
 
-COPYRIGHT = "© Utku Deniz Altiok. All rights reserved."
+COPYRIGHT = "© 2026 Utku Deniz Altiok. Free and open source (MIT License)."

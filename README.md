@@ -105,10 +105,12 @@ Its previous spending remains counted across restarts, month changes and deleted
 
 Completed changes and historical discussions are in Git commits and pull requests.
 
-## Ownership and data credits
+## License and data credits
 
-The code is publicly readable under the proprietary [LICENSE](LICENSE).
-© 2026 Utku Deniz Altiok. All rights reserved.
+Jobcu is free and open source under the [MIT License](LICENSE): anyone may use, copy, change
+and share it. © 2026 Utku Deniz Altiok.
+
+The data below keeps its own licence:
 
 Town, region, postcode and railway station data: © [GeoNames](https://www.geonames.org/),
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
