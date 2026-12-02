@@ -14,6 +14,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from jobcu import COPYRIGHT, __version__, search
 from jobcu.build import build_id
+from jobcu.chatgpt_api import router as chatgpt_router
 from jobcu.documents_api import router as documents_router
 from jobcu.paths import data_dir
 from jobcu.quality_api import router as quality_router
@@ -118,6 +119,7 @@ def create_app() -> FastAPI:
         }
 
     app.include_router(settings_router)
+    app.include_router(chatgpt_router)
     app.include_router(documents_router)
     app.include_router(search_router)
     app.include_router(quality_router)

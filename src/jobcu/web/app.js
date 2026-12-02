@@ -93,11 +93,14 @@ function renderChecklist() {
   const settings = state.settings;
   if (!settings || !state.documents) return;
   const provider = settings.providers.find((p) => p.id === settings.ai.provider);
-  const aiReady = Boolean(provider && (provider.key.saved || provider.key_optional)
+  const connected = provider?.plan ? Boolean(settings.chatgpt?.plan_allowed)
+    : Boolean(provider && (provider.key.saved || provider.key_optional));
+  const aiReady = Boolean(provider && connected
     && settings.ai.model.trim() && (!provider.needs_base_url || settings.ai.base_url.trim()));
   const items = [
     ["Your AI", aiReady,
-      aiReady ? `${provider.name} · ${settings.ai.model}` : "Choose a provider, save your key and pick a model.",
+      aiReady ? `${provider.name} · ${settings.ai.model}` : provider?.plan
+        ? "Sign in with ChatGPT and pick a model." : "Choose a provider, save your key and pick a model.",
       el("a", { class: "button", href: "#/settings", text: "Set up AI" })],
     ...["cv", "cover_letter"].map((kind) => {
       const info = state.documents[kind];
@@ -939,7 +942,13 @@ function showSearch(search) {
     ),
   );
   $("search-notes").replaceChildren(...search.notes.map((note) => el("li", { text: note })));
-  setStatus($("search-error"), "problem", search.error || "");
+  const manage = search.manage_usage;
+  $("plan-limit").hidden = !manage;
+  if (manage) {
+    $("plan-limit-text").textContent = search.error || "";
+    $("plan-limit-manage").href = manage;
+  }
+  setStatus($("search-error"), "problem", manage ? "" : search.error || "");
 
   const question = search.question;
   $("search-question").hidden = !question;
@@ -1725,6 +1734,7 @@ async function loadSettings() {
     if (status?.key_page) link.href = status.key_page;
   }
   renderChecklist();
+  if (state.usage) renderUsage();  // plan rows read the provider list
 }
 
 function renderProviderOptions() {
@@ -1786,8 +1796,84 @@ function renderProviderDetails() {
     : "API key";
   $("model-hint").hidden = !provider.model_hint;
   $("model-hint").textContent = provider.model_hint;
+  $("ai-key-field").hidden = Boolean(provider.plan);
+  $("chatgpt-plan").hidden = !provider.plan;
+  // On a plan, online research uses the plan too: never a paid key beside it.
+  $("research-provider-field").hidden = Boolean(provider.plan);
+  if (provider.plan) {
+    $("research-provider").value = "";
+    renderResearchDetails();
+  } else if (!$("research-provider").value && state.settings.ai.research_provider) {
+    $("research-provider").value = state.settings.ai.research_provider;
+    $("research-model").value = state.settings.ai.research_model || "";
+    renderResearchDetails();
+  }
+  renderChatGPT();
   renderKeyRow($("ai-key-row"), provider.key, $("ai-key-label").textContent);
   renderAiWebHint();
+}
+
+/** The ChatGPT plan sign-in, following OpenAI's guidelines for apps using a ChatGPT plan. */
+function renderChatGPT() {
+  const account = state.settings.chatgpt;
+  for (const link of document.querySelectorAll("[data-chatgpt-usage]")) {
+    link.href = account.usage_page;
+  }
+  for (const link of document.querySelectorAll("[data-chatgpt-help]")) {
+    link.href = account.help_page;
+  }
+  const plan = Boolean(currentProvider()?.plan);
+  $("chatgpt-in-use").hidden = !(plan && account.plan_allowed);
+  const who = account.email || "your ChatGPT account";
+  $("chatgpt-account").textContent = account.signed_in
+    ? (account.plan_allowed ? `Signed in as ${who}.`
+      : `Signed in as ${who}, but Jobcu isn't allowed to use your plan yet.`)
+    : account.accounts.length ? "Signed out. Choose Continue with ChatGPT to sign in again."
+      : "Not signed in yet.";
+  $("chatgpt-continue").hidden = account.signed_in;
+  $("chatgpt-another").hidden = !account.accounts.length;  // "another" once there is one
+  $("chatgpt-allow").hidden = !(account.signed_in && !account.plan_allowed);
+  $("chatgpt-sign-out").hidden = !account.signed_in;
+  const several = account.accounts.length > 1 && !account.signed_in;
+  $("chatgpt-accounts-field").hidden = !several;
+  $("chatgpt-accounts").replaceChildren(...account.accounts.map((item) =>
+    el("option", { value: item.id, text: item.email || "ChatGPT account",
+      selected: item.id === account.active })));
+  if (plan && account.welcome && !$("chatgpt-welcome").open) $("chatgpt-welcome").showModal();
+}
+
+/** Opens OpenAI's sign-in page; OpenAI brings the browser back to Jobcu's settings. */
+async function signInWithChatGPT(button, choice) {
+  await busy(button, async () => {
+    setStatus($("chatgpt-status"), "", "Opening ChatGPT sign-in…");
+    try {
+      const result = await api("/api/chatgpt/sign-in", { method: "POST", body: choice });
+      // Remember the choice on screen until the person saves it: only Save changes settings.
+      try { sessionStorage.setItem("jobcu-provider", state.provider); } catch { /* private */ }
+      window.location.href = result.url;
+    } catch (error) {
+      setStatus($("chatgpt-status"), "problem", error.message);
+    }
+  });
+}
+
+/** Back from OpenAI's sign-in page: say how it went, once. */
+function showChatGPTReturn() {
+  if (!new URLSearchParams(window.location.search).has("chatgpt")) return;
+  history.replaceState(null, "", "/#/settings");
+  let chosen = null;
+  try { chosen = sessionStorage.getItem("jobcu-provider"); } catch { /* private window */ }
+  if (chosen && state.settings.providers.some((p) => p.id === chosen)) {
+    state.provider = chosen;
+    renderProviderOptions();
+    renderProviderDetails();
+  }
+  const result = state.settings.chatgpt.last_result;
+  if (result) {
+    const next = result.ok && !state.settings.ai.model.trim()
+      ? " Now load the model list, pick a model and press Save." : "";
+    setStatus($("chatgpt-status"), result.ok ? "ok" : "problem", result.message + next);
+  }
 }
 
 function renderCustomReasoning() {
@@ -1798,7 +1884,7 @@ function renderCustomReasoning() {
 function renderResearchOptions() {
   $("research-provider").replaceChildren(
     el("option", { value: "", text: "Same as main AI" }),
-    ...state.settings.providers.filter((p) => p.can_research).map((provider) =>
+    ...state.settings.providers.filter((p) => p.can_research && !p.plan).map((provider) =>
       el("option", { value: provider.id, text: provider.name })),
   );
   $("research-provider").value = state.settings.ai.research_provider || "";
@@ -1943,8 +2029,8 @@ async function saveAiChoice() {
     compatible_protocol: $("compatible-protocol").value,
     compatible_reasoning: $("compatible-reasoning").value,
     compatible_medium: $("compatible-medium").value,
-    research_provider: $("research-provider").value || null,
-    research_model: $("research-model").value,
+    research_provider: currentProvider()?.plan ? null : $("research-provider").value || null,
+    research_model: currentProvider()?.plan ? "" : $("research-model").value,
     recover_interrupted_requests: $("request-recovery").checked,
     flex_processing: $("flex-processing").checked,
   };
@@ -2066,6 +2152,7 @@ async function rateAd(ad, changes) {
 
 const PROVIDER_NAMES = {
   anthropic: "Anthropic",
+  chatgpt: "ChatGPT plan",
   gemini: "Google",
   openai: "OpenAI",
   openrouter: "OpenRouter",
@@ -2090,6 +2177,11 @@ function renderCostPreview(usage) {
   preview.hidden = !typical;
   if (!typical) return;
   const last = typical.searches === 1 ? "your last search" : `your last ${typical.searches} searches`;
+  if (isPlan(state.settings?.ai.provider)) {
+    preview.textContent = `A search like ${last} with this AI uses about ${tokens(typical.tokens)}`
+      + " of your ChatGPT plan, at no API cost.";
+    return;
+  }
   const amount = `${typical.token_cost.toFixed(2)} ${typical.currency || ""}`.trim();
   let text = `A search like ${last} with this AI uses about ${tokens(typical.tokens)} `
     + `(${typical.cost_is_complete ? "about" : "at least"} ${amount})`;
@@ -2103,6 +2195,10 @@ function renderCostPreview(usage) {
     }
   }
   preview.textContent = `${text}.`;
+}
+
+function isPlan(providerId) {
+  return Boolean(state.settings?.providers.find((p) => p.id === providerId)?.plan);
 }
 
 function tokens(count) {
@@ -2130,10 +2226,13 @@ function renderUsage() {
         "li",
         {},
         el("span", { text: `${PROVIDER_NAMES[row.provider] || row.provider} · ${row.model}` }),
-        el("span", { class: "used", text: `${tokens(row.tokens)}, ${money(row)}` }),
+        el("span", { class: "used", text: `${tokens(row.tokens)}, ${isPlan(row.provider)
+          ? "included in your plan" : money(row)}` }),
       ),
     ),
   );
+  $("usage-plan").hidden = !(isPlan(state.settings?.ai.provider)
+    || usage.this_month.by_model.some((row) => isPlan(row.provider)));
   $("usage-last").textContent = usage.last_search
     ? `Last search: ${tokens(usage.last_search.tokens)}, ${money(usage.last_search)}.`
     : "No search yet.";
@@ -2307,6 +2406,34 @@ function setUpSettingsActions() {
     $("research-model").value = same ? state.settings.ai.research_model : "";
     renderResearchDetails();
   });
+  $("chatgpt-continue").addEventListener("click", (event) => signInWithChatGPT(event.target, {
+    account: $("chatgpt-accounts-field").hidden ? null : $("chatgpt-accounts").value || null,
+  }));
+  $("chatgpt-allow").addEventListener("click", (event) =>
+    signInWithChatGPT(event.target, { allow_plan: true }));
+  $("chatgpt-another").addEventListener("click", (event) =>
+    signInWithChatGPT(event.target, { another: true }));
+  $("chatgpt-sign-out").addEventListener("click", (event) =>
+    busy(event.target, async () => {
+      try {
+        const result = await api("/api/chatgpt/sign-out", { method: "POST" });
+        state.settings.chatgpt = result;
+        renderChatGPT();
+        renderChecklist();
+        setStatus($("chatgpt-status"), "ok", result.message);
+      } catch (error) {
+        setStatus($("chatgpt-status"), "problem", error.message);
+      }
+    }),
+  );
+  $("chatgpt-welcome-ok").addEventListener("click", async () => {
+    $("chatgpt-welcome").close();
+    try {
+      state.settings.chatgpt = await api("/api/chatgpt/welcome-seen", { method: "POST" });
+    } catch {
+      // Shown again next time; nothing else depends on it.
+    }
+  });
   $("check-research-ai").addEventListener("click", (event) =>
     busy(event.target, async () => {
       setStatus($("research-ai-status"), "", "Testing the research model connection…");
@@ -2373,7 +2500,8 @@ function setUpSettingsActions() {
           status.textContent = result.error;
           return;
         }
-        $("model-list").replaceChildren(...result.models.map((name) => el("option", { value: name })));
+        $("model-list").replaceChildren(...result.models.map((name) =>
+          el("option", { value: name, label: result.labels?.[name] })));
         status.textContent = result.models.length
           ? `${result.models.length} models found. Click the Model box to pick one.`
           : "The provider didn't list any models. You can type a model name instead.";
@@ -2498,6 +2626,7 @@ async function start() {
     $("footer-copyright").textContent = about.copyright;
     $("about-data-folder").textContent = about.data_folder;
     await Promise.all([loadSettings(), loadDocuments(), loadSearchForm(), loadUsage()]);
+    showChatGPTReturn();
   } catch {
     // The engine problem message is already visible.
   }

@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 from jobcu import db
 from jobcu.ai.base import Usage
-from jobcu.settings import ModelPrice
+from jobcu.settings import PLAN_PROVIDERS, ModelPrice
 
 # Google counts its free monthly web searches in Pacific time (the free 5,000 renew on the 1st
 # at 00:00 in California, 10:00 in Turkey).
@@ -44,7 +44,9 @@ def free_allowances(settings) -> dict[str, int]:
     nothing, while Jobcu's estimate had priced them at $4.91."""
     allowance = settings.limits.free_web_searches
     provider = settings.ai.research_provider or settings.ai.provider
-    return {provider: allowance} if allowance and provider else {}
+    # A subscription plan's web searches are part of the plan: no free allowance to count.
+    return {provider: allowance} if allowance and provider and (
+        provider not in PLAN_PROVIDERS) else {}
 
 
 def billing_days_left(now: datetime) -> int:
@@ -279,13 +281,16 @@ def estimate_cost(usages: list[ModelUsage], prices: list[ModelPrice]) -> tuple[f
     the provider doesn't bill (`ModelUsage.unbilled_searches`) cost nothing: one search's
     estimate priced 553 searches where the provider's report billed 431 (November 2026).
     Nor do searches inside the free monthly searches (`ModelUsage.free_search_units`, read
-    through a log that knows the allowance).
+    through a log that knows the allowance). Nor does anything on a subscription plan
+    (`PLAN_PROVIDERS`): it needs no price and keeps the estimate complete.
     """
     table = {(p.provider, p.model): p for p in prices}
     cost = 0.0
     complete = True
     currencies: set[str] = set()
     for item in usages:
+        if item.provider in PLAN_PROVIDERS:
+            continue
         complete = complete and item.usage.unreported_requests == 0
         price = price_for(table, item.provider, item.model)
         if price is None:

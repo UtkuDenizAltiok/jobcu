@@ -4,6 +4,8 @@ from dataclasses import dataclass
 
 from jobcu.ai.anthropic_adapter import AnthropicAdapter
 from jobcu.ai.base import ProviderAdapter
+from jobcu.ai.chatgpt_account import ChatGPTAccount
+from jobcu.ai.chatgpt_adapter import ChatGPTPlanAdapter
 from jobcu.ai.compatible_adapter import (
     CompatibleAdapter,
     CompatibleMessagesAdapter,
@@ -13,7 +15,7 @@ from jobcu.ai.compatible_adapter import (
 from jobcu.ai.gemini_adapter import GeminiAdapter
 from jobcu.ai.mimo_adapter import MiMoAdapter
 from jobcu.ai.openai_adapter import OpenAIAdapter
-from jobcu.settings import AISettings
+from jobcu.settings import PLAN_PROVIDERS, AISettings
 
 
 @dataclass(frozen=True)
@@ -30,6 +32,11 @@ class ProviderInfo:
     def key_name(self) -> str:
         return f"ai_{self.id}"
 
+    @property
+    def plan(self) -> bool:
+        """Runs on the person's own subscription plan after signing in, with no key."""
+        return self.id in PLAN_PROVIDERS
+
 
 PROVIDERS: dict[str, ProviderInfo] = {
     info.id: info
@@ -38,6 +45,8 @@ PROVIDERS: dict[str, ProviderInfo] = {
             "anthropic", "Anthropic (Claude)", AnthropicAdapter,
             key_page="https://platform.claude.com/settings/keys",
         ),
+        ProviderInfo("chatgpt", "ChatGPT plan (your subscription)", ChatGPTPlanAdapter,
+                     key_page=""),
         ProviderInfo(
             "gemini", "Google (Gemini)", GeminiAdapter,
             key_page="https://aistudio.google.com/apikey",
@@ -63,6 +72,18 @@ PROVIDERS: dict[str, ProviderInfo] = {
         ),
     )
 }
+
+
+def setup_problem(provider: str, key: str, ai: AISettings) -> str | None:
+    """What the person still has to do before this provider can answer, or None."""
+    info = PROVIDERS[provider]
+    if info.plan:
+        return ChatGPTAccount().problem()
+    if not key and not info.key_optional:
+        return "Please enter your AI key in Settings first."
+    if info.needs_base_url and not ai.base_url.strip():
+        return "Please enter the provider's address in Settings first."
+    return None
 
 
 def configured_adapter(provider: str, key: str, ai: AISettings, *, timeout=180.0, session_id=""

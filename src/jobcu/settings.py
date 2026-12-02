@@ -16,8 +16,12 @@ from jobcu.paths import ensure_data_dir
 
 SETTINGS_FILENAME = "settings.json"
 
-ProviderId = Literal["anthropic", "gemini", "openai", "openrouter", "mimo",
+ProviderId = Literal["anthropic", "chatgpt", "gemini", "openai", "openrouter", "mimo",
                      "openai_compatible"]
+# Providers that run on the person's own subscription plan, not a paid API key ("My AI plans",
+# the owner's choice, 2026-12-02): they cost no money, so no price, spending limit or free
+# allowance applies to them, and every AI step stays on the plan, online research included.
+PLAN_PROVIDERS = frozenset({"chatgpt"})
 Effort = Literal["minimal", "low", "medium", "high"]
 CompatibleProtocol = Literal["chat_completions", "responses", "messages"]
 CompatibleReasoning = Literal["effort", "thinking", "provider_default"]
@@ -54,6 +58,14 @@ class AISettings(BaseModel):
     # in ai/client.py.
     scoring_effort: Effort | None = "medium"
     reasoning_effort: Effort | None = "medium"
+
+    @model_validator(mode="after")
+    def _plan_does_everything(self):
+        # Never part of the work on a plan and part on a paid key: research uses the plan too.
+        if self.provider in PLAN_PROVIDERS:
+            self.research_provider = None
+            self.research_model = ""
+        return self
 
     @model_validator(mode="before")
     @classmethod

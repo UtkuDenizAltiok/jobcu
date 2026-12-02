@@ -47,12 +47,12 @@ from jobcu.ai.base import (
     ResearchReply,
     Usage,
 )
-from jobcu.ai.providers import PROVIDERS, configured_adapter
+from jobcu.ai.providers import PROVIDERS, configured_adapter, setup_problem
 from jobcu.ai.request_recovery import RecoveryContext
 from jobcu.ai.schema import extract_json, strict_json_schema
 from jobcu.ai.usage import UsageLog, billed_searches, estimate_cost, price_for, total_tokens
 from jobcu.keystore import KeyStore
-from jobcu.settings import Effort, ModelPrice, Settings, settings_path
+from jobcu.settings import PLAN_PROVIDERS, Effort, ModelPrice, Settings, settings_path
 
 log = logging.getLogger(__name__)
 
@@ -202,11 +202,10 @@ class AIClient:
 
     def _make_adapter(self, provider: str) -> ProviderAdapter:
         info = PROVIDERS[provider]
-        key = self.keys.get(info.key_name) or ""
-        if not key and not info.key_optional:
-            raise AIAuthError("Please enter your AI key in Settings first.")
-        if info.needs_base_url and not self.settings.ai.base_url.strip():
-            raise AIAuthError("Please enter the provider's address in Settings first.")
+        key = "" if info.plan else self.keys.get(info.key_name) or ""
+        problem = setup_problem(provider, key, self.settings.ai)
+        if problem:
+            raise AIAuthError(problem)
         return configured_adapter(provider, key, self.settings.ai, session_id=self._session_id)
 
     def research_endpoint(self) -> tuple[str, str, ProviderAdapter]:
@@ -827,6 +826,10 @@ class AIClient:
                              research: bool = False) -> None:
         if self.usage_log is None:
             return
+        if (provider or self.settings.ai.provider) in PLAN_PROVIDERS:
+            # A subscription plan costs no money: its own usage limits apply, at the provider
+            # (AIPlanLimit), never Jobcu's spending limits.
+            return
         limits = self.settings.limits
         allowance = budgets.get(self.budget_id) if self.budget_id is not None else None
         if allowance is not None and not allowance.active:
@@ -838,6 +841,7 @@ class AIClient:
         month = (self.usage_log.for_budget(allowance.id,
                     after_id=allowance.accounted_through_usage_id) if allowance else
                  getattr(self.usage_log, "ordinary_this_month", self.usage_log.this_month)())
+        month = [item for item in month if item.provider not in PLAN_PROVIDERS]
         if allowance is None and limits.monthly_token_limit is not None and total_tokens(month) >= (
             limits.monthly_token_limit
         ):

@@ -66,7 +66,7 @@ from jobcu.location import (
 )
 from jobcu.profile import Profile, documents_key, progress_detail, read_profile_reusing
 from jobcu.relevance import quick_pass, screen_titles
-from jobcu.settings import SearchForm, load_settings, save_settings
+from jobcu.settings import PLAN_PROVIDERS, SearchForm, load_settings, save_settings
 from jobcu.sources import accepted_terms, career_sources, disabled_sources
 from jobcu.sources.base import JobQuery
 from jobcu.sources.budget import share
@@ -149,6 +149,9 @@ class SearchRun:
     steps: list[Step] = field(default_factory=lambda: [Step(i, label) for i, label in STEPS])
     notes: list[str] = field(default_factory=list)
     error: str | None = None
+    # Where the person sees and manages the plan limit that stopped this search (a subscription
+    # plan's usage limit, not money): the page offers it as "Manage usage".
+    manage_usage: str | None = None
     result: dict = field(default_factory=dict)
     stop_requested: bool = False
     # Stop arrived once jobs were scored: the search ended early and built its results.
@@ -248,6 +251,7 @@ class SearchRun:
                     if self._waiting_since is not None else 0), 3),
                 "notes": list(self.notes),
                 "error": self.error,
+                "manage_usage": self.manage_usage,
                 "question": self.question,
                 "result": json.loads(json.dumps(self.result)),
             }
@@ -410,6 +414,8 @@ class SearchManager:
             status = "failed"
             error = getattr(exc, "message", None) or str(exc)
             provider_stop = isinstance(exc, AIQuotaExhausted)
+            with run._lock:
+                run.manage_usage = getattr(exc, "manage_url", None) or None
             log.warning("Search %s failed: %s", run.id, getattr(exc, "detail", "") or error)
         except Exception:  # a bug: keep Jobcu running and tell the user plainly
             log.exception("Search %s failed unexpectedly", run.id)
@@ -1764,8 +1770,8 @@ def free_web_search_share(settings, now: datetime | None = None,
     counts that Jobcu doesn't (tools run outside Jobcu, requests that failed)."""
     allowance = settings.limits.free_web_searches
     provider = settings.ai.research_provider or settings.ai.provider
-    if allowance is None or provider is None:
-        return None
+    if allowance is None or provider is None or provider in PLAN_PROVIDERS:
+        return None  # a subscription plan's searches are part of the plan
     now = now or datetime.now(UTC)
     usable = math.floor(allowance * (1 - FREE_SEARCH_MARGIN))
     left = max(0, usable - UsageLog().web_searches_this_month(provider, now))
@@ -1778,7 +1784,8 @@ def free_searches_note(settings, now: datetime | None = None) -> str | None:
     """When paid limits only tell: a note once this month's free web searches are used up."""
     allowance = settings.limits.free_web_searches
     provider = settings.ai.research_provider or settings.ai.provider
-    if allowance is None or provider is None or settings.limits.paid_limits != "tell":
+    if (allowance is None or provider is None or provider in PLAN_PROVIDERS
+            or settings.limits.paid_limits != "tell"):
         return None
     used = UsageLog().web_searches_this_month(provider, now or datetime.now(UTC))
     if used < allowance:

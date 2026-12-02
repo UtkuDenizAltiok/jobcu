@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from jobcu import db, quality, reset, search
+from jobcu.ai import chatgpt_account
 from jobcu.app import create_app
 from jobcu.keystore import KeyStore
 from jobcu.logs import setup_logging
@@ -123,6 +124,14 @@ def test_scopes_clear_exact_data_preserve_choices_and_real_spending(client, popu
     for name in ("documents", "assistant-reviews", "logs", "assistant-checkpoint.json"):
         assert (populated / name).exists() == (scope != "all")
     assert request_reset(client, scope).status_code == 200  # safe to repeat
+
+
+@pytest.mark.parametrize("scope", ["search", "review", "all"])
+def test_every_reset_keeps_the_chatgpt_sign_in_like_a_key(client, populated, scope):
+    sign_in = populated / chatgpt_account.FILENAME
+    sign_in.write_text('{"version": 1, "fictional": true}', encoding="utf-8")
+    assert request_reset(client, scope).status_code == 200
+    assert sign_in.read_text(encoding="utf-8") == '{"version": 1, "fictional": true}'
 
 
 def test_clear_search_forgets_finished_run_and_stays_empty_after_restart(client, populated):
