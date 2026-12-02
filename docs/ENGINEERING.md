@@ -296,6 +296,9 @@ every district. Google's transit duration holds no wait for the first vehicle, b
 journey arriving first after the time asked, so a slow one can hide a fast one. Failed/incomplete
 samples are not proven no-route results. Attempted matrix elements count before each request, including
 retries. Cached/earlier routes survive later failures; persistent quotas stop the affected path.
+Journeys depart next Wednesday at 10:30 local time, counted from the search's start while that
+departure is at least six hours ahead (`travel.DEPARTURE_MARGIN`), so a correction later that day
+and a twin search after midnight ask for the same journeys; otherwise from the moment of asking.
 
 ## AI providers, usage and recovery
 
@@ -491,7 +494,11 @@ start, so the same window of new ads, and the same memory. A request the first s
 that search's answer from the capture, in the order the answers came, without asking the site
 again; anything else (another setup's search words, other ads read in full) is asked as usual,
 at the site's pace and within the sources the person accepted. No AI answer passes between the
-two setups, and two setups' results differ only by what each AI made of the same ads.
+two setups, and two setups' results differ only by what each AI made of the same ads. What
+depends on the moment follows the first search: Workday's "Posted 3 Days Ago" counts from the
+day in the answer's own Date header, and journeys are timed from the search's start. Jobs first
+seen on a list without dates (`listmemory.py`) are dated by the twin's own reading, a day later
+only when the rerun passes midnight (UTC).
 
 ## Source reliability
 

@@ -1019,7 +1019,8 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
     # closer look; everything else about places is worked out at once.
     measured = [c for c in plan.conditions if c.kind == "near" and c.max_minutes and c.filters]
     travel_meter = (travel.TravelMeter(client, keys, http, settings, note=run.note,
-                                      hours=run.form.posted_within_hours)
+                                      hours=run.form.posted_within_hours,
+                                      departure_from=started_at)
                     if measured else None)
     at_once = [c for c in plan.conditions if all(c is not m for m in measured)]
     ruled_out = [i for i, group in enumerate(groups) if fails_a_condition(group, at_once)]
