@@ -90,3 +90,28 @@ def test_a_site_whose_robots_txt_closes_the_list_is_not_read():
 
 def test_it_is_one_of_the_career_systems_with_employers_in_the_directory():
     assert any(isinstance(source, personio.PersonioSource) for source in all_sources())
+
+
+def test_a_title_the_words_miss_goes_to_the_ai_once_it_is_new_on_the_list():
+    # "Einkäufer" isn't searched for; a job new on the list since the last reading is listed for
+    # the person's AI by its title, its page unopened; one there at the first reading isn't.
+    terms = [SearchTerm(text="Leistungselektronik", language="de", kind="job_title")]
+    source = personio.PersonioSource()
+    first_reading = datetime.now(UTC) - timedelta(hours=20)
+    asked = []
+    personio.listmemory.note(source.id, EMPLOYER.board, ["beispiel-antriebe/11"],
+                             now=first_reading)
+    start = datetime.now(UTC) - timedelta(hours=24)
+    jobs = list(source.list_jobs(EMPLOYER, context(site(asked)), countries=["DE"], start=start,
+                                 terms=terms))
+    new = [job for job in jobs if job.title == "Einkäufer (m/w/d)"]
+    assert len(new) == 1 and new[0].date_precision == "day" and new[0].posted_at is not None
+    assert "/job/12" not in asked
+    # Kept by the AI, its page gives the ad; this page's own time wins over the first sight.
+    full = source.load_details(new[0], context(site(asked)))
+    assert "/job/12" in asked and full.description_is_complete and full.date_precision == "exact"
+    assert full.source_job_id == "beispiel-antriebe/12"
+    # Read again a day later, the job is no longer new: its title isn't listed again.
+    later = list(source.list_jobs(EMPLOYER, context(site([])), countries=["DE"],
+                                  start=datetime.now(UTC) + timedelta(hours=30), terms=terms))
+    assert "Einkäufer (m/w/d)" not in [job.title for job in later]

@@ -7,6 +7,9 @@ done. Implementation details belong in pull requests; current behavior is descri
 
 ## Recently completed (October to December 2026)
 
+- Personio career sites send titles the search words miss to the person's AI when the job is new
+  on the list, like other undated career sites, instead of dropping them (Personio had given no
+  job in any search since early November).
 - Eightfold career sites (Infineon, STMicroelectronics, Eaton, Qualcomm and others) give their
   recent jobs again: a job whose address the search words miss goes to the person's AI like other
   career sites' titles, instead of being dropped (Eightfold had given no job in any search since

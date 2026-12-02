@@ -9,21 +9,27 @@ asks each time. The old XML feed (`/xml`) is switched off by some companies (eMo
 
 So Jobcu reads the list, opens only the pages of jobs whose title matches the search words (as
 for SuccessFactors), and remembers each page's ad and date for a few days (`jobstore`), so later
-searches don't open it again. A board is the company's Personio name, or the full host for
-companies on `jobs.personio.com`.
+searches don't open it again. A title the words miss goes to the person's AI like other career
+sites' titles when the job is new on the list since its last reading (`listmemory`, which also
+dates a job whose page gives no date); its page is opened only if the AI keeps it
+(`load_details`). Before, such jobs were dropped: Personio gave no job in any search from early
+November to 1 December. A board is the company's Personio name, or the full host for companies
+on `jobs.personio.com`.
 """
 
 import dataclasses
 import re
 from collections.abc import Iterator
 
+from jobcu import listmemory
 from jobcu.countries import COUNTRIES
-from jobcu.freshness import parse_iso
+from jobcu.freshness import freshness, parse_iso
 from jobcu.sources.base import FoundJob, SourceContext, SourceError
 from jobcu.sources.budget import BudgetExhausted
 from jobcu.sources.careers import (
     CareerSystemSource,
     Employer,
+    job_countries,
     job_types_from_text,
     work_mode_from_text,
 )
@@ -56,16 +62,31 @@ class PersonioSource(CareerSystemSource):
         languages = {"en"}
         for code in countries or ():
             languages.update(COUNTRIES[code].ad_languages)
-        for item in data if isinstance(data, list) else []:
-            job = to_found_job(item, employer)
-            if job is None:
-                continue
-            if terms is None:
-                yield job  # the directory check: every job, no pages opened
-            elif matches_terms(terms, languages, job.title):
+        listed = [job for item in (data if isinstance(data, list) else [])
+                  if (job := to_found_job(item, employer)) is not None]
+        if terms is None:
+            yield from listed  # the directory check: every job, no pages opened
+            return
+        # The whole list, matching or not: a job's first sight dates it (listmemory).
+        sights = listmemory.note(self.id, employer.board, [job.source_job_id for job in listed])
+        for job in listed:
+            if matches_terms(terms, languages, job.title):
                 full = self._from_page(job, ctx)
                 if full is not None:
-                    yield full
+                    yield _first_sight(full, sights, start)
+            elif (new := _new_on_list(job, sights, countries, start)) is not None:
+                # A title the words miss goes to the person's AI (careers.keep_job), only when
+                # new on the list: every open job's title each search would be mostly old.
+                yield new
+
+    def load_details(self, job: FoundJob, ctx: SourceContext) -> FoundJob:
+        """A job listed by its title only (one the search words missed): its page's ad and
+        publication time; without one, the day of its first sight stays."""
+        full = self._from_page(job, ctx)
+        if full is None:
+            return job
+        return full if full.posted_at else dataclasses.replace(
+            full, posted_at=job.posted_at, date_precision=job.date_precision)
 
     def readable(self, employer: Employer, ctx: SourceContext) -> bool:
         """One job page must show its publication date."""
@@ -91,6 +112,27 @@ class PersonioSource(CareerSystemSource):
         full = read_page(job, page)
         jobstore.remember_ad(full)
         return full
+
+
+def _first_sight(job: FoundJob, sights: dict, start) -> FoundJob:
+    """A job whose page gave no publication time, dated by its first sight on the list."""
+    if job.posted_at is not None:
+        return job
+    posted, precision = listmemory.posted(sights.get(job.source_job_id), start)
+    return dataclasses.replace(job, posted_at=posted, date_precision=precision)
+
+
+def _new_on_list(job: FoundJob, sights: dict, countries, start) -> FoundJob | None:
+    """A listed job new since the list's last reading, in a searched country or one its offices
+    don't name, dated to its first sight; None for any other."""
+    posted, precision = listmemory.posted(sights.get(job.source_job_id), start)
+    if precision != "day" or (start is not None and freshness(posted, precision, start)
+                              != "fresh"):
+        return None
+    found = job_countries(job)
+    if countries and found and not found & set(countries):
+        return None
+    return dataclasses.replace(job, posted_at=posted, date_precision=precision)
 
 
 def host(board: str) -> str:
