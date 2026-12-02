@@ -2300,3 +2300,72 @@ def test_a_reposted_job_whose_saved_card_predates_newer_fields_is_listed(ready):
     assert all(c["reposted"] and c["location_pending"] is False and c["deductions"] == []
                and c["score_checks"] == [] for c in cards)
     assert second["result"]["jobs"]["location_unchecked"] == []
+
+
+def test_a_twin_search_judges_the_first_search_s_ads_from_its_start_without_asking_again(
+        ready, monkeypatch, tmp_path):
+    # The same search with another AI setup (tools/twin_search.py): a copy of the data folder
+    # from before the first search, its job sites' answers and its start.
+    import functools
+    import shutil
+
+    import httpx
+
+    from jobcu import paths, pipeline, review_capture, source_answers
+    from jobcu.sources import http as source_http
+
+    asked = []
+
+    class PageSource(FakeSource):
+        def search(self, query, ctx):
+            page = ctx.http.get("https://jobs.example.test/list",
+                                params={"since": query.started_at.isoformat()})
+            for key, title in enumerate(page.json()["titles"]):
+                ctx.report.requests += 1
+                yield FoundJob(source="fake", source_job_id=str(key), title=title,
+                               url=f"https://jobs.example.test/{key}", company=f"Company {key}",
+                               location_text="Berlin", country="DE", posted_at=datetime.now(UTC),
+                               date_precision="exact", description="Short")
+
+    def site(request):
+        asked.append(request.url.path)
+        return httpx.Response(200, json={"titles": ["Hardware Engineer", "Electronics Engineer"]})
+
+    answer = {"site": site}
+    monkeypatch.setattr(pipeline, "all_sources", lambda: [PageSource()])
+    monkeypatch.setattr(search, "PoliteClient", functools.partial(
+        source_http.PoliteClient, min_intervals={"jobs.example.test": 0},
+        sleep=lambda seconds: None,
+        transport=httpx.MockTransport(lambda request: answer["site"](request))))
+    twin_folder = tmp_path / "twin-data"
+    shutil.copytree(paths.data_dir(), twin_folder)
+
+    review_capture.arm_next_search()
+    first_manager = search.SearchManager()
+    first = first_manager.start(SearchForm())
+    done = wait_until_done(first_manager)
+    assert done["status"] == "finished", done["error"]
+    assert asked == ["/list"]
+
+    def never(request):
+        pytest.fail("The twin search asked the job site again")
+
+    answer["site"] = never
+    monkeypatch.setenv(paths.DATA_DIR_ENV, str(twin_folder))
+    replay = source_answers.Replay(first.capture.folder / source_answers.FILENAME)
+    twin_manager = search.SearchManager(replay=replay)
+    twin = twin_manager.start(SearchForm(), started_at=datetime.fromisoformat(first.started_at))
+    twin_done = wait_until_done(twin_manager)
+    assert twin_done["status"] == "finished", twin_done["error"]
+    assert twin_done["started_at"] == done["started_at"]
+    assert sorted(card["title"] for card in twin_done["result"]["jobs"]["cards"]) == sorted(
+        card["title"] for card in done["result"]["jobs"]["cards"])
+    assert replay.left() == 0 and replay.answered == {"jobs.example.test": 1}
+    with db.connect() as conn:
+        saved_start = conn.execute("SELECT started_at FROM searches WHERE id = ?",
+                                   (twin.id,)).fetchone()[0]
+    assert datetime.fromisoformat(saved_start) == datetime.fromisoformat(first.started_at)
+    # Its later passes over the same jobs (corrections, continuing after a plan's limit) too.
+    again = twin_manager.reapply(twin.id, [])
+    assert again.replay is replay
+    assert wait_until_done(twin_manager)["status"] == "finished"

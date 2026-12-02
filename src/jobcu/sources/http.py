@@ -5,6 +5,8 @@
 - waits and retries on "too many requests" and temporary server errors, respecting Retry-After
 - answers are remembered during one search, so the same page is never fetched twice
 - never logs request addresses, because some contain keys
+- a search with a comparison capture keeps its answers, and a twin search gets them again
+  without asking the site (source_answers.py)
 """
 
 import logging
@@ -20,7 +22,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from jobcu import __version__
+from jobcu import __version__, source_answers
 
 log = logging.getLogger(__name__)
 
@@ -222,6 +224,8 @@ class PoliteClient:
         wall_clock: Callable[[], float] = time.time,
         on_wait: Callable[[str, float], None] | None = None,
         accepted_terms: frozenset[str] = frozenset(),
+        record: source_answers.Recorder | None = None,
+        replay: source_answers.Replay | None = None,
     ) -> None:
         # Sources whose site terms the person accepted in Settings (sources.accepted_terms).
         self.accepted_terms = accepted_terms
@@ -253,9 +257,15 @@ class PoliteClient:
         self.request_count: dict[str, int] = {}
         self._resolve = resolve or (lambda host: socket.getaddrinfo(host, 443))
         self._hosts_exist: dict[str, bool] = {}
+        # A comparison capture keeps the answers; a twin search is given them (source_answers).
+        self._record = record
+        self._replay = replay
+        self.replayed_count: dict[str, int] = {}
 
     def close(self) -> None:
         self._client.close()
+        if self._record is not None:
+            self._record.close()
 
     def get(self, url: str, **kwargs) -> httpx.Response:
         return self.request("GET", url, **kwargs)
@@ -276,6 +286,15 @@ class PoliteClient:
         if cache and key in self._cache:
             return self._cache[key]
         host = urlsplit(url).hostname or ""
+        asked = self._asked(method, url, kwargs)
+        if self._replay is not None and asked is not None:
+            # Within the person's choices, like a request sent now (_check_destination).
+            _check_destination(httpx.Request(method, url), self.accepted_terms)
+            if (answer := self._replay.take(asked)) is not None:
+                response = self._replayed(answer, method, url, host, blocks_host)
+                if cache and response.status_code == 200:
+                    self._cache[key] = response
+                return response
         for attempt in range(MAX_RETRIES + 1):
             self._check_stop()
             if check_attempt is not None:
@@ -290,6 +309,8 @@ class PoliteClient:
                 # person's AI guessed cost 15 seconds of retries each (search 11).
                 if (not retry_transport or attempt == MAX_RETRIES or
                         (isinstance(exc, httpx.ConnectError) and not self._exists(host))):
+                    if self._record is not None:
+                        self._record.failure(asked, url, exc)
                     raise
                 if check_attempt is not None:
                     check_attempt()
@@ -306,6 +327,8 @@ class PoliteClient:
                 # server's run of refused sites ends reading the server (REFUSALS_IN_A_ROW).
                 if blocks_host:
                     self._refused(host)
+                if self._record is not None:
+                    self._record.refusal(asked, url)
                 raise Blocked(host)
             if blocks_host:
                 self._answered(host)
@@ -329,8 +352,39 @@ class PoliteClient:
                 log.info("%s answered %s, waiting %.0fs", host, response.status_code, wait)
                 continue
             break
+        if self._record is not None:
+            self._record.answer(asked, url, response)
         if cache and response.status_code == 200:
             self._cache[key] = response
+        return response
+
+    def _asked(self, method: str, url: str, options: dict) -> str | None:
+        """What this request asks, when answers are kept or given again (source_answers)."""
+        if self._record is None and self._replay is None:
+            return None
+        try:
+            return source_answers.request_key(self._client, method, url, options)
+        except Exception:  # noqa: BLE001 - a request that can't be named is sent as usual, unkept
+            log.info("A request to %s couldn't be named for the comparison",
+                     urlsplit(url).hostname, exc_info=True)
+            return None
+
+    def _replayed(self, answer: source_answers.Answer, method: str, url: str, host: str,
+                  blocks_host: bool) -> httpx.Response:
+        """The first search's answer to this request, as if the site had just given it."""
+        with self._lock:
+            self.replayed_count[host] = self.replayed_count.get(host, 0) + 1
+        if answer.outcome == "refused":
+            if blocks_host:
+                self._refused(host)
+            raise Blocked(host)
+        if answer.outcome == "failed":
+            raise answer.failure(method, url)
+        if blocks_host:
+            self._answered(host)
+        response = answer.response(method, url)
+        # The site's cookies too, so a later request it gets now goes on from the same visit.
+        self._client.cookies.extract_cookies(response)
         return response
 
     def _refused(self, host: str) -> None:

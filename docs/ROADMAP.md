@@ -7,6 +7,9 @@ done. Implementation details belong in pull requests; current behavior is descri
 
 ## Recently completed (October to December 2026)
 
+- Two AI setups can be compared on one real search (a twin search): the search's comparison
+  capture keeps the job sites' answers, and the second setup reruns the same search from the same
+  start and memory on those answers, asking the sites only for what the first search didn't.
 - A ChatGPT Plus or Pro plan can stand in for an API key: the person signs in with ChatGPT in
   Settings, and every AI step, web research included, then runs on the plan's included usage,
   never mixed with a paid key. A search that reaches the plan's usage limit keeps what it found
