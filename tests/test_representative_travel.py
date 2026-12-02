@@ -52,6 +52,30 @@ def test_one_search_crossing_midnight_keeps_its_week_and_deduplicates():
     assert len(bodies) == 2
 
 
+def test_a_search_s_journeys_are_timed_from_its_start_while_that_departure_is_ahead():
+    started = datetime(2026, 10, 13, 21, 30, tzinfo=UTC)  # Tuesday, 23:30 in Germany
+    bodies = []
+
+    def handler(request):
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json=[{
+            "destinationIndex": 0, "condition": "ROUTE_EXISTS", "duration": "600s",
+        }])
+
+    def departure_asked(moment):
+        http = PoliteClient(min_intervals={}, transport=httpx.MockTransport(handler))
+        maps = travel.GoogleMaps("fictional-key", http, now=lambda: moment,
+                                 departure_from=started)
+        maps.between_addresses("Workplace", "Town A", "transit", "DE")
+        return bodies[-1]["departureTime"]
+
+    # Measured after midnight (a slow search, a correction, or the search's twin): still the
+    # journeys of Wednesday morning, as the search asked for them.
+    assert departure_asked(started + timedelta(minutes=50)) == "2026-10-14T08:30:00Z"
+    # Too close to that morning: the next Wednesday, as for a new search.
+    assert departure_asked(datetime(2026, 10, 14, 5, tzinfo=UTC)) == "2026-10-21T08:30:00Z"
+
+
 def test_old_morning_ai_memory_is_retained_but_not_reused_for_new_timing():
     point = travel.job_point(group("Weßling"))
     town = places.find("Munich", "DE")

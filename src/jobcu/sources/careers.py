@@ -421,7 +421,9 @@ class CareerSystemSource(JobSource):
         return robots[host].allows(url)
 
     def get_json(self, url: str, ctx: SourceContext, **kwargs):
-        response = self.get(url, ctx, **kwargs)
+        return self.json_of(self.get(url, ctx, **kwargs))
+
+    def json_of(self, response: httpx.Response):
         try:
             return response.json()
         except ValueError as exc:

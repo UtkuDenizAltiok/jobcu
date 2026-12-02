@@ -27,8 +27,10 @@ import dataclasses
 import re
 from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
+from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit
 
+import httpx
 from rapidfuzz import fuzz
 
 from jobcu import listmemory
@@ -87,6 +89,18 @@ def parse_board(board: str) -> Site:
     return Site(host=host, tenant=host.split(".")[0], site=segments[0])
 
 
+def answered_on(response: httpx.Response) -> date:
+    """The day (UTC) Workday answered on, by the answer's own Date header: "Posted Today" and
+    "Posted 3 Days Ago" count from that moment. A twin search (tools/twin_search.py) that reads
+    the answer again after midnight dates the jobs as the search that asked. The computer's day
+    when the header is missing or unreadable."""
+    try:
+        when = parsedate_to_datetime(response.headers.get("date") or "")
+    except (TypeError, ValueError):
+        return datetime.now(UTC).date()
+    return (when if when.tzinfo else when.replace(tzinfo=UTC)).astimezone(UTC).date()
+
+
 def posted_day(text: str | None, today: date) -> date | None:
     match = _POSTED.search(text or "")
     if not match:
@@ -113,8 +127,7 @@ class WorkdaySource(CareerSystemSource):
                   terms=None) -> Iterator[FoundJob]:
         site = parse_board(employer.board)
         self._check_robots(site, ctx)
-        today = datetime.now(UTC).date()
-        first = self._page(site, {}, 0, ctx)
+        first, first_day = self._page(site, {}, 0, ctx)
         facets = country_facets(first)
         parameter = _country_facet(first.get("facets"))[0]
         wanted: list[tuple[str | None, list[str]]] = [(None, [])]
@@ -129,7 +142,7 @@ class WorkdaySource(CareerSystemSource):
         undated: dict[str | None, list[FoundJob]] = {}
         for code, ids in wanted:
             for page in range(MAX_PAGES_PER_COUNTRY):
-                data = first if not ids and page == 0 else self._page(
+                data, today = (first, first_day) if not ids and page == 0 else self._page(
                     site, {parameter: ids} if ids else {}, page * PAGE_SIZE, ctx)
                 postings = data.get("jobPostings") or []
                 too_old = new = 0
@@ -173,7 +186,7 @@ class WorkdaySource(CareerSystemSource):
         """Workday's own filters already say how many jobs are in each country and town."""
         site = parse_board(employer.board)
         self._check_robots(site, ctx)
-        answer = self._page(site, {}, 0, ctx)
+        answer = self._page(site, {}, 0, ctx)[0]
         values = _country_facet(answer.get("facets"))[1]
         if not values:  # a site without a country filter: look at the jobs themselves
             return super().survey(employer, ctx)
@@ -313,17 +326,18 @@ class WorkdaySource(CareerSystemSource):
         the career site). The country comes from the full ad's places (load_details)."""
         site = parse_board(employer.board)
         self._check_robots(site, ctx)
-        today = datetime.now(UTC).date()
-        data = self._page(site, {}, 0, ctx, search=title)
+        data, today = self._page(site, {}, 0, ctx, search=title)
         return [to_found_job(item, site, employer, None, today)
                 for item in data.get("jobPostings") or []
                 if (item.get("title") or "").strip() and item.get("externalPath")]
 
     def _page(self, site: Site, facets: dict, offset: int, ctx: SourceContext,
-              search: str = "") -> dict:
+              search: str = "") -> tuple[dict, date]:
+        """One page of the job list, and the day it was answered on (answered_on)."""
         body = {"appliedFacets": facets, "limit": PAGE_SIZE, "offset": offset,
                 "searchText": search}
-        return self.get_json(f"{site.api}/jobs", ctx, method="POST", json=body, headers=HEADERS)
+        response = self.get(f"{site.api}/jobs", ctx, method="POST", json=body, headers=HEADERS)
+        return self.json_of(response), answered_on(response)
 
     def _check_robots(self, site: Site, ctx: SourceContext) -> None:
         if not self.allowed(f"{site.api}/jobs", ctx):

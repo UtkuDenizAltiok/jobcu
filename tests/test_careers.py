@@ -1192,6 +1192,31 @@ def test_workday_addresses_and_relative_dates():
     assert wd.posted_day("", today) is None
 
 
+def test_workday_counts_posting_ages_from_the_day_it_answered():
+    # A list answered just before midnight and read again after it (a twin search's kept
+    # answer): "Posted Today" is still the day Workday said it.
+    listed = [posting("Analog Design Engineer", "Posted Today", "/job/Limerick/A_1"),
+              posting("Power Electronics Engineer", "Posted Yesterday", "/job/Limerick/P_1")]
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nAllow: /\n")
+        return httpx.Response(200, json={"total": 2, "jobPostings": listed},
+                              headers={"Date": "Tue, 13 Oct 2026 23:58:00 GMT"})
+
+    source = wd.WorkdaySource()
+    board = employer("workday", "https://fakeco.wd1.myworkdayjobs.com/External")
+    ctx = context(handler)
+    days = [date(2026, 10, 13), date(2026, 10, 12)]
+    assert [job.posted_at.date() for job in source.list_jobs(board, ctx)] == days
+    found = source.find_by_title(board, "Analog Design Engineer", ctx)
+    assert [job.posted_at.date() for job in found] == days
+    # Without a readable Date header, the computer's day.
+    unreadable = httpx.Response(200, headers={"Date": "sometime"})
+    assert wd.answered_on(unreadable) == wd.answered_on(httpx.Response(200)) \
+        == datetime.now(UTC).date()
+
+
 def workday_handler(pages, robots="User-agent: *\nAllow: /External/\n", seen=None):
     facets = [{"facetParameter": "locationMainGroup", "values": [
         {"facetParameter": "locationCountry", "values": [

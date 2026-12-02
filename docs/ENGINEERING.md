@@ -296,6 +296,9 @@ every district. Google's transit duration holds no wait for the first vehicle, b
 journey arriving first after the time asked, so a slow one can hide a fast one. Failed/incomplete
 samples are not proven no-route results. Attempted matrix elements count before each request, including
 retries. Cached/earlier routes survive later failures; persistent quotas stop the affected path.
+Journeys depart next Wednesday at 10:30 local time, counted from the search's start while that
+departure is at least six hours ahead (`travel.DEPARTURE_MARGIN`), so a correction later that day
+and a twin search after midnight ask for the same journeys; otherwise from the moment of asking.
 
 ## AI providers, usage and recovery
 
@@ -482,6 +485,21 @@ scheduled monitoring. A capture-required allowance checks both the arm and succe
 before requests. A capture error remains explicit; missing evidence cannot be reconstructed
 from an older run.
 
+A capture also keeps every answer the search's polite client ended with
+(`source_answers.py`): the page or data after its waits and retries, a site's human check, or a
+network failure, each found again by a hash of what the request asked, so keys in addresses or
+headers are never written down. A twin search (`tools/twin_search.py`) runs the same search again
+with a second AI setup in a copy of the data folder made right before it: the same form and
+start, so the same window of new ads, and the same memory. A request the first search sent gets
+that search's answer from the capture, in the order the answers came, without asking the site
+again; anything else (another setup's search words, other ads read in full) is asked as usual,
+at the site's pace and within the sources the person accepted. No AI answer passes between the
+two setups, and two setups' results differ only by what each AI made of the same ads. What
+depends on the moment follows the first search: Workday's "Posted 3 Days Ago" counts from the
+day in the answer's own Date header, and journeys are timed from the search's start. Jobs first
+seen on a list without dates (`listmemory.py`) are dated by the twin's own reading, a day later
+only when the rerun passes midnight (UTC).
+
 ## Source reliability
 
 Adapters use `sources/http.py` for robots rules, polite request timing, bounded retries and
@@ -528,7 +546,7 @@ CLAUDE.md imports it), LICENSE and Python/tool configuration.
 | Discovery | `keywords.py`, `employers.py`; multilingual words, employers the person's AI finds every few weeks (also those whose careers page lists jobs as plain links: `listpages.recognise` finds the links' shape, kept when a job page carries job data), and employers' career sites learned from the links of each search's jobs. |
 | Evidence/matching | `text.py`, `jobposting.py`, `jobpage.py` (job pages without job data, read as text), `dedupe.py`, `filters.py`, `freshness.py`, `listmemory.py`, `relevance.py`, `jobplace.py`, `requirements.py`, `recheck.py`, `scoring.py`; text extraction, filtering, dates (also from a job's first sight on its employer's list), research, grounded requirements, saved-ad recovery and fit. |
 | Results/evaluation | `applications.py`, `applylink.py`, `employerpostings.py`, `livepostings.py`, `vacancy_evidence.py`, `jobidentity.py`, `jobstore.py`, `quality.py`, `quality_api.py`; application routes, apply links found on a click, employers' own postings of board-only jobs, verified original facts, remembered jobs, saved results and independent score checks. |
-| Private comparison capture | `review_capture.py`; explicitly armed one-run document/candidate/request/response evidence outside Git, without searches, timers or paid replay. |
+| Private comparison capture | `review_capture.py`; explicitly armed one-run document/candidate/request/response evidence outside Git, without searches, timers or paid replay. `source_answers.py` keeps the job sites' answers for a twin search and gives them to it. |
 | `ai/` | `client.py` is the sole AI entry point; provider adapters, schemas, errors and token/web usage. `chatgpt_account.py` keeps the ChatGPT sign-in and `chatgpt_adapter.py` uses the person's ChatGPT plan. |
 | `sources/` | Isolated adapters and the registry. `base.py` defines `JobSource`; `http.py` applies polite requests/robots; `budget.py` tracks limits; `matching.py` matches lists; `careers.py` uses the directory; `careerlinks.py` recognizes career hosts. See [SOURCES](SOURCES.md). |
 | `data/` | Public reference assets: `employers.json`, `places.csv.gz`, `villages.csv.gz`, `regions.csv.gz`, `postcodes.csv.gz`, `stations.csv`. User data never belongs here. |
@@ -548,6 +566,7 @@ Private-data boundaries are described in [CONTRIBUTING](../CONTRIBUTING.md#priva
 | `tools/benchmark_local_matching.py` | Fictional local identity/deduplication comparison against a Git baseline; no saved user data, network or provider calls. |
 | `tools/review_search.py` | Read-only, allowlisted aggregate review of saved results; no network/AI. |
 | `tools/score_check.py` | Compare scores with independent labels; focused authorized re-scoring and prompt variants. |
+| `tools/twin_search.py` | A twin search: copies a data folder for a second AI setup right before a search (no AI keys or sign-ins), reruns the captured search there on its job sites' answers and start, and compares the two results. |
 | `tools/compare_providers.py` | Replay one private capture's AI requests on another provider/model and compare each step with Jobcu's own rules; `--setup` compares fresh profile, location and search-word readings; `--saved-ads` scores the Score check's or a frozen private ad set against judged ranges and blockers, with each run's reasoning tokens. Paid. |
 | `tools/coverage_test.py` | Trace a private independent benchmark through collection/filtering/scoring. |
 | `tools/universality_check.py` | Fictional professions through profile, words, relevance and scoring; ESCO vocabulary checks. |

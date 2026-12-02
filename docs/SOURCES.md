@@ -1722,6 +1722,17 @@ ordering and cancellation; they do not measure live source availability or job r
 This changes retry coordination only: adapters, endpoints, minimum intervals, source limits
 and robots/terms permissions are unchanged. No new vacancy collection permission is inferred.
 
+**Twin searches, 2026-12-02:** a second AI setup can rerun a captured search
+(`tools/twin_search.py`). It asks each site only for what the first search didn't ask (another
+setup's search words, other ads read in full): every request the first search sent is answered
+from that search's kept answers (`source_answers.py`), including its human checks and network
+failures, so a site that refused the first search isn't asked again by the twin. Requests that
+go to the sites keep the same robots rules, paces, terms choices and source budgets as any
+search. Kept answers are private evidence in the data folder, used for that comparison only.
+Workday's relative posting ages ("Posted Yesterday") count from the day in the answer's own Date
+header, so a kept answer read again after midnight dates its jobs as the search that asked; in a
+live search that is the moment of reading, as before.
+
 ## AI and Maps
 
 ### Electronics employer and specialist coverage — 2026-10-10

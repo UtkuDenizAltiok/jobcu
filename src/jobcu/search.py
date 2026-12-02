@@ -36,6 +36,7 @@ from jobcu import (
     quality,
     review_capture,
     scoring,
+    source_answers,
     travel,
 )
 from jobcu import pool as search_pool
@@ -167,6 +168,8 @@ class SearchRun:
     waiting_seconds: float = 0.0
     reference_research_cache: dict = field(default_factory=dict, repr=False)
     capture: review_capture.Capture | None = field(default=None, repr=False)
+    # A twin search's earlier answers from the job sites (tools/twin_search.py).
+    replay: source_answers.Replay | None = field(default=None, repr=False)
 
     collected_evidence: dict | None = field(default=None, repr=False)
     # Career sites learned from this search's job links, checked beside the later steps.
@@ -292,19 +295,24 @@ class SearchManager:
 
     def __init__(self, runner: Callable[[SearchRun], None] | None = None, *,
                  sleep: Callable[[float], None] = time.sleep,
-                 provider_answers: Callable[[], bool] | None = None) -> None:
+                 provider_answers: Callable[[], bool] | None = None,
+                 replay: source_answers.Replay | None = None) -> None:
         self._lock = threading.Lock()
         self._current: SearchRun | None = None
         self._runner = runner or run_search
         self._sleep = sleep
         self._provider_answers = provider_answers or _provider_answers
+        # A twin search's manager gives its searches the job sites' earlier answers.
+        self._replay = replay
         self._waiting: set[int] = set()  # saved searches waiting for their AI provider
 
     @property
     def current(self) -> SearchRun | None:
         return self._current
 
-    def start(self, form: SearchForm) -> SearchRun:
+    def start(self, form: SearchForm, *, started_at: datetime | None = None) -> SearchRun:
+        """Starts a search in the background. A twin search gives the first search's start
+        (`started_at`), so both look at the same window of new ads."""
         with self._lock:
             if self._current is not None and self._current.status == "running":
                 raise RuntimeError("A search is already running.")
@@ -313,18 +321,20 @@ class SearchManager:
             AIClient(settings, usage_log=UsageLog(free_searches=free_allowances(settings)),
                      budget_id=budget_id).check_search_budget()
             budgets.check_preparation(budget_id)
+            started = (started_at or datetime.now(UTC)).astimezone(UTC)
             with db.connect() as conn:
                 cursor = conn.execute(
-                    "INSERT INTO searches (status, form_json, budget_id) VALUES ('running', ?, ?)",
-                    (form.model_dump_json(), budget_id),
+                    "INSERT INTO searches (status, form_json, budget_id, started_at) "
+                    "VALUES ('running', ?, ?, ?)",
+                    (form.model_dump_json(), budget_id,
+                     started.isoformat(timespec="milliseconds").replace("+00:00", "Z")),
                 )
                 search_id = cursor.lastrowid
                 if removed := jobstore.make_room_for_a_new_search(conn, search_id):
                     log.info("Removed the result lists of %d older searches (the last %d stay)",
                              removed, jobstore.KEPT_SEARCH_LISTS)
-            run = SearchRun(
-                id=search_id, form=form, started_at=datetime.now(UTC).isoformat(timespec="seconds")
-            )
+            run = SearchRun(id=search_id, form=form,
+                            started_at=started.isoformat(timespec="seconds"), replay=self._replay)
             self._current = run
         threading.Thread(
             target=self._run, args=(run, self._runner), daemon=True, name="search"
@@ -383,6 +393,7 @@ class SearchManager:
                 reference_research_cache=(current.reference_research_cache
                                           if current is not None and current.id == search_id
                                           else {}),
+                replay=self._replay,
             )
             if resume_only:
                 run.step("conditions").label = "Using saved search conditions"
@@ -634,9 +645,7 @@ def run_search(run: SearchRun) -> None:
         posted_within_hours=run.form.posted_within_hours,
         started_at=started_at,
     )
-    http = PoliteClient(should_stop=lambda: run.stop_requested,
-                        on_wait=lambda host, seconds: _source_wait_note(run, host, seconds),
-                        accepted_terms=accepted_terms(settings))
+    http = _polite_client(run, settings)
     try:
         _find_and_score(run, settings, client, keys, http, profile, plan, query, checkpoint)
     finally:
@@ -644,6 +653,16 @@ def run_search(run: SearchRun) -> None:
             run.learning.join(timeout=LEARN_WAIT_SECONDS)
         http.close()
         _save_usage(run, settings)
+
+
+def _polite_client(run: SearchRun, settings) -> PoliteClient:
+    """The search's client for job sites; it keeps their answers for a comparison capture and
+    gives a twin search the answers kept earlier."""
+    return PoliteClient(should_stop=lambda: run.stop_requested,
+                        on_wait=lambda host, seconds: _source_wait_note(run, host, seconds),
+                        accepted_terms=accepted_terms(settings),
+                        record=run.capture.source_answers() if run.capture else None,
+                        replay=run.replay)
 
 
 def _screen_career_titles(run, client, profile, collected) -> str:
@@ -1000,7 +1019,8 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
     # closer look; everything else about places is worked out at once.
     measured = [c for c in plan.conditions if c.kind == "near" and c.max_minutes and c.filters]
     travel_meter = (travel.TravelMeter(client, keys, http, settings, note=run.note,
-                                      hours=run.form.posted_within_hours)
+                                      hours=run.form.posted_within_hours,
+                                      departure_from=started_at)
                     if measured else None)
     at_once = [c for c in plan.conditions if all(c is not m for m in measured)]
     ruled_out = [i for i, group in enumerate(groups) if fails_a_condition(group, at_once)]
@@ -1623,9 +1643,7 @@ def reapply_conditions(run: SearchRun, job_pool: search_pool.Pool,
     )
     if note := free_searches_note(settings):
         run.note(note)
-    http = PoliteClient(should_stop=lambda: run.stop_requested,
-                        on_wait=lambda host, seconds: _source_wait_note(run, host, seconds),
-                        accepted_terms=accepted_terms(settings))
+    http = _polite_client(run, settings)
     try:
         run.update("conditions", "running")
         plan = LocationPlan.model_validate(run.result["location"])

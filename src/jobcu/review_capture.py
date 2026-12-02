@@ -1,8 +1,10 @@
 """Explicit, one-search local evidence capture for an authorized private comparison.
 
 This never starts work, contacts a service or changes settings. Nothing is armed by default.
-The assistant arms it only after checking private authorization. Keys, HTTP headers and hidden
+The assistant arms it only after checking private authorization. Keys, request headers and hidden
 reasoning are not collected. Captured prompts/results are private data, never Git fixtures.
+The job sites' answers are kept beside the events (source_answers), so another AI setup can run
+the same search on them (tools/twin_search.py).
 """
 
 import json
@@ -14,6 +16,7 @@ from datetime import UTC, date, datetime
 from uuid import uuid4
 
 from jobcu.paths import ensure_data_dir
+from jobcu.source_answers import Recorder
 
 ARM_FILE = "review-capture-next-search.json"
 # Windows can let two threads rename the same arm file (seen in CI on 2026-10-25), so claims in
@@ -119,6 +122,14 @@ class Capture:
         self.notify = notify
         self._lock = threading.Lock()
         self._failed = False
+        self._answers: Recorder | None = None
+
+    def source_answers(self) -> Recorder:
+        """Where this search's polite clients keep the job sites' answers."""
+        with self._lock:
+            if self._answers is None:
+                self._answers = Recorder(self.folder, self.notify)
+            return self._answers
 
     def event(self, kind: str, **values) -> None:
         """Capture failure never discards the owner's running search or causes another call."""

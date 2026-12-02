@@ -109,6 +109,10 @@ MAPS_MOST_PER_SEARCH = 1500
 MAPS, ESTIMATE = "Google Maps", "AI estimate"
 MAPS_ROUTING_VERSION = 4
 TRAVEL_TIMING = "wednesday-1030"
+# A search's journeys are timed from its start while that departure is at least this far ahead:
+# a correction later that day, and a twin search (tools/twin_search.py) run after midnight, ask
+# for the very journeys the search asked for, and no request asks for a train that has left.
+DEPARTURE_MARGIN = timedelta(hours=6)
 
 _TIMEZONES = {"GB": "Europe/London", "IE": "Europe/Dublin", "PT": "Europe/Lisbon",
               "IS": "Atlantic/Reykjavik", "FI": "Europe/Helsinki", "EE": "Europe/Tallinn",
@@ -631,10 +635,12 @@ class GoogleMaps:
     """Google's Routes API, with the person's own key."""
 
     def __init__(self, key: str, http, now: Callable[[], datetime] = lambda: datetime.now(UTC),
-                 routes: RequestBudget | None = None, memory_days: int = 0):
+                 routes: RequestBudget | None = None, memory_days: int = 0,
+                 departure_from: datetime | None = None):
         self._key = key
         self._http = http
         self._now = now
+        self._departure_from = departure_from  # the search's start (DEPARTURE_MARGIN)
         self._memory_days = memory_days  # the person's choice to keep Google's times
         self._routes = routes if routes is not None else RequestBudget(
             "google_maps_routes", "Google Maps",
@@ -748,6 +754,15 @@ class GoogleMaps:
                     ask_more(near, later)
         return TravelReading(found, unchecked, dict.fromkeys(found, MAPS))
 
+    def _reference(self, country: str) -> datetime:
+        """The moment this search's journeys are timed from: its start while that departure is
+        DEPARTURE_MARGIN ahead, else the moment of asking."""
+        now, start = self._now(), self._departure_from
+        if start is not None and datetime.fromisoformat(
+                departure(country, start)) >= now + DEPARTURE_MARGIN:
+            return start
+        return now
+
     def between_addresses(self, origin: str, destination: str, mode: str,
                           country: str) -> int | None:
         """A named public test journey, without using the search's city-edge approximation."""
@@ -767,7 +782,7 @@ class GoogleMaps:
         # is invalid for that mode. Higher traffic tiers depend on Google's current billing terms.
         if mode == "transit":
             if self._departure_reference is None:
-                self._departure_reference = self._now()
+                self._departure_reference = self._reference(country)
             body["departureTime"] = departure(country, self._departure_reference, later)
         origin_key = json.dumps(origin, sort_keys=True)
         timing = f"{TRAVEL_TIMING}+{later}" if later else TRAVEL_TIMING
@@ -967,7 +982,8 @@ class TravelMeter:
     """Measures the "near" conditions for the jobs still in the running."""
 
     def __init__(self, client, keys, http, settings, note: Callable[[str], None] = lambda m: None,
-                 now: Callable[[], datetime] = lambda: datetime.now(UTC), hours: float = 24):
+                 now: Callable[[], datetime] = lambda: datetime.now(UTC), hours: float = 24,
+                 departure_from: datetime | None = None):
         self._client = client
         self._note = note
         key = keys.get(KEY_NAME) if keys is not None else None
@@ -986,7 +1002,8 @@ class TravelMeter:
             "google_maps_routes", Limits(per_month=limits.maps_monthly_routes), hours=hours,
             fewest=MAPS_FEWEST_PER_SEARCH, most=MAPS_MOST_PER_SEARCH, now=now), now=now)
         self._maps = GoogleMaps(key, http, now, routes=self._routes,
-                                memory_days=limits.maps_memory_days) if key else None
+                                memory_days=limits.maps_memory_days,
+                                departure_from=departure_from) if key else None
 
     def measure(self, conditions: list[Condition], groups: list[JobGroup],
                 indexes: list[int]) -> None:
