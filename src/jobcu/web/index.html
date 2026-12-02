@@ -114,6 +114,12 @@
           </div>
         </div>
         <p class="status problem" id="search-error" role="alert" hidden></p>
+        <div class="plan-limit" id="plan-limit" role="alert" hidden>
+          <p class="plan-limit-head">ChatGPT · Usage limit reached</p>
+          <p id="plan-limit-text"></p>
+          <a class="button" id="plan-limit-manage" target="_blank" rel="noopener noreferrer"
+             >Manage usage</a>
+        </div>
       </div>
 
       <section id="results" hidden aria-labelledby="results-summary">
@@ -287,7 +293,8 @@
           supplies the AI; a model is the AI version. See "Set up your keys" in the README
           for help, and check your provider's prices before searching.</p>
         <p class="field-hint">Your API key is saved only on this computer and sent only to its
-          provider. After saving it, choose a model and test the connection below.</p>
+          provider. After saving it, choose a model and test the connection below. With a ChatGPT
+          Plus or Pro plan, you can choose "ChatGPT plan" and sign in instead: no API key.</p>
 
         <div class="recommended" id="recommended-setup">
           <h3>Recommended setup</h3>
@@ -311,13 +318,40 @@
             <a id="key-page-link" target="_blank" rel="noopener noreferrer">Create one on the
               provider's website</a>.</p>
 
+          <div class="plan-panel" id="chatgpt-plan" hidden>
+            <h3>Use your ChatGPT plan</h3>
+            <p class="muted">Jobcu's AI requests then use the usage included in your ChatGPT Plus
+              or Pro plan instead of a paid API key, also for looking things up on the web.
+              Jobcu itself is free and never charges you. To be sure nothing is ever paid, keep
+              "use credits after limits" off for Jobcu in
+              <a data-chatgpt-usage target="_blank"
+                 rel="noopener noreferrer">ChatGPT's usage settings</a>.
+              <a data-chatgpt-help target="_blank" rel="noopener noreferrer">Learn more</a></p>
+            <p class="field-hint" id="chatgpt-account"></p>
+            <div class="field" id="chatgpt-accounts-field" hidden>
+              <label for="chatgpt-accounts">ChatGPT account</label>
+              <select id="chatgpt-accounts"></select>
+            </div>
+            <div class="actions">
+              <button type="button" class="chatgpt-button" id="chatgpt-continue">Continue with
+                ChatGPT</button>
+              <button type="button" class="secondary" id="chatgpt-allow" hidden>Allow ChatGPT
+                plan use</button>
+              <button type="button" class="secondary" id="chatgpt-sign-out" hidden>Sign
+                out</button>
+              <button type="button" class="link" id="chatgpt-another">Use another ChatGPT
+                account</button>
+            </div>
+            <p class="status" id="chatgpt-status" role="status" hidden></p>
+          </div>
+
           <div class="field" id="base-url-field" hidden>
             <label for="base-url">Provider address</label>
             <input id="base-url" type="text" spellcheck="false" autocomplete="off"
                    placeholder="The address from the provider's documentation">
           </div>
 
-          <div class="field">
+          <div class="field" id="ai-key-field">
             <span class="label" id="ai-key-label">API key</span>
             <div class="key-row" data-key-row id="ai-key-row"></div>
           </div>
@@ -332,6 +366,9 @@
             </div>
             <small class="muted" id="model-list-status"></small>
             <small class="muted" id="model-hint" hidden></small>
+            <p class="plan-in-use" id="chatgpt-in-use" hidden>Using ChatGPT plan ·
+              <a data-chatgpt-usage target="_blank"
+                 rel="noopener noreferrer">Manage usage</a></p>
           </div>
 
           <p class="field-hint" id="ai-setup-summary" role="status"></p>
@@ -389,7 +426,7 @@
             <p class="muted">Use your main AI when it supports web search. Choose a separate
               provider only if you need one for online checks. Necessary text goes to each
               chosen provider, with separate charges and the same Jobcu usage limits.</p>
-            <div class="field">
+            <div class="field" id="research-provider-field">
               <label for="research-provider">Online research provider</label>
               <select id="research-provider"></select>
             </div>
@@ -515,6 +552,10 @@
           so the cost is an estimate before account allowances, tax and other service fees.
           Missing usage or prices makes it incomplete; it is not your provider's bill.</p>
         <p id="usage-month" class="usage-total">—</p>
+        <p class="field-hint" id="usage-plan" hidden>Requests on your ChatGPT plan cost no money
+          here. View and manage your ChatGPT usage:
+          <a data-chatgpt-usage target="_blank"
+             rel="noopener noreferrer">Manage usage</a></p>
         <div id="usage-extra"></div>
         <ul class="usage-list" id="usage-models"></ul>
         <p class="muted" id="usage-last"></p>
@@ -628,6 +669,15 @@
           <code id="about-data-folder"></code></p>
       </div>
     </section>
+
+    <dialog id="chatgpt-welcome" aria-labelledby="chatgpt-welcome-title">
+      <h2 id="chatgpt-welcome-title">You're using your ChatGPT plan</h2>
+      <p>Jobcu's AI requests now use your ChatGPT plan's usage instead of a paid API key. You can
+        see and manage what Jobcu uses in ChatGPT's settings, under Usage.</p>
+      <div class="actions">
+        <button type="button" id="chatgpt-welcome-ok">Got it</button>
+      </div>
+    </dialog>
 
     <dialog id="reset-dialog" aria-labelledby="reset-title" aria-describedby="reset-description">
       <h2 id="reset-title"></h2>

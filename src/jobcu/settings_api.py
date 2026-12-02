@@ -12,11 +12,13 @@ from pydantic import BaseModel, Field
 from jobcu import db, travel
 from jobcu.ai import budgets
 from jobcu.ai.base import AIError
+from jobcu.ai.chatgpt_account import ChatGPTAccount
 from jobcu.ai.client import AIClient, check_research_setup, check_setup
-from jobcu.ai.providers import PROVIDERS, configured_adapter
+from jobcu.ai.providers import PROVIDERS, configured_adapter, setup_problem
 from jobcu.ai.usage import ModelUsage, UsageLog, estimate_cost, free_allowances, total_tokens
 from jobcu.keystore import KeyStore, KeyStoreError, mask
 from jobcu.settings import (
+    PLAN_PROVIDERS,
     AISettings,
     CompatibleMedium,
     CompatibleProtocol,
@@ -48,8 +50,8 @@ JOB_SITE_KEYS = {
     jsearch.KEY_API_KEY: "JSearch direct key",
 }
 TRAVEL_KEYS = {travel.KEY_NAME: "Google Maps API key"}
-ALLOWED_KEYS = ({info.key_name for info in PROVIDERS.values()} | set(JOB_SITE_KEYS)
-                | set(TRAVEL_KEYS))
+ALLOWED_KEYS = ({info.key_name for info in PROVIDERS.values() if not info.plan}
+                | set(JOB_SITE_KEYS) | set(TRAVEL_KEYS))
 
 
 def _key_status(keys: KeyStore, name: str) -> dict:
@@ -73,6 +75,7 @@ def get_settings() -> dict:
                 "key_page": info.key_page,
                 "needs_base_url": info.needs_base_url,
                 "key_optional": info.key_optional,
+                "plan": info.plan,
                 "model_hint": info.model_hint,
                 "can_research": info.adapter.can_search_the_web,
                 "can_recover_requests": getattr(info.adapter, "can_recover_requests", False),
@@ -82,6 +85,7 @@ def get_settings() -> dict:
             }
             for info in PROVIDERS.values()
         ],
+        "chatgpt": ChatGPTAccount().status(),
         "job_site_keys": [
             {**_key_status(keys, name), "label": label,
              "key_page": jsearch.KEY_PAGE if name == jsearch.KEY_API_KEY else None}
@@ -175,18 +179,25 @@ class ModelListRequest(BaseModel):
 @router.post("/ai/models")
 def list_models(request: ModelListRequest) -> dict:
     info = PROVIDERS[request.provider]
-    key = KeyStore().get(info.key_name) or ""
-    if not key and not info.key_optional:
+    key = "" if info.plan else KeyStore().get(info.key_name) or ""
+    ai = AISettings(provider=request.provider, base_url=request.base_url,
+                    compatible_protocol=request.compatible_protocol)
+    if info.plan and (problem := setup_problem(request.provider, key, ai)):
+        return {"models": [], "error": problem}
+    if not info.plan and not key and not info.key_optional:
         return {"models": [], "error": "Please save your key for this provider first."}
     if info.needs_base_url and not request.base_url.strip():
         return {"models": [], "error": "Please enter the provider's address first."}
     try:
-        ai = AISettings(provider=request.provider, base_url=request.base_url,
-                        compatible_protocol=request.compatible_protocol)
-        models = configured_adapter(request.provider, key, ai, timeout=30).list_models()
+        adapter = configured_adapter(request.provider, key, ai, timeout=30)
+        models = adapter.list_models()
     except AIError as exc:
         return {"models": [], "error": exc.message}
-    return {"models": models, "error": None}
+    answer = {"models": models, "error": None}
+    # Display names where the provider gives them (the ChatGPT plan's model list does).
+    if labels := getattr(adapter, "model_labels", None):
+        answer["labels"] = labels
+    return answer
 
 
 @router.post("/ai/check")
@@ -315,7 +326,8 @@ def _money(usages: list[ModelUsage], prices: list[ModelPrice]) -> dict:
 def _free_web_searches(settings, log: UsageLog, now: datetime) -> dict | None:
     """The research provider's free web searches used in its billing month (Pacific time)."""
     provider = settings.ai.research_provider or settings.ai.provider
-    if settings.limits.free_web_searches is None or provider is None:
+    if (settings.limits.free_web_searches is None or provider is None
+            or provider in PLAN_PROVIDERS):
         return None
     return {"provider": provider, "allowance": settings.limits.free_web_searches,
             "used": log.web_searches_this_month(provider, now)}

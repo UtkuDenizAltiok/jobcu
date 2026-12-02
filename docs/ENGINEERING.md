@@ -311,6 +311,29 @@ only, which is kept for that model if it reasons there. `model@host` pins one se
 exposes its mapping/uncertainty rather than silently disabling thinking. Native keys stay on
 their native host.
 
+A subscription plan can replace a paid key ("My AI plans", `settings.PLAN_PROVIDERS`). The
+ChatGPT plan (`ai/chatgpt_account.py`, `ai/chatgpt_adapter.py`) follows OpenAI's Sign in with
+ChatGPT flow for open-source apps on the person's computer: the browser signs in and approves
+Jobcu, which registers itself once per ChatGPT account (`dynamic_agent_client`, PKCE, state and
+nonce, a lasting random host ID). The return address is Jobcu's own server at
+`http://127.0.0.1:<port>/auth/callback` (`chatgpt_api.py`). The ID token is checked against
+OpenAI's published signing keys (issuer, audience, expiry, nonce) before anything is saved, and the
+plan is used only when the granted scopes include `chatgpt.tokens.use.direct`. Tokens live in
+`chatgpt.json` in the data folder (owner-only, written atomically); an access token is renewed five
+minutes before its hour ends, and renewals take turns through a lock file, since each one replaces
+the refresh token. Requests are the Responses API with `store: false`, streamed, with the input as a
+message list and without `max_output_tokens` or `max_tool_calls`, which plan usage does not take;
+the token goes per request to `api.openai.com` only, never with an organisation or project from
+the environment, nor beside an `Authorization` header set in `OPENAI_CUSTOM_HEADERS` (the OpenAI
+library sends one in another letter case alongside, which could carry a paid key). A token
+OpenAI refuses early is renewed once. A plan's usage limit
+(`subscription_sharing_usage_limit_exceeded`, also inside a stream) is an `AIPlanLimit`: the search
+stops and waits for the plan, as for a spending cap, and the page offers "Manage usage". Plan
+usage costs nothing in Jobcu's estimates, is outside its money and token limits and free
+web-search shares, and online research stays on the plan: a plan provider never has a separate
+research provider, so no step mixes a plan with a paid key. A second registration of the same
+ChatGPT account replaces the first (whose access is revoked), so each account is listed once.
+
 Google Flex is an explicit choice for the same Gemini model at half the token price.
 A request Google refuses for capacity before accepting work (a 503 "high demand", or in background
 mode an interaction that fails at once without generating anything) is retried with backoff (30 s,
@@ -497,7 +520,7 @@ CLAUDE.md imports it), LICENSE and Python/tool configuration.
 | Area | Modules and purpose |
 |---|---|
 | Startup/server | `launcher.py`, `__main__.py`, `app.py`; local server/browser and request safety. `build.py` fingerprints code to replace an older running version. |
-| Local persistence | `paths.py` locates private data; `keystore.py` stores masked keys; `settings.py`/`settings_api.py` handle settings; `db.py` owns SQLite migrations; `logs.py` masks keys in private logs; `reset.py` owns deliberate deletion and competing-write protection. |
+| Local persistence | `paths.py` locates private data; `keystore.py` stores masked keys; `settings.py`/`settings_api.py` handle settings; `chatgpt_api.py` signs in with ChatGPT for plan usage and receives OpenAI's return; `db.py` owns SQLite migrations; `logs.py` masks keys in private logs; `reset.py` owns deliberate deletion and competing-write protection. |
 | Documents/profile | `documents.py`, `documents_api.py`, `profile.py`; uploads, text and cached structured profiles. |
 | Search preparation | `preparation.py`; bounded private reuse of exact-input location readings, search-word groups and verified reference-city facts, excluding other research, scores and journeys. |
 | Search coordination | `search.py`, `search_api.py`, `pipeline.py`, `pool.py`; progress, collection, decisions, cards and condition reapplication. |
@@ -506,7 +529,7 @@ CLAUDE.md imports it), LICENSE and Python/tool configuration.
 | Evidence/matching | `text.py`, `jobposting.py`, `jobpage.py` (job pages without job data, read as text), `dedupe.py`, `filters.py`, `freshness.py`, `listmemory.py`, `relevance.py`, `jobplace.py`, `requirements.py`, `recheck.py`, `scoring.py`; text extraction, filtering, dates (also from a job's first sight on its employer's list), research, grounded requirements, saved-ad recovery and fit. |
 | Results/evaluation | `applications.py`, `applylink.py`, `employerpostings.py`, `livepostings.py`, `vacancy_evidence.py`, `jobidentity.py`, `jobstore.py`, `quality.py`, `quality_api.py`; application routes, apply links found on a click, employers' own postings of board-only jobs, verified original facts, remembered jobs, saved results and independent score checks. |
 | Private comparison capture | `review_capture.py`; explicitly armed one-run document/candidate/request/response evidence outside Git, without searches, timers or paid replay. |
-| `ai/` | `client.py` is the sole AI entry point; provider adapters, schemas, errors and token/web usage. |
+| `ai/` | `client.py` is the sole AI entry point; provider adapters, schemas, errors and token/web usage. `chatgpt_account.py` keeps the ChatGPT sign-in and `chatgpt_adapter.py` uses the person's ChatGPT plan. |
 | `sources/` | Isolated adapters and the registry. `base.py` defines `JobSource`; `http.py` applies polite requests/robots; `budget.py` tracks limits; `matching.py` matches lists; `careers.py` uses the directory; `careerlinks.py` recognizes career hosts. See [SOURCES](SOURCES.md). |
 | `data/` | Public reference assets: `employers.json`, `places.csv.gz`, `villages.csv.gz`, `regions.csv.gz`, `postcodes.csv.gz`, `stations.csv`. User data never belongs here. |
 | `web/` | `index.html`, `app.js`, `style.css`, `favicon.svg`; plain UI, system fonts, no external scripts. |

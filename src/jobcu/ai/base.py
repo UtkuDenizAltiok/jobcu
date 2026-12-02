@@ -122,6 +122,15 @@ class AIQuotaExhausted(AIError):
     """A daily limit or the account's credit is used up. Waiting a minute won't help."""
 
 
+class AIPlanLimit(AIQuotaExhausted):
+    """A subscription plan's usage limit, not money: the search waits for the plan to allow
+    requests again, and the person can see and manage the limit at `manage_url`."""
+
+    def __init__(self, message: str, detail: str = "", *, manage_url: str = "") -> None:
+        super().__init__(message, detail)
+        self.manage_url = manage_url
+
+
 class AIUnavailable(AIError):
     retryable = True
 

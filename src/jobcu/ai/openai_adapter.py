@@ -85,7 +85,7 @@ class OpenAIAdapter(ProviderAdapter):
         if effort:
             extra["reasoning"] = {"effort": effort}
         try:
-            response = self._create(
+            response = self._create(**self._shape(dict(
                 model=model,
                 instructions=system,
                 input=prompt,
@@ -100,12 +100,12 @@ class OpenAIAdapter(ProviderAdapter):
                 max_output_tokens=max_output_tokens,
                 store=False,  # don't keep the user's data on OpenAI's side
                 **extra,
-            )
+            )))
         except Exception as exc:
-            raise translate_openai_error(exc) from exc
+            raise self._translate(exc) from exc
 
         usage = _response_usage(response)
-        _check_response(response, usage)
+        self._check(response, usage)
         return RawReply(text=response.output_text, usage=usage)
 
     def research(
@@ -117,7 +117,7 @@ class OpenAIAdapter(ProviderAdapter):
             # Web search needs at least "low" reasoning where a model has reasoning at all.
             extra["reasoning"] = {"effort": "low" if effort == "minimal" else effort}
         try:
-            response = self._create(
+            response = self._create(**self._shape(dict(
                 model=model,
                 instructions=system,
                 input=prompt,
@@ -126,9 +126,9 @@ class OpenAIAdapter(ProviderAdapter):
                 max_output_tokens=max_output_tokens,
                 store=False,
                 **extra,
-            )
+            )))
         except Exception as exc:
-            raise translate_openai_error(exc) from exc
+            raise self._translate(exc) from exc
         sources, searches = [], 0
         for item in response.output:
             if getattr(item, "type", "") == "web_search_call":
@@ -139,7 +139,7 @@ class OpenAIAdapter(ProviderAdapter):
                     if url:
                         sources.append(Source(url, getattr(annotation, "title", "") or ""))
         usage = _response_usage(response, searches=searches)
-        _check_response(response, usage)
+        self._check(response, usage)
         return ResearchReply(
             text=response.output_text,
             sources=unique_sources(sources),
@@ -148,6 +148,20 @@ class OpenAIAdapter(ProviderAdapter):
 
     def list_models(self) -> list[str]:
         return list_openai_style_models(self._client())
+
+    def _shape(self, request: dict) -> dict:
+        """The request as this service takes it (the ChatGPT plan takes a few fields fewer)."""
+        return request
+
+    def _translate(self, exc: Exception) -> Exception:
+        return translate_openai_error(exc)
+
+    def _check(self, response, usage: Usage) -> None:
+        _check_response(response, usage)
+
+    def _stream_error(self, event) -> AIError:
+        """An error event inside a stream that had begun."""
+        return AIUnavailable(MSG_UNAVAILABLE, str(getattr(event, "message", "")))
 
     def _create(self, **request):
         """The final response. A stream that broke after it began did paid work: its usage is
@@ -162,9 +176,9 @@ class OpenAIAdapter(ProviderAdapter):
                 if kind in ("response.completed", "response.incomplete", "response.failed"):
                     return event.response
                 if kind == "error":
-                    raise AIUnavailable(MSG_UNAVAILABLE, str(getattr(event, "message", "")))
+                    raise self._stream_error(event)
         except Exception as exc:
-            error = translate_openai_error(exc)
+            error = self._translate(exc)
             if began and error.usage is None:
                 error.usage = Usage(unreported_requests=1)
             raise error from exc

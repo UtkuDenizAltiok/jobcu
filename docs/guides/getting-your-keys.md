@@ -56,6 +56,29 @@ that the model can research the web. Web research can need different account per
 and can cost extra. If it is unavailable during a search, Jobcu explains, continues the work
 it can do, and labels details it could not check. A later search tries research again.
 
+### Use your ChatGPT plan instead of a key
+
+With a ChatGPT Plus or Pro plan, Jobcu can use your plan's included usage instead of an API
+key. You sign in with OpenAI's **Sign in with ChatGPT**; there is no key to copy.
+
+1. In **Settings**, under **AI provider**, choose **ChatGPT plan (your subscription)**.
+2. Click **Continue with ChatGPT**. OpenAI's page opens in your browser: sign in, and approve
+   Jobcu's request to use your plan. OpenAI then brings you back to Jobcu's Settings.
+3. Click **Load model list**, choose a model, click **Save**, then **Test connection**.
+
+Every AI step then runs on your plan, web research included: Jobcu never mixes a plan with a
+paid API key. Jobcu doesn't charge anything for plan use, and Jobcu's own spending limits don't
+apply to it; your plan's usage limits do. To be sure plan use never costs money, keep **use
+credits after limits** off for Jobcu in [ChatGPT's usage settings](https://chatgpt.com/settings/usage).
+When a search reaches your plan's usage limit, Jobcu keeps everything it found and continues
+by itself once your plan allows requests again; **Manage usage** opens the same page.
+
+A work or school ChatGPT workspace may not allow plan use in other apps. **Sign out** ends
+Jobcu's access at OpenAI and removes the sign-in from this computer; you can also disconnect
+Jobcu in ChatGPT's settings. **Use another ChatGPT account** adds a second account, and the
+account list switches between them. OpenAI explains plan use in other apps in its
+[Help Center](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites).
+
 ### If you choose OpenRouter
 
 **OpenRouter** gives one key and one balance for many AI companies' models. Jobcu already

@@ -13,6 +13,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from jobcu import db, search
+from jobcu.ai import chatgpt_account
 from jobcu.keystore import KEYS_FILENAME
 from jobcu.logs import setup_logging
 from jobcu.paths import ensure_data_dir
@@ -33,6 +34,8 @@ SEARCH_TABLES = (
 )
 KEEP_FILES = {
     SETTINGS_FILENAME, KEYS_FILENAME, "README.txt",
+    # The ChatGPT sign-in is kept like an API key.
+    chatgpt_account.FILENAME, chatgpt_account.LOCK_FILENAME,
     db.DB_FILENAME, db.DB_FILENAME + "-wal", db.DB_FILENAME + "-shm",
     db.DB_FILENAME + "-journal",
 }

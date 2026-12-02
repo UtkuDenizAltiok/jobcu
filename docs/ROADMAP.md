@@ -7,6 +7,10 @@ done. Implementation details belong in pull requests; current behavior is descri
 
 ## Recently completed (October to December 2026)
 
+- A ChatGPT Plus or Pro plan can stand in for an API key: the person signs in with ChatGPT in
+  Settings, and every AI step, web research included, then runs on the plan's included usage,
+  never mixed with a paid key. A search that reaches the plan's usage limit keeps what it found
+  and continues by itself once the plan allows requests again.
 - Search words an earlier reading of the same documents wrote keep finding ads when a newer
   reading words its list differently: the words dropped between three readings found 93 of the
   Bundesagentur's week of jobs that the newest list missed, among them a graduate circuit-design
