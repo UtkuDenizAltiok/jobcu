@@ -79,7 +79,8 @@ def collect(query: JobQuery, http: PoliteClient, keys, disabled: list[str], run)
         run.update("sources", "running", " · ".join(f"{r.name}: {r.jobs_found}" for _, r in active))
 
     def run_one(source: JobSource, report: SourceReport) -> None:
-        ctx = SourceContext(http, keys, report, lambda: run.stop_requested, run.note)
+        ctx = SourceContext(http, keys, report, lambda: run.stop_requested, run.note,
+                            started_at=query.started_at)
         jobs: list[FoundJob] = []
         try:
             for job in source.search(query, ctx):

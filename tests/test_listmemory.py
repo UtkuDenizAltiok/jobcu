@@ -82,3 +82,31 @@ def test_lists_are_remembered_apart():
     read(["1"], NOW - DAY)
     other = listmemory.note("fictional-system", "jobs.other.example", ["1", "2"], NOW)
     assert other["2"].absent_at is None  # that list's own first reading
+
+
+def test_every_source_of_a_search_reads_its_lists_as_of_the_search_start(monkeypatch):
+    import httpx
+
+    from jobcu import pipeline, search
+    from jobcu.sources.base import JobQuery, JobSource
+    from jobcu.sources.http import PoliteClient
+
+    seen = []
+
+    class FictionalSource(JobSource):
+        id, name, kind = "fictional", "Fictional employer", "employer"
+
+        def search(self, query, ctx):
+            seen.append(ctx.started_at)
+            return iter(())
+
+    started = datetime(2026, 11, 20, 23, 30, tzinfo=UTC)
+    run = search.SearchRun(1, search.SearchForm(), started.isoformat())
+    monkeypatch.setattr(pipeline, "all_sources", lambda: [FictionalSource()])
+    http = PoliteClient(min_intervals={}, sleep=lambda s: None,
+                        transport=httpx.MockTransport(lambda request: pytest.fail("no request")))
+    try:
+        pipeline.collect(JobQuery(["DE"], [], [], 24, started), http, None, [], run)
+    finally:
+        http.close()
+    assert seen == [started]

@@ -48,7 +48,10 @@ class Sight:
 def note(source: str, board: str, job_ids: Iterable[str],
          now: datetime | None = None) -> dict[str, Sight]:
     """Records one reading of an employer's whole list and returns each listed job's first
-    sight. A job that leaves the list and comes back keeps its first sight."""
+    sight. A job that leaves the list and comes back keeps its first sight. `now` is the moment
+    the reading counts at: a search's readings count at its start (`SourceContext.started_at`),
+    so the day a job is first seen and the pause since the reading before don't depend on when
+    in the search, or in a twin search reading the same answers later, the list was read."""
     now = now or datetime.now(UTC)
     stamp = now.isoformat(timespec="seconds")
     ids = list(dict.fromkeys(job_ids))

@@ -167,16 +167,17 @@ class WorkdaySource(CareerSystemSource):
                 if len(postings) < PAGE_SIZE or (start and too_old == len(postings)) or not new:
                     break
         for code, jobs in undated.items():
-            yield from self._first_sight(employer, code, jobs, start)
+            yield from self._first_sight(employer, code, jobs, start, ctx.started_at)
 
     def _first_sight(self, employer: Employer, code: str | None, jobs: list[FoundJob],
-                     start: datetime) -> Iterator[FoundJob]:
+                     start: datetime, now: datetime | None) -> Iterator[FoundJob]:
         """A list's jobs without a posting day, dated by their first sight on it (listmemory),
         as SuccessFactors' and Avature's are: a job new since the list's last reading a day or
         so before was posted that day; one listed since before the window began is older than
-        the window. A list read with a country filter is remembered per country."""
+        the window. A list read with a country filter is remembered per country, as of `now`
+        (the search's start)."""
         sights = listmemory.note(self.id, f"{employer.board}#{code}" if code else employer.board,
-                                 [job.source_job_id for job in jobs])
+                                 [job.source_job_id for job in jobs], now=now)
         for job in jobs:
             posted, precision = listmemory.posted(sights.get(job.source_job_id), start)
             yield (dataclasses.replace(job, posted_at=posted, date_precision=precision)

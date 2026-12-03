@@ -99,7 +99,8 @@ class SitemapSource(CareerSystemSource):
         # The whole list, matching or not: a job new on it since its last reading is dated by
         # its first sight (listmemory), whatever language its address is in this time.
         sights = listmemory.note(self.id, employer.board,
-                                 [entry.key for entry in entries if entry.job])
+                                 [entry.key for entry in entries if entry.job],
+                                 now=ctx.started_at)
         if start is not None:
             # Pages new on the list since the window began come first, then those listed
             # before it (older than the window: wanted only as older copies). Where a sitemap

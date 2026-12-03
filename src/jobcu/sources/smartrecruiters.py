@@ -65,7 +65,8 @@ class SmartRecruitersSource(CareerSystemSource):
         if terms is None:
             yield from listed  # the directory check: titles and places, no pages opened
             return
-        sights = listmemory.note(self.id, employer.board, [job.source_job_id for job in listed])
+        sights = listmemory.note(self.id, employer.board, [job.source_job_id for job in listed],
+                                 now=ctx.started_at)
         matched, new_unmatched = [], []
         for job in listed:
             if countries and job.country not in countries:

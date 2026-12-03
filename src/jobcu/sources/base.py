@@ -103,6 +103,10 @@ class SourceContext:
     report: SourceReport
     should_stop: Callable[[], bool]
     note: Callable[[str], None]
+    # When the search began; None outside a search. Lists remembered for dating (listmemory)
+    # are read as of this moment, so a search that runs past midnight and a twin search that
+    # reads the same answers hours later (tools/twin_search.py) date a newly listed job alike.
+    started_at: datetime | None = None
 
 
 class JobSource(ABC):

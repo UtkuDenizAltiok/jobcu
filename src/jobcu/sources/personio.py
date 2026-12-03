@@ -68,7 +68,8 @@ class PersonioSource(CareerSystemSource):
             yield from listed  # the directory check: every job, no pages opened
             return
         # The whole list, matching or not: a job's first sight dates it (listmemory).
-        sights = listmemory.note(self.id, employer.board, [job.source_job_id for job in listed])
+        sights = listmemory.note(self.id, employer.board, [job.source_job_id for job in listed],
+                                 now=ctx.started_at)
         for job in listed:
             if matches_terms(terms, languages, job.title):
                 full = self._from_page(job, ctx)
