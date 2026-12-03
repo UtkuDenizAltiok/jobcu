@@ -148,6 +148,24 @@ def test_one_level_short_or_only_a_plus_costs_some_language_points_but_sets_no_l
     assert met["parts"]["languages"] == 15
 
 
+def test_a_language_the_ad_lets_someone_learn_instead_is_a_gap_not_a_blocker():
+    # "Fluent English and German language skills (or strong commitment to learn)" was read as
+    # German required and limited the total; a recruiter reads German to be learned on the job.
+    # The reading rule says so wherever an ad's languages are read: scoring and the ad found online.
+    from jobcu import jobplace
+
+    for prompt in (scoring.SYSTEM_PROMPT, jobplace.STRUCTURE_SYSTEM):
+        assert scoring.MUST_HAVE_RULES in prompt
+    assert "a commitment or willingness to learn it instead" in scoring.MUST_HAVE_RULES
+    # Read that way, the language costs points but never limits the total, in any ad language.
+    for ad_language, points in (("English", 12), ("German", 3)):
+        learnable = scored(ad_language=ad_language, languages_asked=[
+            asked("English", "C1"), asked("German", "C1", must_have=False)])
+        assert learnable["parts"]["languages"] == points and learnable["limits"] == []
+    required = scored(ad_language="English", languages_asked=[asked("German", "C1")])
+    assert required["limits"] == [{"at": 75, "why": "German C1 required, you have A2"}]
+
+
 def test_a_language_wished_for_in_its_own_ad_counts_as_the_language_of_the_work():
     # Search 15: a German ad wishing for good German gave someone two levels short 12 of 15
     # (and the job 89), where the same ad saying nothing about German gives 5.
