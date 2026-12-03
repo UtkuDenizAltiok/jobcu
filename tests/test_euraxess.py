@@ -53,6 +53,8 @@ def test_reads_the_newest_research_jobs_in_the_countries_searched():
     asked = []
 
     def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)  # no rules
         asked.append(dict(request.url.params))
         return httpx.Response(200, text=page([
             result(1, "Postdoc in Power Electronics", today),
@@ -79,8 +81,8 @@ def test_the_full_ad_comes_from_the_jobs_own_page():
           "<p>Type of Contract: Temporary</p><p>Job Status: Full-time</p>"
           "<p>" + "We are looking for a postdoc in power electronics. " * 20 + "</p>"
           "</article></body></html>")
-    full = euraxess.EuraxessSource().load_details(
-        job, context(lambda request: httpx.Response(200, text=ad)))
+    full = euraxess.EuraxessSource().load_details(job, context(lambda request: httpx.Response(
+        404) if request.url.path == "/robots.txt" else httpx.Response(200, text=ad)))
     assert full.description_is_complete
     assert "power electronics" in full.description
     assert full.job_types == ["fixed_term"]
@@ -88,3 +90,41 @@ def test_the_full_ad_comes_from_the_jobs_own_page():
     unchanged = euraxess.EuraxessSource().load_details(
         job, context(lambda request: httpx.Response(500, text="oops")))
     assert unchanged is job
+
+
+# EURAXESS's robots.txt as read on 2026-12-03 (the lines that decide /jobs addresses).
+CLOSED = "User-agent: *\nAllow: /core/*.css$\nAllow: /jobs\nDisallow: /core/\nDisallow: /jobs/*\n"
+
+
+def test_a_job_search_its_robots_txt_closes_is_never_asked_and_the_note_says_why():
+    asked = []
+
+    def handler(request):
+        asked.append(request.url.path)
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text=CLOSED)
+        return httpx.Response(403, text="<title>Sorry</title>")
+
+    query = JobQuery(["DE"], [], [SearchTerm(text="electronics", language="en",
+                                             kind="field_or_skill")], 24, NOW)
+    source = euraxess.EuraxessSource()
+    try:
+        list(source.search(query, context(handler)))
+    except euraxess.SourceError as exc:
+        assert str(exc) == "EURAXESS asks automated tools not to read its job search."
+    else:
+        raise AssertionError("the closed search must be reported")
+    assert asked == ["/robots.txt"]
+    job = euraxess.parse_results(page([result(1, "Postdoc", NOW.strftime("%d %B %Y"))]))[0]
+    assert source.load_details(job, context(handler)) is job
+    assert asked == ["/robots.txt"]  # read once per search; the job's page isn't asked either
+
+
+def test_a_robots_txt_the_site_cannot_serve_allows_nothing_this_time():
+    def handler(request):
+        return httpx.Response(503)
+
+    source = euraxess.EuraxessSource()
+    ctx = context(handler)
+    ctx.http._sleep = lambda seconds: None
+    assert not source._allowed(f"{euraxess.SITE}/jobs/search", ctx)

@@ -5,10 +5,15 @@ There's no API, but the search page is plain HTML and can be sorted newest first
 (`sort[name]=created&sort[direction]=DESC`). Each result gives the country, the organisation,
 the day it was posted and a first paragraph; the job's own page has the whole ad.
 
-robots.txt allows `/jobs/search`, and the Commission's legal notice allows reuse of its content
-with the source named; no rule against automated reading was found (unlike EURES, whose terms
-allow it only for EURES partner organisations). Jobcu still asks politely: 2 seconds between
-requests, and it stops as soon as the jobs are older than "Posted within".
+The Commission's legal notice allows reuse of its content with the source named; no rule against
+automated reading was found (unlike EURES, whose terms allow it only for EURES partner
+organisations). Jobcu asks politely: 2 seconds between requests, and it stops as soon as the jobs
+are older than "Posted within".
+
+robots.txt allowed `/jobs/search` until late 2026; by 3 December it said `Disallow: /jobs/*`, and
+since 12 November the search had answered Jobcu with a "Sorry" page (403). The site's robots.txt is
+now read in every search, and while it closes the search (or a job's page) Jobcu asks for nothing
+there and says so.
 """
 
 import dataclasses
@@ -27,7 +32,7 @@ from jobcu.placenames import countries_in
 from jobcu.sources.base import FoundJob, JobQuery, JobSource, SourceContext, SourceError
 from jobcu.sources.budget import BudgetExhausted, Limits, RequestBudget
 from jobcu.sources.careers import job_types_from_text
-from jobcu.sources.http import Blocked
+from jobcu.sources.http import Blocked, RobotsRules
 from jobcu.sources.matching import matches_places
 from jobcu.text import tidy
 
@@ -55,6 +60,8 @@ class EuraxessSource(JobSource):
                        key=lambda t: t.kind != "field_or_skill")
         words = list(dict.fromkeys(t.text for t in terms))[:MAX_WORDS]
         seen: set[str] = set()
+        if words and not self._allowed(f"{SITE}/jobs/search", ctx):
+            raise SourceError("EURAXESS asks automated tools not to read its job search.")
         try:
             for word in words:
                 if ctx.should_stop():
@@ -81,6 +88,8 @@ class EuraxessSource(JobSource):
             ctx.report.message = exc.message
 
     def load_details(self, job: FoundJob, ctx: SourceContext) -> FoundJob:
+        if not self._allowed(job.url, ctx):
+            return job
         try:
             response = ctx.http.get(job.url)
         except (httpx.HTTPError, Blocked):
@@ -98,6 +107,26 @@ class EuraxessSource(JobSource):
             description_is_complete=True,
             job_types=job.job_types or _job_types(text),
         )
+
+    def _allowed(self, url: str, ctx: SourceContext) -> bool:
+        """Whether the site's robots.txt lets automated tools read this address (RFC 9309): read
+        once per search; one the server shows gives the rules, a 4xx sets none, and one it can't
+        serve allows nothing this time."""
+        rules = self.__dict__.get("_robots")
+        if rules is None:
+            try:
+                response = ctx.http.get(f"{SITE}/robots.txt", blocks_host=False)
+                ctx.report.requests += 1
+            except (httpx.HTTPError, Blocked):
+                response = None
+            if response is not None and response.status_code == 200:
+                rules = RobotsRules(response.text)
+            elif response is not None and 400 <= response.status_code < 500:
+                rules = RobotsRules(allow_all=True)
+            else:
+                rules = RobotsRules(disallow_all=True)
+            self._robots = rules
+        return rules.allows(url)
 
     def _get(self, word: str, page: int, ctx: SourceContext) -> str:
         self._budget.spend()
