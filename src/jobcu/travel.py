@@ -1104,8 +1104,10 @@ class TravelMeter:
                 point.country, unchecked_reference_towns(condition.anchor, point.country))
                             if edge_distance(point, town, centre) <= reach_km),
                            key=lambda town: edge_distance(point, town, centre))
-            if home_town(point, maybe, centre) is not None:
-                maybe = []  # a workplace in such a city waits for its fact: no trip decides it
+            if self._maps is None or home_town(point, maybe, centre) is not None:
+                # Only Google Maps measures them; and a workplace in such a city waits for its
+                # fact: no trip decides it.
+                maybe = []
             if not reachable and not maybe:
                 condition.travel[key] = {"minutes": {}, "by": "distance", "from": point.how,
                                          **({"nearest": ranked[0][1].name} if ranked else {})}
