@@ -54,6 +54,7 @@ from jobcu.sources.careers import (
     Employer,
     EmployerNotFound,
     all_employers,
+    list_key,
     lists_found_gone,
     save_found_employer,
 )
@@ -253,7 +254,7 @@ def _check(http: PoliteClient, named: list[tuple[str, str, str]],
     Returns the names added, how many were read already, and the employers on systems Jobcu
     doesn't read yet, or that the person doesn't use (`systems`)."""
     directory = all_employers()
-    known = {(e.system, e.board.lower()) for e in directory}
+    known = {list_key(e.system, e.board) for e in directory}
     # An employer whose list Jobcu reads already needs no look at its own careers page: the AI
     # named Helsing with its own site on 2026-11-27, which answered 429 to twelve requests while
     # Helsing's Greenhouse list was read as usual. A list once found gone is looked for again,
@@ -282,17 +283,20 @@ def _check(http: PoliteClient, named: list[tuple[str, str, str]],
     with ThreadPoolExecutor(max_workers=8, thread_name_prefix="employers") as pool:
         located = list(pool.map(locate, named))
     candidates: dict[tuple[str, ...], str] = {}
+    chosen: set[tuple[str, str]] = set()
     already = 0
     for name, board in located:
         if board is None:
             continue
-        if board is READ_ALREADY or (board[0], board[1].lower()) in known:
+        if board is READ_ALREADY or list_key(board[0], board[1]) in known:
             already += 1
         elif board[0] not in readers:
             # A reader the person switched off, or whose site's terms they haven't accepted:
             # its list isn't read to check it.
             not_read.setdefault(SYSTEM_NAMES.get(board[0], board[0]), []).append(name)
-        else:
+        elif list_key(board[0], board[1]) not in chosen:
+            # Two addresses of one list in the AI's answer are checked and kept once.
+            chosen.add(list_key(board[0], board[1]))
             candidates.setdefault(board, name)
     added: list[str] = []
 
@@ -365,8 +369,8 @@ def learn(jobs: list[FoundJob], http: PoliteClient, systems: set[str],
     employers. Returns their names."""
     now = now or datetime.now(UTC)
     readers = {source.system: source for source in career_sources() if source.system in systems}
-    known = {_list_key(e.system, e.board) for e in all_employers()} | {
-        _list_key(*site) for site in _learned_recently(now)}
+    known = {list_key(e.system, e.board) for e in all_employers()} | {
+        list_key(*site) for site in _learned_recently(now)}
     linked: Counter[tuple[str, str]] = Counter()
     names: dict[tuple[str, str], Counter[str]] = {}
     for job in jobs:
@@ -377,16 +381,16 @@ def learn(jobs: list[FoundJob], http: PoliteClient, systems: set[str],
         boards = {board for address in addresses if address
                   and (board := board_in_job_link(address)) is not None}
         for board in boards:
-            if board[0] in readers and _list_key(*board) not in known:
+            if board[0] in readers and list_key(*board) not in known:
                 linked[board] += 1
                 names.setdefault(board, Counter())[(job.company or "").strip()] += 1
     added: list[str] = []
     checked: set[tuple[str, str]] = set()
     for (system, board), _ in linked.most_common():
         # One list per search however many of its addresses the links name.
-        if _list_key(system, board) in checked or len(checked) >= LEARN_PER_SEARCH:
+        if list_key(system, board) in checked or len(checked) >= LEARN_PER_SEARCH:
             continue
-        checked.add(_list_key(system, board))
+        checked.add(list_key(system, board))
         name = next((n for n, _ in names[(system, board)].most_common() if n), board)
         employer, final = _checked(readers[system], Employer(name, system, board, ()), http)
         if employer is not None:
@@ -403,18 +407,6 @@ def learn(jobs: list[FoundJob], http: PoliteClient, systems: set[str],
         log.info("Career sites from job links: %d not read yet, %d checked, %d added (%s)",
                  len(linked), len(checked), len(added), ", ".join(added) or "none")
     return added
-
-
-def _list_key(system: str, board: str) -> tuple[str, str]:
-    """One employer's list however a link writes it: a Personio company at its .de or .com
-    address is one list, and so is an Oracle host's other site names (Texas Instruments' "CX"
-    and "jobsearch")."""
-    board = board.lower()
-    if system == "personio":
-        return system, board.removesuffix(".jobs.personio.com")
-    if system == "oracle":
-        return system, board.split("/", 1)[0]
-    return system, board
 
 
 def _learned_recently(now: datetime) -> set[tuple[str, str]]:

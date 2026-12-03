@@ -59,6 +59,10 @@ happens before a new search is created or source collection begins, including wi
    of an employer whose list it reads already unless that list was found gone); usable ones are read
    from the next search on, like the employers the person's AI finds (`employers.learn`). A site
    checked stays checked for a month, or a week when it only refused for now (`learned_sites`).
+   One list is one list however an address writes it (`careers.list_key`: a Personio company's
+   .de or .com address, an Oracle host's site names, an Eightfold company's list on its own host
+   or Eightfold's): a list known under one address is neither learned nor read again under
+   another, and the directory's entry wins.
    So the employers read keep up with lists that move and with new employers, for free and
    without anyone updating the directory. On systems whose one answer lists every job (Workday's
    first page with its country filter, Greenhouse, Lever, Ashby, Workable, Teamtailor, Recruitee,

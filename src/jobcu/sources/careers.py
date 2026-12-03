@@ -150,13 +150,35 @@ def forget_found_employer(employer: Employer) -> None:
                      (employer.system, employer.board))
 
 
+def list_key(system: str, board: str) -> tuple[str, str]:
+    """One employer's job list however an address writes it: a Personio company at its .de or
+    .com address is one list, so are an Oracle host's site names (Texas Instruments' "CX" and
+    "jobsearch"), and an Eightfold company's list on its own careers host or on Eightfold's
+    (Qualcomm's careers.qualcomm.com and app.eightfold.ai: one list read twice, its jobs scored
+    twice, in search 25)."""
+    board = board.lower()
+    if system == "personio":
+        return system, board.removesuffix(".jobs.personio.com")
+    if system == "oracle":
+        return system, board.split("/", 1)[0]
+    if system == "eightfold":
+        host, _, domain = board.partition("/")
+        return system, domain or host
+    return system, board
+
+
 def all_employers() -> tuple[Employer, ...]:
     """The directory's employers and the ones the person's AI found; the directory's entry wins
-    when both have the same job list."""
+    when both have the same job list, and each list is read once."""
     known = load_directory()
-    boards = {(e.system, e.board.lower()) for e in known}
-    return known + tuple(e for e in found_employers()
-                         if (e.system, e.board.lower()) not in boards)
+    lists = {list_key(e.system, e.board) for e in known}
+    found = []
+    for employer in found_employers():
+        key = list_key(employer.system, employer.board)
+        if key not in lists:
+            lists.add(key)
+            found.append(employer)
+    return known + tuple(found)
 
 
 class EmployerNotFound(SourceError):
