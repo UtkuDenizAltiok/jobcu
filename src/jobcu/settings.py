@@ -200,6 +200,10 @@ class PlaceEvidenceSet(BaseModel):
     # request is unchanged and holds this one looked-up reference fact, the set still applies
     # when another provider or a fresh reading words or splits the fact differently.
     request_key: str | None = None
+    # The reviewed question in words. A reworded request whose one looked-up fact asks the same
+    # (reference_sources.same_question_sets, asked once per wording) uses the set too; a set
+    # without it applies only to its exact fact or request.
+    fact_text: str = ""
     sources: list[PlaceEvidencePage]
     country_decisions: list[CountryDecision] = []
 

@@ -744,3 +744,50 @@ def test_a_reviewed_country_decision_settles_its_cities_without_a_read_or_an_ai(
     checks = [city("Lakeford", "IE")]
     reference_sources.check(offline, "Weekend service", checks, http=HTTP())
     assert checks[0].meets is True and not offline.calls
+
+
+class Judging(Client):
+    """A client whose AI also judges whether a reworded request asks a reviewed question."""
+
+    def __init__(self, *args, same=True, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.judged, self.same = [], same
+
+    def generate(self, output, **request):
+        if output is reference_sources.SameQuestion:
+            self.judged.append(request)
+            return reference_sources.SameQuestion(
+                same=self.same, difference="" if self.same else "Another service")
+        return super().generate(output, **request)
+
+
+def reviewed(client):
+    entry = client.settings.place_evidence[0]
+    entry.request_key = reference_sources.request_key(REQUEST)
+    entry.fact_text = "The city must have a staffed weekend service."
+    return client
+
+
+def test_a_reworded_request_asking_the_same_question_keeps_the_reviewed_facts():
+    # The person rewrote their place text: the reviewed set's exact fact and request no longer
+    # match, but its one fact asks the same question, so the reviewed pages still decide it.
+    client = reviewed(Judging([page()], fact="Weekend service"))
+    reworded = "Germany only. I want to live in a city with a staffed weekend service."
+    checks = [city()]
+    reference_sources.check(client, "A staffed weekend service in the city", checks,
+                            http=HTTP(), request=reworded)
+    assert checks[0].meets is True and len(client.judged) == 1 and len(client.calls) == 1
+    assert "Reviewed question" in client.judged[0]["prompt"]
+    again = [city()]
+    reference_sources.check(client, "A staffed weekend service in the city", again,
+                            http=HTTP(), request=reworded)
+    assert again[0].meets is True and len(client.judged) == 1  # judged once per wording
+
+
+def test_a_reworded_request_asking_another_question_buys_nothing():
+    client, http = reviewed(Judging([page()], fact="Weekend service", same=False)), HTTP()
+    checks = [city()]
+    reference_sources.check(client, "A staffed night service in the city", checks, http=http,
+                            request="Germany. I want a city with a staffed night service.")
+    assert checks[0].meets is None and len(client.judged) == 1
+    assert not client.calls and not http.calls
