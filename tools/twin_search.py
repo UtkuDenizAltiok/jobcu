@@ -40,7 +40,7 @@ import sqlite3
 import statistics
 import sys
 from contextlib import closing
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -203,9 +203,6 @@ def rerun(first: Path, twin: Path, search_id: int):
     _remember_rerun(twin, search_id, run.id)
     print(f"Twin search {run.id} started: search {search_id} again with {_setup(settings.ai)}, "
           f"from {started.isoformat()}, on {replay.total} kept answers.")
-    if datetime.now(UTC).date() != started.astimezone(UTC).date():
-        print("Midnight (UTC) has passed since that search started: jobs first seen on a list "
-              "without dates are dated by the twin's reading, a day later than there.")
     return run
 
 

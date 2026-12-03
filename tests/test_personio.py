@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 
+from jobcu import db
 from jobcu.keystore import KeyStore
 from jobcu.keywords import SearchTerm
 from jobcu.sources import all_sources, personio
@@ -27,11 +28,11 @@ PAGE = ("<html><script>self.__next_f.push([1,\"{\\\"published_at\\\":\\\"2026-09
         "<p>Du entwickelst Wechselrichter.</p><ul><li>SiC</li></ul></body></html>")
 
 
-def context(handler):
+def context(handler, started_at=None):
     http = PoliteClient(min_intervals={}, sleep=lambda s: None,
                         transport=httpx.MockTransport(handler))
     return SourceContext(http, KeyStore(), SourceReport("personio", "Personio"),
-                         lambda: False, lambda message: None)
+                         lambda: False, lambda message: None, started_at=started_at)
 
 
 def site(asked):
@@ -115,3 +116,27 @@ def test_a_title_the_words_miss_goes_to_the_ai_once_it_is_new_on_the_list():
     later = list(source.list_jobs(EMPLOYER, context(site([])), countries=["DE"],
                                   start=datetime.now(UTC) + timedelta(hours=30), terms=terms))
     assert "Einkäufer (m/w/d)" not in [job.title for job in later]
+
+
+def test_a_list_read_long_after_the_search_began_counts_as_read_at_its_start():
+    # A twin search reads the first search's kept answers hours later, maybe after midnight
+    # (UTC). A job new on the list still gets the day the search began, and its "new since the
+    # last reading" check counts from that moment: both searches date it alike.
+    terms = [SearchTerm(text="Leistungselektronik", language="de", kind="job_title")]
+    source = personio.PersonioSource()
+    started = datetime(2026, 11, 20, 23, 30, tzinfo=UTC)
+    personio.listmemory.note(source.id, EMPLOYER.board, ["beispiel-antriebe/11"],
+                             now=started - timedelta(hours=30))
+    jobs = list(source.list_jobs(EMPLOYER, context(site([]), started_at=started),
+                                 countries=["DE"], start=started - timedelta(hours=24),
+                                 terms=terms))
+    new = [job for job in jobs if job.title == "Einkäufer (m/w/d)"]
+    assert len(new) == 1 and new[0].date_precision == "day"
+    assert new[0].posted_at.date() == started.date()
+    stamp = started.isoformat(timespec="seconds")
+    with db.connect() as conn:
+        first = conn.execute("SELECT first_seen_at FROM listed_jobs WHERE job_id = ?",
+                             ("beispiel-antriebe/12",)).fetchone()
+        reading = conn.execute("SELECT read_at FROM list_readings WHERE source = ? AND board = ?",
+                               (source.id, EMPLOYER.board)).fetchone()
+    assert first["first_seen_at"] == stamp and reading["read_at"] == stamp

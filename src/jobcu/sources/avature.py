@@ -88,7 +88,7 @@ class AvatureSource(CareerSystemSource):
                 continue
             languages = {"en", *COUNTRIES[code].ad_languages}
             sights = listmemory.note(self.id, f"{employer.board}#{code}",
-                                     [job.source_job_id for job in listed])
+                                     [job.source_job_id for job in listed], now=ctx.started_at)
             matched, new_unmatched = [], []
             for job in listed:
                 posted, precision = listmemory.posted(sights.get(job.source_job_id), start)

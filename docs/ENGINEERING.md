@@ -165,7 +165,8 @@ cover that continuation, while usage is cumulative.
   sites list ads late and date them again. Saved results follow the same rules when opened.
   Modification timestamps and sitemap lastmod do not establish an original posting date.
   A career site whose job pages give no date is dated by its own list (`listmemory.py`): Jobcu
-  remembers when it first saw each job of a list it reads whole, and the reading before. A job
+  remembers when it first saw each job of a list it reads whole, and the reading before, each
+  as of the search's start (`SourceContext.started_at`), not the minute the list came. A job
   that appeared between two readings at most a day and a half apart was posted on the day it
   was first seen (day precision); one listed since before the window began is older than the
   window, so it is an older copy that can show a job site's fresh copy to be a repost; a list's
@@ -496,9 +497,9 @@ again; anything else (another setup's search words, other ads read in full) is a
 at the site's pace and within the sources the person accepted. No AI answer passes between the
 two setups, and two setups' results differ only by what each AI made of the same ads. What
 depends on the moment follows the first search: Workday's "Posted 3 Days Ago" counts from the
-day in the answer's own Date header, and journeys are timed from the search's start. Jobs first
-seen on a list without dates (`listmemory.py`) are dated by the twin's own reading, a day later
-only when the rerun passes midnight (UTC).
+day in the answer's own Date header, journeys are timed from the search's start, and lists
+without dates (`listmemory.py`) are remembered as read at the search's start, so a job new on
+one is dated alike however much later the twin reads it.
 
 ## Source reliability
 

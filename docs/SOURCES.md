@@ -1731,7 +1731,10 @@ go to the sites keep the same robots rules, paces, terms choices and source budg
 search. Kept answers are private evidence in the data folder, used for that comparison only.
 Workday's relative posting ages ("Posted Yesterday") count from the day in the answer's own Date
 header, so a kept answer read again after midnight dates its jobs as the search that asked; in a
-live search that is the moment of reading, as before.
+live search that is the moment of reading, as before. Lists without dates are remembered as read
+at the search's start (`listmemory.py`), in the search and in its twin alike: a job new on such a
+list gets the same day, and the same "new since the last reading" check, however late either
+reads it.
 
 ## AI and Maps
 
