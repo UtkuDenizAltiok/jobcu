@@ -183,6 +183,86 @@ def test_farther_cities_are_not_asked_when_the_nearest_are_far_over_the_limit():
     assert condition_fit(condition, job) == "yes"
 
 
+def researched(unknown=("Hannover",)):
+    """The owner's kind of condition after research: every big city's fact found, except these."""
+    from jobcu.location import ReferenceCheck, Source
+
+    condition = near()
+    condition.anchor.look_up = "far-right parties polled below the national average"
+    condition.anchor.research_status = "applied"
+    condition.anchor.reference_checks = [ReferenceCheck(
+        name=town.name, country="DE", latitude=town.latitude, longitude=town.longitude,
+        meets=None if town.name in unknown else True,
+        evidence="" if town.name in unknown else "Fictional election figures",
+        sources=[] if town.name in unknown else [Source(url="https://example.test/results")])
+        for town in travel.anchor_towns(condition.anchor, "DE")]
+    return condition
+
+
+def _asked_towns(fake):
+    towns = places.towns_in("DE")
+    asked = set()
+    for _, body, _ in fake.requests:
+        for destination in body["destinations"]:
+            point = destination["waypoint"]["location"]["latLng"]
+            asked.add(min(towns, key=lambda t: (round(max(0.0, places.km(
+                t.latitude, t.longitude, point["latitude"], point["longitude"])
+                - places.reach_km(t)), 2), -t.people)).name)
+    return asked
+
+
+def test_a_job_beyond_the_limit_from_every_city_is_decided_though_one_fact_is_unknown():
+    # Search 24: jobs in Kassel waited for Hannover's election figures although every big
+    # city, Hannover included, is over an hour away by public transport.
+    fake = FakeMaps({"Braunschweig": 120, "Bielefeld": 150, "Dortmund": 160, "Hannover": 62})
+    condition = researched()
+    job = group("Kassel")
+    assert condition_fit(condition, job) == "unknown"
+    meter(fake).measure([condition], [job], [0])
+    assert "Hannover" in _asked_towns(fake)
+    assert condition_fit(condition, job) == "no"
+    assert travel.detail(condition, job)[0] == "Braunschweig, 120 min by public transport"
+
+
+def test_a_city_with_an_unknown_fact_within_the_limit_keeps_the_job_waiting_and_is_named():
+    fake = FakeMaps({"Braunschweig": 120, "Bielefeld": 150, "Dortmund": 160, "Hannover": 45})
+    condition = researched()
+    job = group("Kassel")
+    meter(fake).measure([condition], [job], [0])
+    assert condition_fit(condition, job) == "unknown"
+    assert travel.detail(condition, job)[0] == (
+        "Braunschweig, 120 min by public transport; Hannover (45 min by public transport) "
+        "still needs its place facts checked")
+
+
+def test_without_google_maps_a_city_with_an_unknown_fact_is_never_guessed_at():
+    condition = researched()
+
+    class Guesses:
+        prompts = []
+
+        def generate(self, output, **request):
+            self.prompts.append(request["prompt"])
+            return TravelGuesses(answers=[
+                TravelGuess(id="P0", town=town.name, minutes=120)
+                for town in travel.anchor_towns(condition.anchor, "DE")])
+
+    job = group("Kassel")
+    guesses = Guesses()
+    meter(key=False, client=guesses).measure([condition], [job], [0])
+    assert guesses.prompts and not any("Hannover" in prompt for prompt in guesses.prompts)
+    assert condition_fit(condition, job) == "unknown"
+
+
+def test_no_city_with_an_unknown_fact_is_asked_when_a_qualifying_one_fits():
+    fake = FakeMaps({"Braunschweig": 25, "Hannover": 60})
+    condition = researched()
+    job = group("Wolfsburg")
+    meter(fake).measure([condition], [job], [0])
+    assert condition_fit(condition, job) == "yes"
+    assert "Hannover" not in _asked_towns(fake)
+
+
 def test_a_searchs_share_of_routes_goes_to_the_workplaces_nearest_a_city_first(monkeypatch):
     # 24 searches a month of 600-770 routes each used up 9,000 by about the 13th search; each
     # search now gets its share, and the nearest workplaces are measured first.

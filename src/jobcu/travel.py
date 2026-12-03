@@ -465,11 +465,47 @@ def unchecked_reference_in_reach(condition: Condition, group: JobGroup) -> bool:
     point = job_point(group)
     if point is None:
         return True
+    entry = condition.travel.get(job_key(group)) if condition.max_km is None else None
+    if entry is not None and entry.get("point") not in {None, point.key}:
+        entry = None  # a journey from a previous workplace is not evidence about this one
+    return bool(_unknown_cities(condition, point, entry))
+
+
+def _unknown_cities(condition: Condition, point: Point,
+                    entry: dict | None) -> list[tuple[str, int | None]]:
+    """The cities whose fact is still unknown and that could still be within the limit: in
+    straight-line reach and not measured over the limit (minutes, or None when unmeasured).
+    A city measured beyond the limit can't make the job fit, whatever its fact turns out to be
+    (search 24: jobs two hours from Hannover waited for Hannover's election figures)."""
     centre = condition.anchor is not None and condition.anchor.to_centre
     limit = condition.max_km if condition.max_km is not None else (
         (condition.max_minutes or 0) / 60 * FASTEST_KMH[condition.travel_mode or "transit"])
-    return any(edge_distance(point, town, centre) <= limit
-               for town in unchecked_reference_towns(condition.anchor, point.country))
+    unchecked = (entry or {}).get("unchecked") or []
+    # Older entries say only `"unchecked": true`: then none of their journeys is evidence.
+    minutes = (entry or {}).get("minutes") or {} if isinstance(unchecked, list) else {}
+    failed = set(unchecked) if isinstance(unchecked, list) else set()
+    towns = sorted((town for town in unchecked_reference_towns(condition.anchor, point.country)
+                    if edge_distance(point, town, centre) <= limit),
+                   key=lambda town: edge_distance(point, town, centre))
+    # The same rule as for the qualifying cities (_nearest_too_far): when the nearest two take
+    # over twice the limit, the farther ones aren't asked and can't fit either.
+    too_far = TOO_FAR_TIMES * (condition.max_minutes or 0)
+    nearest_too_far = condition.max_km is None and len(towns) >= NEAREST and all(
+        town.name in minutes and town.name not in failed
+        and (minutes[town.name] is None or minutes[town.name] > too_far)
+        for town in towns[:NEAREST])
+    found = []
+    for town in towns:
+        if nearest_too_far and town.name not in minutes:
+            continue
+        if town.name in minutes and town.name not in failed:
+            value = minutes[town.name]
+            if value is None or value > (condition.max_minutes or 0):
+                continue  # no route, or over the limit: this city can't make the job fit
+            found.append((town.name, value))
+        else:
+            found.append((town.name, None))
+    return found
 
 
 def _nearest_too_far(condition: Condition, point: Point, minutes: dict) -> bool:
@@ -598,17 +634,21 @@ def detail(condition: Condition, group: JobGroup) -> tuple[str, str] | None:
     minutes = {town: m for town, m in _eligible_minutes(condition, group, entry).items()
                if m is not None}
     words = MODE_WORDS.get(condition.travel_mode or "transit", "")
+    unknown = _unknown_cities(condition, point, entry)
     if minutes:
         town, best = min(minutes.items(), key=lambda item: item[1])
         text = f"in {town}" if best == 0 else f"{town}, {best} min {words}"
         by = (entry.get("by_town") or {}).get(town) or entry.get("by") or "estimate"
         if entry.get("unchecked"):
             text += "; another sampled journey couldn't be checked"
+        elif unknown and best > (condition.max_minutes or 0):
+            text += "; " + _waiting_for(unknown, words)
         elif _unmeasured_in_reach(condition, group, entry) and best > (
                 condition.max_minutes or 0):
             text += "; other candidate cities have not been measured"
-    elif unchecked_reference_in_reach(condition, group):
-        text, by = "Other candidate cities still need their place facts checked", "Not checked"
+    elif unknown:
+        waiting = _waiting_for(unknown, words)
+        text, by = waiting[0].upper() + waiting[1:], "Not checked"
     elif entry.get("unchecked"):
         text, by = f"Journey couldn't be checked {words}", "Not checked"
     elif _unmeasured_in_reach(condition, group, entry):
@@ -619,6 +659,15 @@ def detail(condition: Condition, group: JobGroup) -> tuple[str, str] | None:
         by = entry.get("by") or "estimate"
         text = f"No sampled journey found {words}" if by == MAPS else "no such place in reach"
     return text, by
+
+
+def _waiting_for(unknown: list[tuple[str, int | None]], words: str) -> str:
+    """What a job waits for: the nearest city within the limit whose fact is unknown, by name."""
+    measured = sorted((value, name) for name, value in unknown if value is not None)
+    if measured:
+        value, name = measured[0]
+        return f"{name} ({value} min {words}) still needs its place facts checked"
+    return "other candidate cities still need their place facts checked"
 
 
 def departure(country: str, now: datetime, later: int = 0) -> str:
@@ -1029,7 +1078,14 @@ class TravelMeter:
         centre = condition.anchor is not None and condition.anchor.to_centre
         reach_km = condition.max_minutes / 60 * FASTEST_KMH[mode]
         anchors: dict[str, list[place_list.Town]] = {}
+        undecided: dict[str, list[place_list.Town]] = {}
         wanted: dict[str, tuple[Point, list[place_list.Town], list[str]]] = {}
+        # Cities whose fact is still unknown, per workplace: none can make the job fit, but one
+        # within the limit keeps it waiting. Once no qualifying city fits, Google Maps measures
+        # them too, nearest first, so a job farther than the limit from every candidate city is
+        # decided now instead of waiting for facts that can't change it (search 24: jobs in
+        # Kassel and Lippstadt, two hours from any city, waited on Hannover and Duisburg).
+        unknown: dict[str, list[place_list.Town]] = {}
         for group in (site for index in indexes for site in job_sites(groups[index])):
             key, point = job_key(group), job_point(group)
             if point is None:
@@ -1038,24 +1094,30 @@ class TravelMeter:
                                        anchor_towns(condition.anchor, point.country))
             ranked = sorted(((edge_distance(point, town, centre), town) for town in towns),
                             key=lambda pair: pair[0])
-            if not ranked:
-                condition.travel[key] = {"minutes": {}, "by": "distance", "from": point.how}
-                continue
-            home = home_town(point, towns, centre)
+            home = home_town(point, towns, centre) if ranked else None
             if home is not None:
                 condition.travel[key] = {"minutes": {home.name: 0}, "by": "distance",
                                          "from": point.how}
                 continue
             reachable = [town for km, town in ranked if km <= reach_km]
-            if not reachable:
+            maybe = sorted((town for town in undecided.setdefault(
+                point.country, unchecked_reference_towns(condition.anchor, point.country))
+                            if edge_distance(point, town, centre) <= reach_km),
+                           key=lambda town: edge_distance(point, town, centre))
+            if home_town(point, maybe, centre) is not None:
+                maybe = []  # a workplace in such a city waits for its fact: no trip decides it
+            if not reachable and not maybe:
                 condition.travel[key] = {"minutes": {}, "by": "distance", "from": point.how,
-                                         "nearest": ranked[0][1].name}
+                                         **({"nearest": ranked[0][1].name} if ranked else {})}
                 continue
             place = wanted.setdefault(point.key, (point, [], []))
             place[2].append(key)
             for town in reachable:
                 if town not in place[1]:
                     place[1].append(town)
+            for town in maybe:
+                if town not in unknown.setdefault(point.key, []):
+                    unknown[point.key].append(town)
         if not wanted:
             self._settle_status(condition)
             return
@@ -1073,7 +1135,7 @@ class TravelMeter:
         readings = {point.key: TravelReading({}) for point, _, _ in wanted.values()}
         for point, towns, keys in wanted.values():
             reading = readings[point.key]
-            names = {t.name for t in towns}
+            names = {t.name for t in [*towns, *unknown.get(point.key, [])]}
             for key in keys:
                 known = condition.travel.get(key) or {}
                 timing_matches = (known.get("timing_profile") == TRAVEL_TIMING
@@ -1118,24 +1180,44 @@ class TravelMeter:
         # A failed round stays visible and stops that origin. Never multiply the same outage
         # across untested alternatives; an explicit later recovery can retry missing cells.
         stopped: set[str] = set()
+        limit = condition.max_minutes
         while True:
-            pending = []
+            pending, unknown_only = [], []
             for point, towns, keys in wanted.values():
                 reading = readings[point.key]
+                accepted = {t.name for t in towns}
                 if point.key in stopped or any(
-                        value is not None and value <= condition.max_minutes
-                        for value in reading.minutes.values()):
+                        value is not None and value <= limit
+                        for name, value in reading.minutes.items() if name in accepted):
                     continue
-                if not reading.unchecked and _nearest_too_far(condition, point, reading.minutes):
-                    continue
-                remaining = [t for t in towns if t.name not in reading.minutes
-                             or t.name in reading.unchecked]
-                if remaining:
-                    pending.append((point, remaining[:NEAREST], keys))
-            if not pending:
+                if reading.unchecked or not _nearest_too_far(condition, point, reading.minutes):
+                    remaining = [t for t in towns if t.name not in reading.minutes
+                                 or t.name in reading.unchecked]
+                    if remaining:
+                        pending.append((point, remaining[:NEAREST], keys))
+                        continue
+                maybe = unknown.get(point.key, [])
+                if not maybe or self._maps is None or any(
+                        reading.minutes.get(t.name) is not None
+                        and reading.minutes[t.name] <= limit for t in maybe):
+                    continue  # nothing to decide, no Maps, or one within the limit: it waits
+                if len(maybe) >= NEAREST and all(
+                        t.name in reading.minutes and (reading.minutes[t.name] is None or (
+                            reading.minutes[t.name] > TOO_FAR_TIMES * limit))
+                        for t in maybe[:NEAREST]):
+                    continue  # as for the qualifying cities: farther ones can't fit either
+                rest = [t for t in maybe if t.name not in reading.minutes
+                        or t.name in reading.unchecked]
+                if rest:
+                    unknown_only.append((point, rest[:NEAREST], keys))
+            if not pending and not unknown_only:
                 break
-            found = self._minutes(pending, mode, centre, max_minutes=condition.max_minutes)
-            for point, towns, _ in pending:
+            found = self._minutes(pending, mode, centre, max_minutes=limit) if pending else {}
+            if unknown_only:
+                # Google Maps only: an AI's guess is no ground to rule a job out on a city whose
+                # own fact is unknown, and it would cost an AI request.
+                found.update(self._with_maps(unknown_only, mode, centre, limit))
+            for point, towns, _ in [*pending, *unknown_only]:
                 reading = readings[point.key]
                 new = found.get(point.key, TravelReading({}))
                 requested = {t.name for t in towns}
