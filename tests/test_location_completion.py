@@ -233,6 +233,52 @@ def test_unknown_workplace_does_not_broaden_to_every_city(monkeypatch):
     assert not calls and pipeline.unchecked_location_conditions(groups[0], plan)
 
 
+def test_a_later_round_keeps_the_cities_an_earlier_round_could_not_answer(monkeypatch):
+    """Towns found online after scoring bring their own nearby cities; a city the first round
+    left unknown stays listed, so the person is told and a retry still asks about it."""
+    from jobcu import location, reference_places
+    from jobcu.location import Source
+
+    plan, groups, calls = deferred_plan(monkeypatch)
+    towns = [Town("Nearby City", "DE", 50, 8.1, 500_000),
+             Town("Second Nearby City", "DE", 50, 7.9, 400_000),
+             Town("Unrelated Distant City", "DE", 50, 20, 500_000)]
+    monkeypatch.setattr(travel.place_list, "towns_in", lambda c: towns if c == "DE" else [])
+    answers = {"Nearby City": None, "Second Nearby City": False, "Unrelated Distant City": True}
+
+    def check(client, text, towns, **kwargs):
+        calls.append([t.name for t in towns])
+        found = reference_places.deferred(text, towns)
+        found.status = "applied"
+        for city in found.reference_checks:
+            if answers[city.name] is not None:
+                city.meets, city.evidence = answers[city.name], "Fictional city service figures"
+                city.sources = [Source(url="https://example.test/city-services")]
+        return found
+
+    monkeypatch.setattr(reference_places, "check", check)
+    reference_places.resolve_for_jobs(None, plan, groups)
+    condition = plan.conditions[0]
+    assert travel.answer(condition, groups[0]) == "unknown"
+    later = JobGroup([FoundJob("fictional", "2", "https://example.test/2", "Teacher",
+                               country="DE", location_text="Far Town", latitude=50,
+                               longitude=20)])
+    condition.anchor.reference_deferred = True  # as search.py does for towns found online
+    reference_places.resolve_for_jobs(None, plan, [later])
+    assert calls == [["Nearby City", "Second Nearby City"], ["Unrelated Distant City"]]
+    assert {c.name: c.meets for c in condition.anchor.reference_checks} == answers
+    assert condition.note.startswith("Checked 2 of 3 reference cities")
+    assert location.condition_warnings(plan)  # the missing fact is still said and retried
+    assert travel.answer(condition, groups[0]) == "unknown"
+    assert travel.answer(condition, later) == "yes"
+    condition.anchor.reference_deferred = True  # a round with no city near its towns
+    far = JobGroup([FoundJob("fictional", "3", "https://example.test/3", "Chef", country="DE",
+                             location_text="Remote Island", latitude=54, longitude=14)])
+    reference_places.resolve_for_jobs(None, plan, [far])
+    assert len(calls) == 2 and not condition.anchor.reference_deferred
+    assert {c.name: c.meets for c in condition.anchor.reference_checks} == answers
+
+
 def test_same_workplace_can_reuse_a_previous_jobs_passing_journey(monkeypatch):
     condition, groups, meter, calls, _ = setup_routes(monkeypatch)
     meter.measure([condition], groups, [0])

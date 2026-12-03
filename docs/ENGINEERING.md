@@ -98,9 +98,11 @@ happens before a new search is created or source collection begins, including wi
    A job whose town nobody gave is scored first; only one that scores 50 or more
    (`jobplace.MIN_SCORE`) is looked up online, its town and full ad in one request, and a found
    town then decides the conditions about places (reference-city facts near it are looked up
-   once, like those near the other workplaces). A job the found ad places in a country the
-   person didn't search leaves as in another country, its card saying where the ad is
-   (`jobplace.found_elsewhere`: a country code and towns outside the listed country, both).
+   once, like those near the other workplaces; the cities the earlier round asked about stay
+   listed, answered or not, so a missing fact is still said and retried). A job the found ad
+   places in a country the person didn't search leaves as in another country, its card saying
+   where the ad is (`jobplace.found_elsewhere`: a country code and towns outside the listed
+   country, both).
    A job whose ad (or the ad found online) names several workplaces far apart ("Bristol,
    Filton or Derby") is checked at each one (`travel.job_sites`: one view per town, up to four,
    with its own journey): it fits a condition about places when one of them does, and its card
