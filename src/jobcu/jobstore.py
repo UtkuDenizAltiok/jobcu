@@ -283,6 +283,32 @@ def finish_search(search_id: int, status: str, result_json: str | None) -> None:
         )
 
 
+def kept_searches() -> list[dict]:
+    """The searches whose result lists Jobcu keeps (KEPT_SEARCH_LISTS), newest first: when
+    each started, how far back it looked and how it ended, without reading the lists."""
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT s.id, s.started_at, s.finished_at, s.status, s.form_json FROM searches s "
+            "JOIN search_results r ON r.search_id = s.id ORDER BY s.id DESC").fetchall()
+    kept = []
+    for search_id, started, finished, status, form_json in rows:
+        try:
+            hours = json.loads(form_json or "{}").get("posted_within_hours")
+        except ValueError:
+            hours = None
+        kept.append({"id": search_id, "started_at": started, "finished_at": finished,
+                     "status": status, "posted_within_hours": hours})
+    return kept
+
+
+def results_of(search_id: int) -> str | None:
+    """One kept search's saved results, as it finished."""
+    with db.connect() as conn:
+        row = conn.execute("SELECT result_json FROM search_results WHERE search_id = ?",
+                           (search_id,)).fetchone()
+    return row[0] if row else None
+
+
 def latest_results() -> tuple[int, str] | None:
     with db.connect() as conn:
         row = conn.execute(
