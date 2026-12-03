@@ -23,6 +23,7 @@ from jobcu.settings import (
     CompatibleMedium,
     CompatibleProtocol,
     CompatibleReasoning,
+    Effort,
     LimitSettings,
     ModelPrice,
     ProviderId,
@@ -109,6 +110,10 @@ class AIChoice(BaseModel):
     research_model: str = ""
     recover_interrupted_requests: bool = False
     flex_processing: bool = False
+    # How much the AI thinks in the many small steps and in the careful ones. A page that
+    # doesn't send them leaves them as they are.
+    scoring_effort: Effort | None = "medium"
+    reasoning_effort: Effort | None = "medium"
 
 
 # Jobcu's measured recommendation (docs/SOURCES.md, Gemini running costs): one Gemini model for

@@ -25,8 +25,9 @@ happens before a new search is created or source collection begins, including wi
 1. Parse documents into a profile, interpret geography/conditions, generate multilingual
    search words, and refresh discovered employers when due. These readings are made once per
    profile with the careful model and effort (`reasoning_effort`); the many small steps (title
-   check, scoring, structuring look-ups) use the everyday setting (`scoring_effort`), so a
-   cheaper everyday setting never changes which ads a search finds. Job sites match words
+   check, scoring, structuring look-ups) use the everyday setting (`scoring_effort`; the person
+   chooses both in Settings, "How much the AI thinks"), so a cheaper everyday setting never
+   changes which ads a search finds. Job sites match words
    literally and each reading words its list a little differently, so words earlier readings of
    the same documents and note wrote, and the newest lacks, follow its own for 60 days (up to 8
    titles and 5 field words per language; `keywords.with_earlier_words`, table
