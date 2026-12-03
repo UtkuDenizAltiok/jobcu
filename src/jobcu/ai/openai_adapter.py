@@ -169,12 +169,22 @@ class OpenAIAdapter(ProviderAdapter):
         if not self.stream_requests:
             return self._client().responses.create(**request)
         began = False
+        streamed: dict[int, object] = {}  # each finished item of the answer, by its place
         try:
             for event in self._client().responses.create(**request, stream=True):
                 began = True
                 kind = getattr(event, "type", "")
+                if kind == "response.output_item.done":
+                    streamed[getattr(event, "output_index", len(streamed))] = event.item
                 if kind in ("response.completed", "response.incomplete", "response.failed"):
-                    return event.response
+                    response = event.response
+                    if not response.output and streamed:
+                        # ChatGPT plan usage ends a web search's stream with a final answer
+                        # that lists none of its items (2026-12-03: an employer look-up's 96,000
+                        # input and 800 answer tokens read as no text, no search, no page): the
+                        # items came one by one before it.
+                        response.output = [streamed[index] for index in sorted(streamed)]
+                    return response
                 if kind == "error":
                     raise self._stream_error(event)
         except Exception as exc:

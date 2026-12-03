@@ -156,6 +156,42 @@ def test_plan_research_searches_the_web_and_names_its_pages(plan):
     assert reply.text == "Fictional answer" and reply.usage.web_searches == 1
 
 
+def test_plan_research_reads_an_answer_whose_items_came_only_in_the_stream(plan):
+    # ChatGPT plan usage, 2026-12-03: a web search's stream ends with a final answer listing
+    # no items; the searches and the message came one by one before it. Read from those, the
+    # look-up keeps its text, its searches and its pages instead of seeming to have found none.
+    search = {"type": "web_search_call", "id": "ws_1", "status": "completed",
+              "action": {"type": "search", "query": "fictional employer careers"}}
+    message = {"type": "message", "id": "msg_1", "role": "assistant", "status": "completed",
+               "content": [{"type": "output_text", "text": "Fictional answer", "annotations": [
+                   {"type": "url_citation", "url": "https://employer.example/jobs/1",
+                    "title": "Fictional job", "start_index": 0, "end_index": 9}]}]}
+    plan.replies.append(events(
+        STARTED,
+        {"type": "response.output_item.done", "sequence_number": 1, "output_index": 0,
+         "item": search},
+        {"type": "response.output_item.done", "sequence_number": 2, "output_index": 1,
+         "item": message},
+        {"type": "response.completed", "sequence_number": 3,
+         "response": answer(output=[])}))
+    reply = plan.research(model="gpt-fictional", system="Fictional rules",
+                          prompt="Where is the fictional job?", max_searches=3,
+                          max_output_tokens=4000, effort="low")
+    assert reply.text == "Fictional answer" and reply.usage.web_searches == 1
+    assert [source.url for source in reply.sources] == ["https://employer.example/jobs/1"]
+    # A final answer that names its items stays as it is.
+    plan.replies.append(events(
+        STARTED,
+        {"type": "response.output_item.done", "sequence_number": 1, "output_index": 0,
+         "item": search},
+        {"type": "response.completed", "sequence_number": 2,
+         "response": answer(output=[message])}))
+    again = plan.research(model="gpt-fictional", system="Fictional rules",
+                          prompt="Where is the fictional job?", max_searches=3,
+                          max_output_tokens=4000, effort="low")
+    assert again.text == "Fictional answer" and again.usage.web_searches == 0
+
+
 @pytest.mark.parametrize(("reply", "error", "message"), [
     (refusal(403, "subscription_sharing_user_not_eligible"), AIAuthError, MSG_NOT_ELIGIBLE),
     (refusal(503, "subscription_sharing_usage_unavailable"), AIUnavailable, MSG_PLAN_BUSY),
