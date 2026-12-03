@@ -183,7 +183,7 @@ def test_farther_cities_are_not_asked_when_the_nearest_are_far_over_the_limit():
     assert condition_fit(condition, job) == "yes"
 
 
-def researched(unknown=("Hannover",)):
+def researched(unknown=("Hannover",), failing=()):
     """The owner's kind of condition after research: every big city's fact found, except these."""
     from jobcu.location import ReferenceCheck, Source
 
@@ -192,7 +192,7 @@ def researched(unknown=("Hannover",)):
     condition.anchor.research_status = "applied"
     condition.anchor.reference_checks = [ReferenceCheck(
         name=town.name, country="DE", latitude=town.latitude, longitude=town.longitude,
-        meets=None if town.name in unknown else True,
+        meets=None if town.name in unknown else town.name not in failing,
         evidence="" if town.name in unknown else "Fictional election figures",
         sources=[] if town.name in unknown else [Source(url="https://example.test/results")])
         for town in travel.anchor_towns(condition.anchor, "DE")]
@@ -251,6 +251,19 @@ def test_without_google_maps_a_city_with_an_unknown_fact_is_never_guessed_at():
     guesses = Guesses()
     meter(key=False, client=guesses).measure([condition], [job], [0])
     assert guesses.prompts and not any("Hannover" in prompt for prompt in guesses.prompts)
+    assert condition_fit(condition, job) == "unknown"
+
+
+def test_without_google_maps_a_workplace_near_only_unknown_cities_is_not_called_estimated():
+    celle = places.find("Celle", "DE")
+    others = {town.name for town in travel.anchor_towns(near().anchor, "DE")
+              if town.name != "Hannover" and places.km(
+                  celle.latitude, celle.longitude, town.latitude, town.longitude) < 300}
+    condition = researched(failing=others)
+    job = group("Celle")
+    meter(key=False).measure([condition], [job], [0])
+    assert condition.travel[travel.job_key(job)]["by"] == "distance"
+    assert condition.status == "applied"  # nothing was estimated
     assert condition_fit(condition, job) == "unknown"
 
 
