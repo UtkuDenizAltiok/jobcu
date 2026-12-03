@@ -1365,6 +1365,15 @@ three companies in a row, with nothing answered in between, isn't asked again in
 (a list whose address changed) doesn't stop the rest. The search's notes say how many companies asked
 for a human check. The check itself is never passed.
 
+**2026-12-03: a check over within minutes, asked once more in the same search.** A Germany search's
+first Workday request (3M on wd1, 00:28 UTC, nothing sent to Workday before) met the human check, and
+so did wd3, wd5 and wd103 at once: 164 of 203 companies unread. At 00:33-00:34 one request each to
+3M's robots.txt and its job list (the same requests Jobcu sends) answered as usual: 792 jobs. A refused
+server, or a site refusing alone, is now asked once more ten minutes after its first refusal, later in
+the same search (`http.ASK_AGAIN_AFTER`, `PoliteClient.ask_again`): one request tells whether the check
+is over. If it answers, the companies are read at the usual pace; if it refuses, nothing more is sent
+to it in that search. A twin search replays both answers in order (`source_answers.py`).
+
 ### Workday ads read from the employer's own site — 2026-11-24
 
 Some employers on wd1/wd5 publish every vacancy on their own career site too, under the vacancy

@@ -28,7 +28,7 @@ from jobcu.sources import workday as wd
 from jobcu.sources.base import FoundJob, JobQuery, SourceContext, SourceError, SourceReport
 from jobcu.sources.budget import Limits
 from jobcu.sources.careers import Employer, job_types_from_text, keep_job
-from jobcu.sources.http import Blocked, PoliteClient
+from jobcu.sources.http import ASK_AGAIN_AFTER, Blocked, PoliteClient
 
 NOW = datetime.now(UTC)
 
@@ -270,7 +270,9 @@ def test_a_robots_txt_behind_a_human_check_sets_no_rules_but_a_checked_list_is_n
     checked_paths = [path for host, path in asked if host.startswith("checked.")]
     if list_checked:
         assert [job.company for job in jobs] == ["Open"]
-        assert checked_paths[0] == "/robots.txt" and len(checked_paths) == 2
+        # Its list is asked once more later in the search (ask_again), then not again.
+        assert checked_paths[0] == "/robots.txt" and len(checked_paths) == 3
+        assert checked_paths[1] == checked_paths[2] != "/robots.txt"
         assert ctx.report.status == "partial" and "Checked" in ctx.report.message
     else:
         assert sorted(job.company for job in jobs) == ["Checked", "Open"]
@@ -307,11 +309,70 @@ def test_a_workday_server_that_refuses_three_companies_in_a_row_is_not_asked_aga
     if pattern == "refused in a row":
         assert [job.company for job in jobs] == ["F"]  # another server is still read
         assert "d" not in asked and "e" not in asked
+        # Asked once more later in the search (ask_again), it refuses again: one request only.
+        assert asked.count("a") == 2 and asked.count("b") == asked.count("c") == 1
         assert ctx.http.refused_server("x.wd1.myworkdayjobs.com")
     else:
         assert sorted(job.company for job in jobs) == ["A", "C", "D", "E", "F"]
         assert not ctx.http.refused_server("x.wd1.myworkdayjobs.com")
         assert "1 of them asked for a human check" in ctx.report.message
+
+
+def test_a_workday_server_whose_human_check_ends_within_minutes_is_read_in_the_same_search(
+        monkeypatch):
+    # 2026-12-03: every Workday server refused a search's first list requests at once and
+    # answered as usual six minutes later. Asked once more ASK_AGAIN_AFTER after its first
+    # refusal, the server is read in the same search, its companies it never got to as well.
+    names = ["A", "B", "C", "D"]
+    directory = tuple(employer("workday", f"https://{name.lower()}.wd1.myworkdayjobs.com/Jobs",
+                               name=name) for name in names)
+    monkeypatch.setattr(careers, "load_directory", lambda: directory)
+    fresh = [posting("Hardware Engineer", "Posted Today", "/job/Limerick/H_1")]
+    slept, asked = [], []
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        asked.append(request.url.host.split(".")[0])
+        if sum(slept) < ASK_AGAIN_AFTER - 60:  # the check is over before Jobcu asks again
+            return httpx.Response(429, text=CHALLENGE, headers={"cf-mitigated": "challenge"})
+        return workday_handler([fresh])(request)
+
+    source = wd.WorkdaySource()
+    source.parallel = 1
+    ctx = context(handler, "workday")
+    ctx.http._sleep = slept.append
+    jobs = list(source.search(query(["IE"]), ctx))
+    assert sorted(job.company for job in jobs) == names
+    assert asked[:3] == ["a", "b", "c"] and "d" in asked[3:]
+    assert sum(slept) >= ASK_AGAIN_AFTER - 60
+    assert ctx.report.status == "ok" and not ctx.http.refused_server("x.wd1.myworkdayjobs.com")
+
+
+def test_a_site_that_refuses_alone_is_asked_once_more_and_only_once():
+    slept, answers = [], ["check", "check", "check"]
+
+    def handler(request):
+        if answers.pop(0) == "check":
+            return httpx.Response(403, text=CHALLENGE, headers={"cf-mitigated": "challenge"})
+        return httpx.Response(200, json={})
+
+    http = PoliteClient(min_intervals={}, sleep=slept.append,
+                        transport=httpx.MockTransport(handler))
+    url = "https://boards-api.greenhouse.io/v1/boards/fakeco/jobs"
+    with pytest.raises(Blocked):
+        http.get(url)
+    assert http.ask_again("boards-api.greenhouse.io")
+    assert ASK_AGAIN_AFTER - 60 <= sum(slept) <= ASK_AGAIN_AFTER + 5
+    with pytest.raises(Blocked):
+        http.get(url)  # still checking: this was its one more chance
+    assert not http.ask_again("boards-api.greenhouse.io")
+    with pytest.raises(Blocked):
+        http.get(url)  # not asked: the site isn't sent another request
+    assert answers == ["check"]
+    # A site that never refused needs no waiting.
+    waited = sum(slept)
+    assert http.ask_again("jobs.example.test") and sum(slept) == waited
 
 
 def test_companies_on_one_workday_server_share_its_polite_pace():
@@ -395,7 +456,7 @@ def test_the_crawl_delay_a_site_s_robots_txt_asks_for_is_kept_between_its_reques
     assert sleeps == [10.0, 10.0]
 
 
-def test_a_system_whose_shared_server_refuses_jobcu_is_asked_once(monkeypatch):
+def test_a_system_whose_shared_server_refuses_jobcu_is_asked_once_more_and_no_more(monkeypatch):
     directory = (employer(board="first"), employer(board="second"), employer(board="third"))
     monkeypatch.setattr(careers, "load_directory", lambda: directory)
     asked = []
@@ -406,7 +467,9 @@ def test_a_system_whose_shared_server_refuses_jobcu_is_asked_once(monkeypatch):
 
     with pytest.raises(Blocked):
         list(greenhouse.GreenhouseSource().search(query(["IE"]), context(handler, "greenhouse")))
-    assert len(asked) == 1  # the other companies weren't asked once the server refused
+    # The other companies weren't asked once the server refused; asked once more later in the
+    # search (ask_again), it refused again, and nothing more was sent.
+    assert len(asked) == 2
 
 
 def test_career_systems_are_part_of_every_search():

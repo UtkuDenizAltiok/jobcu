@@ -89,6 +89,12 @@ SITE_INTERVALS = {
 # check page) doesn't stop the others.
 _SHARED_SERVER = re.compile(r"^[a-z0-9-]+\.((?:wd\d+\.)?myworkdayjobs\.com)$")
 REFUSALS_IN_A_ROW = 3
+# A refused server, or a site that refused alone, is asked once more this long after its first
+# refusal, later in the same search (`ask_again`): on 2026-12-03 every Workday server refused the
+# first list requests of a search at 00:28 UTC, with nothing sent to Workday before, and answered
+# as usual again by 00:34. One request then tells whether the check is over; a server that
+# refuses that one too isn't asked again in that search.
+ASK_AGAIN_AFTER = 10 * 60.0
 
 
 def server_of(host: str) -> str:
@@ -246,6 +252,9 @@ class PoliteClient:
         # Shared servers that refused several sites in a row, and their current run of refusals.
         self._blocked_servers: set[str] = set()
         self._refusals: dict[str, int] = {}
+        # When each site and shared server first refused, and which were asked once more.
+        self._refused_at: dict[str, float] = {}
+        self._asked_again: set[str] = set()
         self._host_locks: dict[str, threading.Lock] = {}
         self._lock = threading.Lock()
         self._cache: dict[tuple, httpx.Response] = {}
@@ -390,16 +399,63 @@ class PoliteClient:
     def _refused(self, host: str) -> None:
         server = server_of(host)
         with self._lock:
+            now = self._clock()
             self._blocked_hosts.add(host)
+            self._refused_at.setdefault(host, now)
             if server == host:
                 return
+            self._refused_at.setdefault(server, now)
             self._refusals[server] = self._refusals.get(server, 0) + 1
-            if (self._refusals[server] < REFUSALS_IN_A_ROW
-                    or server in self._blocked_servers):
+            # Asked once more after refusing (ask_again), one refusal ends the server's search.
+            needed = 1 if server in self._asked_again else REFUSALS_IN_A_ROW
+            if self._refusals[server] < needed or server in self._blocked_servers:
                 return
             self._blocked_servers.add(server)
-        log.info("%s refused %d of its sites in a row: not asked again in this search",
-                 server, REFUSALS_IN_A_ROW)
+        if needed == 1:
+            log.info("%s refused again when asked once more: not asked again in this search",
+                     server)
+        else:
+            log.info("%s refused %d of its sites in a row: not asked again in this search",
+                     server, REFUSALS_IN_A_ROW)
+
+    def ask_again(self, host: str) -> bool:
+        """Lets a site that refused Jobcu with a human check, or the shared server that refused
+        it, be asked once more in this search, ASK_AGAIN_AFTER after the first refusal: waits
+        until then (Stop ends the wait). True when the site may be asked now, also when it never
+        refused or its server was already let; False when it refused again after its one more
+        chance, or the search stopped. A server let again ends its search at its next refusal."""
+        server = server_of(host)
+        with self._lock:
+            if server in self._blocked_servers:
+                key = server
+            elif host in self._blocked_hosts:
+                key = host
+            else:
+                return True
+            if key in self._asked_again:
+                return False
+            self._asked_again.add(key)
+            wait = max(0.0, self._refused_at.get(key, self._clock()) + ASK_AGAIN_AFTER
+                       - self._clock())
+        if wait > 0 and self._on_wait is not None:
+            self._on_wait(key, wait)
+        # Counted down rather than read from the clock, so a stopped clock can't hold it.
+        while wait > 0:
+            if self._should_stop is not None and self._should_stop():
+                return False
+            step = min(wait, STOP_POLL_SECONDS if self._should_stop is not None else wait)
+            self._sleep(step)
+            wait -= step
+        with self._lock:
+            if key == server:
+                self._blocked_servers.discard(server)
+                self._blocked_hosts = {site for site in self._blocked_hosts
+                                       if server_of(site) != server}
+                self._refusals[server] = 0
+            else:
+                self._blocked_hosts.discard(host)
+        log.info("Asking %s once more after its human check", key)
+        return True
 
     def _answered(self, host: str) -> None:
         server = server_of(host)
