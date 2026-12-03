@@ -281,7 +281,11 @@ sources, supported quotes, the correct geographic scope and comparable units. Lo
 calculation preserves original rows/provenance. Missing or inconsistent facts stay unchecked.
 Reviewed reference sets match the exact interpreted fact, or the unchanged request they were
 reviewed for when it holds exactly one looked-up reference fact, so a different provider's
-wording keeps them; edited plans use exact matching only. A table row printed in the indented
+wording keeps them; edited plans use exact matching only. A set that also holds its reviewed
+question in words (`fact_text`) serves a reworded request too, once the AI has judged that the
+request's one fact asks the same question (same measure, comparison, reference and thresholds;
+`reference_sources.same_question_sets`, one careful request per wording, kept); the search's
+notes say so. A table row printed in the indented
 block under a city's reviewed label (such as a city total after its constituency rows) counts as
 that city's only when the quoted row appears nowhere else on the page.
 
