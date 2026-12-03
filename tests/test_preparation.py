@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from test_profile import PROFILE
 
-from jobcu import db, location, preparation
+from jobcu import db, keywords, location, preparation
 from jobcu.ai.base import AIInvalidOutput, AIUnavailable, ProviderAdapter, RawReply, Usage
 from jobcu.ai.client import AIClient
 from jobcu.countries import COUNTRIES
@@ -32,6 +32,8 @@ class SetupAI(ProviderAdapter):
         self.calls.append(request)
         if self.failure:
             raise self.failure
+        if request["system"] == keywords.VARIANTS_PROMPT:
+            return RawReply(json.dumps({"terms": []}), Usage(100, 50))  # no spellings to add
         if request["schema_name"] == "LocationInterpretation":
             answer = {
                 "understood_as": "The requested country and conditions.",
@@ -81,12 +83,12 @@ def test_identical_setup_keeps_the_answers_and_halves_two_searches_setup_request
     fresh = client(ai)
     before = [(interpret_location(fresh, "Germany"),
                generate_search_words(fresh, person, ["en", "de"])) for _ in range(2)]
-    assert len(ai.calls) == 4
+    assert len(ai.calls) == 6  # each fresh word list also asks for its variants
     ai.calls.clear()
     after = [(interpret_location_reusing(client(ai), "Germany")[0],
               generate_search_words_reusing(client(ai), person, ["en", "de"])[0])
              for _ in range(2)]
-    assert after == before and len(ai.calls) == 2
+    assert after == before and len(ai.calls) == 3
 
 
 def test_changed_text_profile_languages_model_and_effort_require_new_answers():
@@ -104,7 +106,7 @@ def test_changed_text_profile_languages_model_and_effort_require_new_answers():
     generate_search_words_reusing(c, changed, ["en", "fr"])
     c.settings.ai.reasoning_effort = "high"  # the careful setting the words are read with
     generate_search_words_reusing(c, changed, ["en", "fr"])
-    assert len(ai.calls) == 7
+    assert len(ai.calls) == 2 + 5 * 2  # each word list: the list and its variants
 
 
 @pytest.mark.parametrize("changed", ["germany", "Germany ", "\nGermany"])
@@ -133,7 +135,7 @@ def test_word_reuse_requires_exact_documents_and_boxes_even_if_understanding_agr
     changed_identity = preparation.input_identity(*inputs)
     second, reused = generate_search_words_reusing(
         c, person, ["en"], setup_identity=changed_identity)
-    assert first == second and not reused and len(ai.calls) == 2
+    assert first == second and not reused and len(ai.calls) == 4  # with variants
     assert generate_search_words_reusing(c, person, ["en"],
                                         setup_identity=changed_identity)[1]
 
@@ -235,9 +237,11 @@ def test_partial_word_groups_stay_retryable_and_completed_groups_survive():
     ai.omit_language = None
     words, reused = generate_search_words_reusing(c, person, languages)
     assert not reused and {w.language for w in words} == set(languages)
-    assert len(ai.calls) == 3  # the first five languages were kept
+    # The first five languages were kept (their list and its variants, 2 requests); the sixth
+    # was asked twice, its variants once it was complete.
+    assert len(ai.calls) == 5
     _, reused = generate_search_words_reusing(c, person, languages)
-    assert reused and len(ai.calls) == 3
+    assert reused and len(ai.calls) == 5
 
 
 @pytest.mark.parametrize("missing_kind", ["job_title", "field_or_skill"])
@@ -249,7 +253,7 @@ def test_missing_word_kind_does_not_freeze_an_incomplete_answer(missing_kind):
     generate_search_words_reusing(c, person, ["en"])
     ai.omit_kind = None
     terms, reused = generate_search_words_reusing(c, person, ["en"])
-    assert not reused and len(ai.calls) == 2
+    assert not reused and len(ai.calls) == 3  # the incomplete list, then a list and its variants
     assert {term.kind for term in terms} == {"job_title", "field_or_skill"}
 
 
@@ -347,6 +351,8 @@ def test_setup_history_is_bounded_per_kind():
 class BroadTitlesAI(SetupAI):
     def complete_json(self, **request):
         self.calls.append(request)
+        if request["system"] == keywords.VARIANTS_PROMPT:
+            return RawReply(json.dumps({"terms": []}), Usage(100, 50))
         assert request["schema_name"] == "SearchWordsAnswer"
         assert "broad_titles" in json.dumps(request["schema"])
         answer = {
@@ -370,7 +376,7 @@ def test_broad_titles_come_first_and_survive_the_title_cap(reuse):
     if reuse:
         terms, _ = generate_search_words_reusing(client(ai), person, ["en", "de"])
         again, reused = generate_search_words_reusing(client(ai), person, ["en", "de"])
-        assert reused and again == terms and len(ai.calls) == 1
+        assert reused and again == terms and len(ai.calls) == 2  # the list and its variants
     else:
         terms = generate_search_words(client(ai), person, ["en", "de"])
     titles = {code: [t.text for t in terms if t.language == code and t.kind == "job_title"]
@@ -395,3 +401,31 @@ def test_search_words_use_the_careful_setting_so_the_everyday_one_never_changes_
     assert generate_search_words_reusing(c, person, ["en"]) == (first, True)
     c.settings.ai.reasoning_effort = "high"
     assert not generate_search_words_reusing(c, person, ["en"])[1]
+
+
+def test_a_first_word_list_gains_the_spellings_job_sites_match_literally_once():
+    class VariantsAI(SetupAI):
+        def complete_json(self, **request):
+            if request["system"] != keywords.VARIANTS_PROMPT:
+                return super().complete_json(**request)
+            self.calls.append(request)
+            assert "Fictional Specialist" in request["prompt"]  # the list it adds to
+            titles = ["Fictional-Specialist", "Specialist Fictional", "fictional specialist",
+                      *[f"Fictional Variant {i}" for i in range(12)]]
+            return RawReply(json.dumps({"terms": [
+                {"text": text, "language": "en", "kind": "job_title"} for text in titles]}),
+                Usage(100, 50))
+
+    ai = VariantsAI()
+    words, reused = generate_search_words_reusing(client(ai), Profile.model_validate(PROFILE),
+                                                  ["en"])
+    titles = [t.text for t in words if t.kind == "job_title"]
+    # The list's own words first; then new spellings only: not the same words in another order
+    # or case, and no more than the variants' share.
+    assert titles[0] == "Fictional Specialist" and "Fictional-Specialist" in titles
+    assert "Specialist Fictional" not in titles and "fictional specialist" not in titles
+    assert len(titles) == 1 + keywords.VARIANT_TITLES_PER_LANGUAGE
+    assert not reused and len(ai.calls) == 2
+    again, reused = generate_search_words_reusing(client(ai), Profile.model_validate(PROFILE),
+                                                  ["en"])
+    assert again == words and reused and len(ai.calls) == 2  # kept with its variants

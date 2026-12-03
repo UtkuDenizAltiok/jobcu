@@ -868,7 +868,7 @@ def test_two_identical_searches_reuse_setup_but_collect_and_score_afresh(ready, 
     second = wait_until_done(manager)
     assert first["status"] == second["status"] == "finished"
     assert calls.count("Profile") == calls.count("LocationInterpretation") == 1
-    assert calls.count("SearchWordsAnswer") == 1
+    assert calls.count("SearchWordsAnswer") == 2  # the words and their variants, once
     assert calls.count("ScoringAnswer") == 2 and len(collections) == 2
     assert second["result"]["jobs"]["cards"][0]["score"] < \
         first["result"]["jobs"]["cards"][0]["score"]
@@ -914,7 +914,7 @@ def test_setup_box_edits_reanalyse_even_when_ai_returns_the_same_understanding(
     assert first["status"] == second["status"] == "finished"
     assert calls.count("Profile") == (2 if changed_box == "about_you" else 1)
     assert calls.count("LocationInterpretation") == (2 if changed_box == "location_text" else 1)
-    assert calls.count("SearchWordsAnswer") == 2
+    assert calls.count("SearchWordsAnswer") == 4  # each reading: the words and their variants
     assert calls.count("ScoringAnswer") == 2 and len(queries) == 2
     assert first["result"]["search_words"] == second["result"]["search_words"]
     assert [c["score"] for c in first["result"]["jobs"]["cards"]] == \
@@ -923,7 +923,7 @@ def test_setup_box_edits_reanalyse_even_when_ai_returns_the_same_understanding(
     manager.start(changed)
     third = wait_until_done(manager)
     assert third["status"] == "finished"
-    assert calls.count("SearchWordsAnswer") == 2  # identical edited text now reuses safely
+    assert calls.count("SearchWordsAnswer") == 4  # identical edited text now reuses safely
     assert calls.count("ScoringAnswer") == 3 and len(queries) == 3
 
 

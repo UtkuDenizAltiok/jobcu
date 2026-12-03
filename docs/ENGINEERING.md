@@ -33,7 +33,10 @@ happens before a new search is created or source collection begins, including wi
    check, scoring, structuring look-ups) use the everyday setting (`scoring_effort`; the person
    chooses both in Settings, "How much the AI thinks"), so a cheaper everyday setting never
    changes which ads a search finds. Job sites match words
-   literally and each reading words its list a little differently, so words earlier readings of
+   literally and each reading words its list a little differently, so a profile's first writing
+   also asks once for the spellings, compound forms and word orders its list lacks (up to 8 titles
+   and 5 field words per language after the list's own; `keywords.VARIANTS_PROMPT`), and words
+   earlier readings of
    the same documents and note wrote, and the newest lacks, follow its own for 60 days (up to 8
    titles and 5 field words per language; `keywords.with_earlier_words`, table
    `search_words_written`). A profile reading is used
