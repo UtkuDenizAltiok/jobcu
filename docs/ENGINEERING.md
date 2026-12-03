@@ -295,7 +295,11 @@ wording keeps them; edited plans use exact matching only. A set that also holds 
 question in words (`fact_text`) serves a reworded request too, once the AI has judged that the
 request's one fact asks the same question (same measure, comparison, reference and thresholds;
 `reference_sources.same_question_sets`, one careful request per wording, kept); the search's
-notes say so. A table row printed in the indented
+notes say so. Verified city facts are kept per request (90 days); a reworded request reuses
+those of the person's earlier wording in the same way when that wording knows cities the new
+one doesn't (`reference_places._reuse_earlier_wordings`: earlier wordings come from the plans
+of saved searches; the judgement is the same, kept per pair of wordings), so rewording a place
+text doesn't send every known city back to research. A table row printed in the indented
 block under a city's reviewed label (such as a city total after its constituency rows) counts as
 that city's only when the quoted row appears nowhere else on the page.
 
