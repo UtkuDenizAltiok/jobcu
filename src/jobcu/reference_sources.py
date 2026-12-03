@@ -205,24 +205,30 @@ def same_question_sets(client, text: str, request: str, sets: list) -> list:
     who rewords their request keeps the facts they reviewed (2026-12-03: a reworded place text
     left 17 of 26 reference cities unknown that its reviewed set covered). Each set is compared
     once per wording; the answer is kept."""
-    found = []
-    for entry in sets:
-        if not entry.fact_text:
-            continue
-        key = hashlib.sha256(json.dumps(
-            [SAME_QUESTION_KIND, entry.fact_key, request_key(request), fact_key(text)]
-        ).encode("utf-8")).hexdigest()
-        answer = preparation.read(SAME_QUESTION_KIND, key, SameQuestion)
-        if answer is None:
-            answer = client.generate(
-                SameQuestion, step="location", system=SAME_QUESTION_SYSTEM, reasoning=True,
-                prompt=(f"Reviewed question:\n{entry.fact_text}\n\nNew question:\n{text}\n\n"
-                        f"The person's whole request it comes from:\n{request}"),
-                max_output_tokens=800)
-            preparation.write(SAME_QUESTION_KIND, key, answer)
-        if answer.same:
-            found.append(entry)
-    return found
+    return [entry for entry in sets if entry.fact_text and same_question(
+        client, entry.fact_text, text, request, earlier_key=entry.fact_key)]
+
+
+def same_question(client, earlier: str, text: str, request: str, *, earlier_key: str = "",
+                  earlier_request: str = "") -> bool:
+    """Whether `text`, the one fact of the person's (reworded) `request`, asks the question
+    `earlier` asked: a reviewed set's fact or the fact of the person's own earlier wording
+    (`earlier_request`). Judged once per pair of wordings; the answer is kept."""
+    key = hashlib.sha256(json.dumps(
+        [SAME_QUESTION_KIND, earlier_key or fact_key(earlier), request_key(request),
+         fact_key(text)]).encode("utf-8")).hexdigest()
+    answer = preparation.read(SAME_QUESTION_KIND, key, SameQuestion)
+    if answer is None:
+        before = (f"Earlier question:\n{earlier}\n\nThe person's earlier request it came "
+                  f"from:\n{earlier_request}" if earlier_request
+                  else f"Reviewed question:\n{earlier}")
+        answer = client.generate(
+            SameQuestion, step="location", system=SAME_QUESTION_SYSTEM, reasoning=True,
+            prompt=(f"{before}\n\nNew question:\n{text}\n\n"
+                    f"The person's whole request it comes from:\n{request}"),
+            max_output_tokens=800)
+        preparation.write(SAME_QUESTION_KIND, key, answer)
+    return answer.same
 
 
 def check(client, text: str, checks: list[ReferenceCheck], *, http=None,

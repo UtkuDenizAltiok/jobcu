@@ -27,6 +27,7 @@ from jobcu.location import (
     RESEARCH_TOKENS,
     Anchor,
     Condition,
+    LocationPlan,
     ReferenceCheck,
     SortedAnchor,
     Source,
@@ -232,6 +233,58 @@ def _lasting(text: str, request: str | None, town) -> ReferenceCheck | None:
     return stored if age is not None and age <= timedelta(days=VERIFIED_KEPT_DAYS) else None
 
 
+def _earlier_wordings(request: str) -> list[tuple[str, str]]:
+    """The person's earlier place requests with one looked-up fact, as their verified city
+    facts were kept: (request, fact), newest first, from the plans of saved searches."""
+    from jobcu import db
+
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT json_extract(result_json, '$.result.location') FROM search_results "
+            "ORDER BY search_id DESC").fetchall()
+    found, seen = [], {normalise(request)}
+    for (saved,) in rows:
+        try:
+            plan = LocationPlan.model_validate_json(saved) if saved else None
+        except ValueError:
+            continue
+        earlier = plan and single_fact_request(plan)
+        if not earlier or normalise(earlier) in seen:
+            continue
+        seen.add(normalise(earlier))
+        found.append((earlier, next(c.anchor.look_up for c in plan.conditions
+                                    if not c.switched_off and c.anchor is not None
+                                    and c.anchor.look_up)))
+    return found
+
+
+def _reuse_earlier_wordings(client, text: str, request: str, towns, lasting) -> None:
+    """Cities the person's earlier wording of the same question established stay known when
+    they reword their place text (search 24: a reworded text knew 9 of the 29 German cities
+    the earlier text knew, and the rest waited on research). Never across another fact,
+    threshold or election: an AI judgement compares the two questions, once per pair."""
+    from jobcu import reference_sources
+
+    missing = [i for i, check in enumerate(lasting) if not _recent(check)]
+    used = 0
+    for earlier, fact in _earlier_wordings(request) if missing else []:
+        found = {i: known for i in missing
+                 if _recent(known := _lasting(fact, earlier, towns[i]))}
+        if not found or not reference_sources.same_question(
+                client, fact, text, request, earlier_request=earlier):
+            continue
+        for i, known in found.items():
+            lasting[i] = known
+        used += len(found)
+        missing = [i for i in missing if i not in found]
+        if not missing:
+            break
+    if used:
+        getattr(client, "notify", lambda message: None)(
+            f"{used} reference cities are known from your earlier place text: your reworded "
+            "place condition asks the same question.")
+
+
 def _age(check: ReferenceCheck) -> timedelta | None:
     try:
         age = datetime.now(UTC) - datetime.fromisoformat(check.checked_at or "")
@@ -364,6 +417,8 @@ def check(client: AIClient, text: str, towns: list[places.Town], *,
     supported = {_identity(c): c for c in previous or []
                  if c.meets is not None and c.evidence and c.sources and _fresh(c)}
     lasting = [_lasting(text, request, town) for town in towns]
+    if request is not None:
+        _reuse_earlier_wordings(client, text, request, towns, lasting)
     checks = [(supported[_identity(town)].model_copy(deep=True) if _identity(town) in supported
                else lasting[i].model_copy(deep=True) if _recent(lasting[i])
                else ReferenceCheck(name=town.name, country=town.country, latitude=town.latitude,

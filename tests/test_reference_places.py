@@ -1,5 +1,6 @@
 """Fictional city services, professions and evidence; no network/provider traffic."""
 
+import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
@@ -667,3 +668,87 @@ def test_verified_city_facts_last_90_days_whichever_ai_or_wording_found_them(cit
     kept = reference_places.check(unsure, 'City service', cities[:2], request=request)
     assert [k for k, _ in unsure.calls].count('research') == 1
     assert [(c.meets, c.checked_at) for c in kept.reference_checks] == [(True, old), (False, old)]
+
+
+class JudgingClient(CachedClient):
+    """Answers the same-question judgement too (reference_sources.same_question)."""
+
+    def __init__(self, same=True, **kwargs):
+        super().__init__(**kwargs)
+        self.same, self.judged = same, []
+
+    def generate(self, output, **request):
+        from jobcu.reference_sources import SameQuestion
+
+        if output is SameQuestion:
+            self.judged.append(request)
+            return SameQuestion(same=self.same, difference="" if self.same else "Another service")
+        return super().generate(output, **request)
+
+
+def _saved_search(search_id, request, fact, *, edited=False):
+    """A finished search whose saved plan asked one looked-up fact."""
+    from jobcu import db
+    from jobcu.location import Anchor, LocationPlan
+
+    plan = LocationPlan(
+        text=request, understood_as=request, countries=["DE"], places=[], not_checked_yet=[],
+        outside_supported_area=[], broad=False, edited=edited, conditions=[Condition(
+            text=request, understood_as=request, status="applied", kind="near", max_km=20,
+            anchor=Anchor(description="large cities", min_people=100_000, look_up=fact))])
+    with db.connect() as conn:
+        conn.execute("INSERT INTO searches (id, status, form_json) VALUES (?, 'finished', '{}')",
+                     (search_id,))
+        conn.execute("INSERT INTO search_results (search_id, result_json) VALUES (?, ?)",
+                     (search_id, json.dumps({"result": {"location": plan.model_dump()}})))
+
+
+EARLIER = "Fictional request: I will live near a city with a staffed public service"
+REWORDED = "Fictional request, reworded: the city I live in must have a staffed public service"
+
+
+def test_a_reworded_request_keeps_the_city_facts_its_earlier_wording_established(cities):
+    first = CachedClient(search_id=1)
+    found = reference_places.check(first, "City service", cities[:2], request=EARLIER)
+    assert [c.meets for c in found.reference_checks] == [True, False]
+    _saved_search(1, EARLIER, "City service")
+    told = []
+    again = JudgingClient(search_id=2)
+    again.notify = told.append
+    kept = reference_places.check(again, "A staffed public service in the city", cities[:2],
+                                  request=REWORDED)
+    assert [k for k, _ in again.calls] == []  # no research, no conversion
+    assert [(c.meets, c.evidence, c.checked_at) for c in kept.reference_checks] == [
+        (c.meets, c.evidence, c.checked_at) for c in found.reference_checks]
+    assert len(again.judged) == 1 and "Earlier question" in again.judged[0]["prompt"]
+    assert EARLIER in again.judged[0]["prompt"] and REWORDED in again.judged[0]["prompt"]
+    assert told and told[0].startswith("2 reference cities are known from your earlier")
+    # The judgement is kept: the next search with the same wording asks nothing.
+    later = JudgingClient(search_id=3)
+    reference_places.check(later, "A staffed public service in the city", cities[:2],
+                           request=REWORDED)
+    assert later.judged == [] and later.calls == []
+
+
+def test_a_reworded_request_asking_another_question_buys_its_own_facts(cities):
+    reference_places.check(CachedClient(search_id=1), "City service", cities[:2], request=EARLIER)
+    _saved_search(1, EARLIER, "City service")
+    other = JudgingClient(same=False, search_id=2)
+    reference_places.check(other, "A staffed night service in the city", cities[:2],
+                           request="Fictional request: a city with a staffed night service")
+    assert len(other.judged) == 1
+    assert [k for k, _ in other.calls].count("research") == 1
+
+
+def test_only_an_earlier_wording_with_facts_for_these_cities_is_judged(cities):
+    # A request whose plan was corrected by the person (edited) kept its facts under the fact
+    # alone, and a wording that knows none of the cities asked about needs no judgement.
+    reference_places.check(CachedClient(search_id=1), "City service", cities[2:3],
+                           request=EARLIER)
+    _saved_search(1, EARLIER, "City service")
+    _saved_search(2, "Fictional corrected request", "City service", edited=True)
+    judging = JudgingClient(search_id=3)
+    reference_places.check(judging, "A staffed public service in the city", cities[:2],
+                           request=REWORDED)
+    assert judging.judged == []
+    assert [k for k, _ in judging.calls].count("research") == 1
