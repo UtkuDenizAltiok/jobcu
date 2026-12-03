@@ -178,6 +178,17 @@ def test_an_empty_list_for_the_whole_country_is_reported_as_a_site_problem():
         list(jobsireland.JobsIrelandSource().search(query, ctx))
 
 
+def test_a_new_website_in_place_of_the_list_is_reported_as_a_changed_site():
+    # Since November 2026 every address answers the new web app's one page, robots.txt too.
+    shell = ('<!doctype html><html lang="en-us"><head><title>JobsIreland</title></head><body>'
+             '<app-root></app-root><script src="main.69274e183269e009.js" type="module"></script>'
+             '</body></html>')
+    ctx = context(lambda request: httpx.Response(200, text=shell))
+    query = JobQuery(["IE"], [], [term("Hardware Engineer")], 24, NOW)
+    with pytest.raises(jobsireland.SourceError, match="has a new website"):
+        list(jobsireland.JobsIrelandSource().search(query, ctx))
+
+
 def test_a_refusal_is_reported_as_one_not_as_a_changed_site():
     # 2026-10-29: the site's load balancer answered 403 to every address and to browsers too.
     ctx = context(lambda request: httpx.Response(403, text="<h1>403 Forbidden</h1>"))

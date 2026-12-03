@@ -65,7 +65,14 @@ class JobsIrelandSource(JobSource):
             for page in range(1, MAX_PAGES + 1):
                 if ctx.should_stop():
                     return
-                jobs = parse_list(self._get(LIST_URL, _list_params(page), ctx))
+                markup = self._get(LIST_URL, _list_params(page), ctx)
+                jobs = parse_list(markup)
+                if page == 1 and not jobs and not has_list_layout(markup):
+                    # Since at least 2 Nov 2026 every address, robots.txt included, answers the
+                    # site's new web app (one page that loads everything by script): the list
+                    # this reader reads is gone, and waiting won't bring it back.
+                    raise SourceError("JobsIreland.ie has a new website that Jobcu can't read "
+                                      "yet, so its jobs are missing from this search.")
                 if page == 1 and not jobs:
                     # The whole country's list is never empty: the site is having problems
                     # (2026-09-24 night: "No jobs match this search" for everything, even on
@@ -143,6 +150,12 @@ def _irish_time(text: str) -> datetime | None:
     if local.tzinfo is None:
         local = local.replace(tzinfo=IRISH_TIME)
     return local.astimezone(UTC)
+
+
+def has_list_layout(markup: str) -> bool:
+    """Whether the page is the job list this reader knows: it always carries a job block, if
+    only the empty template the site fills in, also when no job matches."""
+    return bool(_document(markup).xpath("//div[contains(@class, 'job-heading')][@data-vacancyid]"))
 
 
 def parse_list(markup: str) -> list[FoundJob]:
