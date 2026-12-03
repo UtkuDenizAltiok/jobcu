@@ -417,7 +417,8 @@ def test_a_retitled_ad_needs_a_whole_matching_text_and_the_same_level(different)
     elif different == "agency":
         a.company = b.company = "Fictional Recruitment Ltd"
     elif different == "summary":
-        b.description_is_complete = False
+        # A job site's summary of it: too short to prove one ad.
+        b.description, b.description_is_complete = WHOLE_AD[:500], False
     elif different == "text":
         b.description = WHOLE_AD.replace("converter", "inverter", 6)
     else:
@@ -429,6 +430,20 @@ def test_a_retitled_ad_needs_a_whole_matching_text_and_the_same_level(different)
 # A whole ad with no repeated sentence, as real ads are.
 WHOLE_AD = " ".join(f"Task {n}: design converter stage {n}, test it on rig {n} and report."
                     for n in range(60))
+
+
+def test_one_long_ad_under_two_titles_is_one_job_however_its_copies_are_marked():
+    # Search 25: one agency's ad came twice from one job site, neither copy marked as the whole
+    # ad, word for word the same, as "Electronics Design Engineer in <village>" and "Electrical
+    # and Electronics Design Engineer in <the town next to it>": two cards, 86 and 84.
+    a = job("board", "1", title="Electronics Design Engineer", company="Fictional Jobline",
+            description=WHOLE_AD, description_is_complete=False)
+    b = job("board", "2", title="Electrical and Electronics Design Engineer",
+            company="Fictional Jobline", description=WHOLE_AD, description_is_complete=False)
+    assert len(group_duplicates([a, b], KINDS)) == 1
+    # A different level still keeps them apart.
+    b.title = "Senior Electrical and Electronics Design Engineer"
+    assert len(group_duplicates([a, b], KINDS)) == 2
 
 
 @pytest.mark.parametrize("short,long", [
