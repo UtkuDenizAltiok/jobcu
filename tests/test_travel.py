@@ -267,6 +267,27 @@ def test_without_google_maps_a_workplace_near_only_unknown_cities_is_not_called_
     assert condition_fit(condition, job) == "unknown"
 
 
+@pytest.mark.parametrize(("minutes", "answer"), [(70, "no"), (45, "unknown")])
+def test_a_workplace_near_only_cities_with_unknown_facts_is_measured_without_failing(
+        minutes, answer):
+    # A saved search's re-check failed on such a workplace: it had no qualifying city in reach
+    # to be sorted by ("min() iterable argument is empty"), and the whole place step stopped.
+    celle = places.find("Celle", "DE")
+    others = {town.name for town in travel.anchor_towns(near().anchor, "DE")
+              if town.name != "Hannover" and places.km(
+                  celle.latitude, celle.longitude, town.latitude, town.longitude) < 300}
+    condition = researched(failing=others)
+    fake = FakeMaps({"Hannover": minutes})
+    jobs = [group("Celle", "1"), group("Kassel", "2")]
+    meter(fake).measure([condition], jobs, [0, 1])
+    asked = _asked_towns(fake)  # the fake names an edge sample after the district it lies in
+    assert "Hannover" in asked and not asked & others
+    assert condition_fit(condition, jobs[0]) == answer
+    if answer == "unknown":
+        assert travel.detail(condition, jobs[0])[0] == (
+            "Hannover (45 min by public transport) still needs its place facts checked")
+
+
 def test_no_city_with_an_unknown_fact_is_asked_when_a_qualifying_one_fits():
     fake = FakeMaps({"Braunschweig": 25, "Hannover": 60})
     condition = researched()

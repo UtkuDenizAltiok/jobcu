@@ -1126,8 +1126,11 @@ class TravelMeter:
         # The search's share of routes goes first to the workplaces nearest a reference city:
         # they are the likeliest to fit, often in one round; the farthest get AI estimates first
         # when the share runs out (search 11: 63 of 78 routed workplaces fitted no city).
+        # A workplace near only cities whose fact is unknown has no qualifying city to sort by
+        # (it crashed a saved search's re-check: min() of nothing); its nearest such city counts.
         wanted = dict(sorted(wanted.items(), key=lambda item: min(
-            edge_distance(item[1][0], town, centre) for town in item[1][1])))
+            (edge_distance(item[1][0], town, centre)
+             for town in [*item[1][1], *unknown.get(item[0], [])]), default=math.inf)))
         if self._maps and not centre:
             self._note("Google Maps measures to each city's main station, its nearest edge and, "
                        "for near misses, later departures; other districts may have faster "
