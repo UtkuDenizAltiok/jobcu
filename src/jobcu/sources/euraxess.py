@@ -13,7 +13,9 @@ are older than "Posted within".
 robots.txt allowed `/jobs/search` until late 2026; by 3 December it said `Disallow: /jobs/*`, and
 since 12 November the search had answered Jobcu with a "Sorry" page (403). The site's robots.txt is
 now read in every search, and while it closes the search (or a job's page) Jobcu asks for nothing
-there and says so.
+there and says so. By the night of 3 December the robots.txt allowed `/jobs` again, but the site's
+firewall still answered 403 even for the paging address it names (`/jobs/search?page=`): a refusal
+of Jobcu, which the search's notes now call one; the first refusal ends the source's search.
 """
 
 import dataclasses
@@ -139,6 +141,11 @@ class EuraxessSource(JobSource):
             raise SourceError("EURAXESS couldn't be reached.") from exc
         if response.status_code == 429:
             raise BudgetExhausted("EURAXESS: asked Jobcu to slow down for now.")
+        if response.status_code in (401, 403):
+            # A refusal of Jobcu itself, not a passing fault: like every refusal, the first one
+            # ends the source's search.
+            raise SourceError(f"EURAXESS refused Jobcu's requests (code {response.status_code}). "
+                              "Jobcu asks again in the next search.")
         if response.status_code != 200:
             raise SourceError(f"EURAXESS answered with a problem (code {response.status_code}).")
         return response.text
