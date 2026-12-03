@@ -65,6 +65,11 @@ MAIN_STATIONS = {
         "Aachen": ["Aachen Hauptbahnhof"],
         "Mönchengladbach": ["Mönchengladbach Hbf"],
         "Kiel": ["Hauptbahnhof Kiel"],
+        # Added 2026-12-03: the towns over 0.3% that had none (official sizes since #313).
+        "Leipzig": ["Leipzig Central Station"],
+        "Dresden": ["Dresden Hauptbahnhof", "Dresden-Neustadt"],
+        "Gelsenkirchen": ["Gelsenkirchen Hauptbahnhof"],
+        "Braunschweig": ["Braunschweig Hauptbahnhof"],
     },
     "GB": {
         "London": ["London Kings Cross", "St Pancras International Railway Station",
@@ -92,6 +97,23 @@ MAIN_STATIONS = {
         "Brighton": ["Brighton Railway Station"],
         "Milton Keynes": ["Milton Keynes Central Railway Station"],
         "Luton": ["Luton Railway Station", "Luton Airport Parkway Railway Station"],
+        # Added 2026-12-03. Not listed: Kingston upon Hull (GeoNames has no point for Hull
+        # Paragon) and Oldham (its old main-line stations are tram stops since 2014).
+        "Coventry": ["Coventry Railway Station"],
+        "Nottingham": ["Nottingham Railway Station"],
+        "Preston": ["Preston Railway Station"],
+        "Swansea": ["Swansea Railway Station"],
+        "Newcastle upon Tyne": ["Central Station"],
+        "Southend-on-Sea": ["Southend Central Railway Station",
+                            "Southend Victoria Railway Station"],
+        "Derby": ["Derby Midland Railway Station"],
+        "Southampton": ["Southampton Central Railway Station"],
+        "Wolverhampton": ["Wolverhampton Railway Station"],
+        "Plymouth": ["Plymouth Railway Station"],
+        "Stoke-on-Trent": ["Stoke-on-Trent Railway Station"],
+        "Northampton": ["Northampton Railway Station"],
+        "Portsmouth": ["Portsmouth & Southsea Railway Station",
+                       "Portsmouth Harbour Railway Station"],
     },
     "IE": {
         "Dublin": ["Bahnhof Dublin Heuston", "Dublin Connolly railway station"],

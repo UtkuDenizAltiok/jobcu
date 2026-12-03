@@ -764,6 +764,21 @@ def test_every_listed_station_is_in_its_town():
     assert listed == len(rows)
 
 
+def test_every_big_german_and_british_town_has_its_main_station_listed():
+    """Towns of at least 0.3% of the people, the usual reference size: without a listed station
+    a trip is measured to the town's centre, up to about 35 minutes longer, which decides jobs
+    under a 50-minute limit. Ireland's GeoNames stations are too rounded to list."""
+    from jobcu.location import Anchor
+
+    without = {("GB", "Kingston upon Hull"), ("GB", "Oldham")}  # tools/update_stations.py
+    for country in ("DE", "GB"):
+        towns = travel.anchor_towns(Anchor(min_share_of_country=0.003), country)
+        assert len(towns) > 20
+        missing = [town.name for town in towns
+                   if (country, town.name) not in without and not places.main_stations(town)]
+        assert not missing, missing
+
+
 def test_car_journeys_still_compare_the_edge_and_the_centre_at_once():
     fake = FakeMaps({"Munich": 25})
     condition = near()

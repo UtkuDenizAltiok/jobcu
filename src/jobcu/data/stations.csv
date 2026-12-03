@@ -34,6 +34,11 @@ DE,Karlsruhe,Karlsruhe Hauptbahnhof,48.99368,8.40113
 DE,Aachen,Aachen Hauptbahnhof,50.76811,6.0909
 DE,Mönchengladbach,Mönchengladbach Hbf,51.19658,6.44611
 DE,Kiel,Hauptbahnhof Kiel,54.3145,10.13166
+DE,Leipzig,Leipzig Central Station,51.3443,12.38054
+DE,Dresden,Dresden Hauptbahnhof,51.04046,13.73145
+DE,Dresden,Dresden-Neustadt,51.06597,13.74079
+DE,Gelsenkirchen,Gelsenkirchen Hauptbahnhof,51.50434,7.10251
+DE,Braunschweig,Braunschweig Hauptbahnhof,52.25253,10.53943
 GB,London,London Kings Cross,51.5321,-0.1233
 GB,London,St Pancras International Railway Station,51.53045,-0.12548
 GB,London,Euston railway station,51.52872,-0.13433
@@ -69,6 +74,21 @@ GB,Brighton,Brighton Railway Station,50.82917,-0.14118
 GB,Milton Keynes,Milton Keynes Central Railway Station,52.03459,-0.77428
 GB,Luton,Luton Railway Station,51.88227,-0.41432
 GB,Luton,Luton Airport Parkway Railway Station,51.873,-0.396
+GB,Coventry,Coventry Railway Station,52.40087,-1.51405
+GB,Nottingham,Nottingham Railway Station,52.94729,-1.14481
+GB,Preston,Preston Railway Station,53.756,-2.7072
+GB,Swansea,Swansea Railway Station,51.6253,-3.9409
+GB,Newcastle upon Tyne,Central Station,54.9686,-1.6171
+GB,Southend-on-Sea,Southend Central Railway Station,51.53722,0.71167
+GB,Southend-on-Sea,Southend Victoria Railway Station,51.54227,0.71151
+GB,Derby,Derby Midland Railway Station,52.9161,-1.4633
+GB,Southampton,Southampton Central Railway Station,50.90747,-1.41397
+GB,Wolverhampton,Wolverhampton Railway Station,52.5875,-2.12
+GB,Plymouth,Plymouth Railway Station,50.3778,-4.14301
+GB,Stoke-on-Trent,Stoke-on-Trent Railway Station,53.0081,-2.181
+GB,Northampton,Northampton Railway Station,52.2383,-0.9071
+GB,Portsmouth,Portsmouth & Southsea Railway Station,50.7983,-1.09053
+GB,Portsmouth,Portsmouth Harbour Railway Station,50.79695,-1.10783
 IE,Dublin,Bahnhof Dublin Heuston,53.3465,-6.29266
 IE,Dublin,Dublin Connolly railway station,53.3517,-6.24917
 IE,Galway,Galway Ceannt,53.27357,-9.04703
