@@ -315,6 +315,11 @@ retries. Cached/earlier routes survive later failures; persistent quotas stop th
 Journeys depart next Wednesday at 10:30 local time, counted from the search's start while that
 departure is at least six hours ahead (`travel.DEPARTURE_MARGIN`), so a correction later that day
 and a twin search after midnight ask for the same journeys; otherwise from the moment of asking.
+Only cities whose looked-up fact qualifies are destinations a job can fit through. When none of
+them fits, the cities in reach whose fact is still unknown are measured too (Google Maps only,
+never an AI guess; nearest first, the same twice-the-limit stop): one over the limit can't make
+the job fit whatever its fact, so a job over the limit from every candidate city is decided now,
+and one within the limit keeps it waiting, named on its card.
 
 ## AI providers, usage and recovery
 
