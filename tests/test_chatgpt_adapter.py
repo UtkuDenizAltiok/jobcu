@@ -150,7 +150,9 @@ def test_plan_research_searches_the_web_and_names_its_pages(plan):
                           prompt="Where is the fictional job?", max_searches=3,
                           max_output_tokens=4000, effort="minimal")
     body = json.loads(plan.seen[0].content)
-    assert body["tools"] == [{"type": "web_search"}] and not UNSUPPORTED & body.keys()
+    # The pages found count toward the plan's usage: its look-ups bring back less of them.
+    assert body["tools"] == [{"type": "web_search", "search_context_size": "low"}]
+    assert not UNSUPPORTED & body.keys()
     assert body["reasoning"] == {"effort": "low"}  # web search needs at least low
     assert [source.url for source in reply.sources] == ["https://employer.example/jobs/1"]
     assert reply.text == "Fictional answer" and reply.usage.web_searches == 1
