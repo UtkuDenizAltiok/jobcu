@@ -128,3 +128,29 @@ def test_a_robots_txt_the_site_cannot_serve_allows_nothing_this_time():
     ctx = context(handler)
     ctx.http._sleep = lambda seconds: None
     assert not source._allowed(f"{euraxess.SITE}/jobs/search", ctx)
+
+
+# EURAXESS's robots.txt as read on 2026-12-03 at night (the lines that decide /jobs addresses).
+OPEN_AGAIN = ("User-agent: *\nDisallow: /core/\nDisallow: /*?\nAllow: /jobs\n"
+              "Allow: /jobs/search?page=\n")
+
+
+def test_a_search_the_site_refuses_is_asked_once_and_the_note_calls_it_a_refusal():
+    asked = []
+
+    def handler(request):
+        asked.append(request.url.path)
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text=OPEN_AGAIN)
+        return httpx.Response(403, text="<title>Sorry</title>")
+
+    query = JobQuery(["DE"], [], [SearchTerm(text=word, language="en", kind="field_or_skill")
+                                  for word in ("electronics", "power electronics")], 24, NOW)
+    try:
+        list(euraxess.EuraxessSource().search(query, context(handler)))
+    except euraxess.SourceError as exc:
+        assert str(exc) == ("EURAXESS refused Jobcu's requests (code 403). Jobcu asks again in "
+                            "the next search.")
+    else:
+        raise AssertionError("the refusal must be reported")
+    assert asked == ["/robots.txt", "/jobs/search"]  # nothing more after the first refusal
