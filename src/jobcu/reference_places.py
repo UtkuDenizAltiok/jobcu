@@ -164,6 +164,17 @@ def resolve_for_jobs(client, plan, groups, *, retry_unknown: bool = False) -> No
         # A recovery must not buy completed facts again merely because an hour elapsed.
         supported = {key: c for key, c in previous.items()
                      if c.meets is not None and c.evidence and c.sources}
+        # A later round (towns found online after scoring) concerns only the cities near its
+        # own workplaces. The cities an earlier round asked about stay listed, answered or not:
+        # dropping an unanswered one hid it from the notes and from "Retry incomplete checks",
+        # so its jobs waited with nothing left to retry (search 24: Berlin, Leipzig, Dresden).
+        # Before the first round the list holds every candidate city, none of them asked yet.
+        asked = {} if not any(c.anchor.research_status in {"applied", "estimate"}
+                              for c in conditions) else previous
+        if asked and not towns:
+            for condition in conditions:
+                condition.anchor.reference_deferred = False  # nothing new near these places
+            continue
         selected = sorted((t for key, t in towns.items() if key not in supported),
                           key=lambda t: (plan.countries.index(t.country), -t.people, t.name))
         if selected:
@@ -176,8 +187,9 @@ def resolve_for_jobs(client, plan, groups, *, retry_unknown: bool = False) -> No
                                     "another request." if towns else
                                     "No candidate city is within the collected workplaces' "
                                     "geographic travel bound; no city research was needed."))
-        results = {**supported, **{_identity(c): c for c in found.reference_checks}}
-        known = sum(results[key].meets is not None for key in towns)
+        results = {**asked, **supported, **{_identity(c): c for c in found.reference_checks}}
+        relevant = {**asked, **towns}
+        known = sum(results[key].meets is not None for key in relevant)
         status = ("applied" if not towns or any(c.meets is not None for c in results.values())
                   else found.status)
         for condition in conditions:
@@ -189,7 +201,7 @@ def resolve_for_jobs(client, plan, groups, *, retry_unknown: bool = False) -> No
             condition.sources = list({s.url: s for c in results.values()
                                       for s in c.sources}.values())
             # check() counts only the cities it was given; this count includes those kept.
-            condition.note = (f"Checked {known} of {len(towns)} reference cities relevant to "
+            condition.note = (f"Checked {known} of {len(relevant)} reference cities relevant to "
                               "the collected workplaces. " + re.sub(
                                   r"^Checked \d+ of \d+ candidate reference cities\. ", "",
                                   found.note))
