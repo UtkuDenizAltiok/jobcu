@@ -348,3 +348,19 @@ def test_travel_memory_and_paid_limit_choices_are_saved_and_kept(client):
     data = client.put("/api/settings/limits", headers=HEADERS,
                       json={"maps_memory_days": None}).json()
     assert data["limits"]["maps_memory_days"] == 0  # emptied: never kept
+
+
+def test_how_much_the_ai_thinks_is_chosen_per_kind_of_step_and_kept_when_left_out(client):
+    body = {"provider": "openai", "model": "fictional-model", "scoring_effort": "low",
+            "reasoning_effort": "high"}
+    data = client.put("/api/settings/ai", json=body, headers=HEADERS).json()
+    assert (data["ai"]["scoring_effort"], data["ai"]["reasoning_effort"]) == ("low", "high")
+    # A page that doesn't send them (an older one) leaves them as chosen.
+    client.put("/api/settings/ai", json={"provider": "openai", "model": "another-model"},
+               headers=HEADERS)
+    assert (load_settings().ai.scoring_effort, load_settings().ai.reasoning_effort) == (
+        "low", "high")
+    refused = client.put("/api/settings/ai", json={"provider": "openai", "scoring_effort": "max"},
+                         headers=HEADERS)
+    assert refused.status_code == 422
+    assert load_settings().ai.scoring_effort == "low"

@@ -413,10 +413,24 @@
                 Enabled thinking and high/max mappings are not measured equivalents of medium.</p>
             </div>
 
+            <h3>How much the AI thinks</h3>
+            <p class="muted">More thinking can judge better, but each answer takes longer and uses
+              more of your credit or plan. Jobcu asks the AI many small questions and a few
+              careful ones, so you can choose for each.</p>
+            <div class="field">
+              <label for="scoring-effort">Small steps: checking titles and scoring jobs</label>
+              <select id="scoring-effort"></select>
+            </div>
+            <div class="field">
+              <label for="reasoning-effort">Careful steps: reading your documents, places, search
+                words and online checks</label>
+              <select id="reasoning-effort"></select>
+            </div>
+
             <h3>Interpretation model</h3>
             <p class="muted">Leave empty to use your main model for your CV, cover letter and
               location request too. An override also handles estimates and online research when
-              no separate research provider is chosen. Every AI step defaults to medium.</p>
+              no separate research provider is chosen.</p>
             <div class="field">
               <label for="reasoning-model">Interpretation model (optional)</label>
               <input id="reasoning-model" type="text" list="model-list" spellcheck="false"

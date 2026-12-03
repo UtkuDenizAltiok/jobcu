@@ -1763,6 +1763,25 @@ function currentProvider() {
   return state.settings.providers.find((p) => p.id === state.provider);
 }
 
+const EFFORTS = [
+  ["low", "Low: quicker, uses less"],
+  ["medium", "Medium: Jobcu's default"],
+  ["high", "High: slower, uses more"],
+];
+
+/** Shows a saved effort; a level the list doesn't offer stays as saved until changed. */
+function renderEffort(select, saved) {
+  const options = EFFORTS.map(([value, text]) => el("option", { value, text }));
+  if (!EFFORTS.some(([value]) => value === saved)) {
+    options.unshift(el("option", {
+      value: saved || "",
+      text: saved ? `${saved} (as saved)` : "The provider's own default",
+    }));
+  }
+  select.replaceChildren(...options);
+  select.value = saved || "";
+}
+
 function renderProviderDetails() {
   const provider = currentProvider();
   $("provider-details").hidden = !provider;
@@ -1771,6 +1790,9 @@ function renderProviderDetails() {
   const saved = state.settings.ai;
   $("request-recovery").checked = Boolean(saved.recover_interrupted_requests);
   $("flex-processing").checked = Boolean(saved.flex_processing);
+  // How much the AI thinks belongs to the setup, not to one provider: it stays when switching.
+  renderEffort($("scoring-effort"), saved.scoring_effort);
+  renderEffort($("reasoning-effort"), saved.reasoning_effort);
   const same = provider.id === saved.provider;
   $("model").value = same ? saved.model : "";
   $("reasoning-model").value = same ? saved.reasoning_model : "";
@@ -2033,6 +2055,8 @@ async function saveAiChoice() {
     research_model: currentProvider()?.plan ? "" : $("research-model").value,
     recover_interrupted_requests: $("request-recovery").checked,
     flex_processing: $("flex-processing").checked,
+    scoring_effort: $("scoring-effort").value || null,
+    reasoning_effort: $("reasoning-effort").value || null,
   };
   // Only the AI part is replaced, so the key rows keep their live status objects.
   state.settings.ai = (await api("/api/settings/ai", { method: "PUT", body })).ai;

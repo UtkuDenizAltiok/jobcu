@@ -200,6 +200,13 @@ and other service fees. Unknown cached-input rates use regular input prices and 
 incomplete. Missing usage cannot be reconstructed. The local ceiling cannot guarantee the
 provider's final bill; use the provider's spending controls too and check their enforcement delay.
 
+**Advanced AI settings** also has **How much the AI thinks**, with one choice for each kind of
+step. **Small steps** are the many quick questions: checking titles and scoring each job.
+**Careful steps** are the few that must not go wrong: reading your documents and places,
+writing search words and checking things online. Low answers sooner and uses less of your
+credit or plan; high takes longer and uses more. Jobcu's default is medium for both. A change
+applies from your next search.
+
 With Google (Gemini), **Advanced AI settings** offers **Half price, slower: Google Flex
 processing**. Google then answers with the same model at half the token price when it has spare
 capacity, so one request can wait several minutes and a search takes longer. When Google is too
