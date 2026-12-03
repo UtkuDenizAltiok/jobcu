@@ -40,6 +40,7 @@ from jobcu.scoring import (
     CITIZENSHIP_RULES,
     DOCTORATE_RULES,
     LEVEL_RULES,
+    MUST_HAVE_RULES,
     RIGHT_TO_WORK_RULES,
     ROLE_RULES,
     SPONSORSHIP_RULES,
@@ -119,8 +120,7 @@ fully remote, or when only a country or region is known.
 notes name it or a town in it. Empty when the notes don't say. It may differ from the country \
 the job was listed in: say what the ad says.
 - languages_asked: each language the ad asks for, with its name in English. level: \
-{LEVEL_RULES} must_have: false when the ad calls it a plus, an advantage or nice to have. Empty \
-when the ad asks for no language.
+{LEVEL_RULES} must_have: {MUST_HAVE_RULES} Empty when the ad asks for no language.
 - years_required: {YEARS_RULES}
 - years_words: {YEARS_WORDS_RULES} Copy them from the notes.
 - doctorate: {DOCTORATE_RULES}

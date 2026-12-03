@@ -237,6 +237,14 @@ Conversational, intermediate: B1. Good, very good, solid, confident, gute, sehr 
 B2. Fluent, business fluent, excellent, fließend, verhandlungssicher: C1. Native, mother tongue, \
 Muttersprache: C2. Asked for without a level: B2. Use not_needed when the ad says the language \
 isn't needed ("no German required", "our working language is English")."""
+# A language the ad lets someone learn instead is a gap, not a blocker: an ad asking for "Fluent
+# English and German language skills (or strong commitment to learn)" was read as German
+# required, with its limit on the total, where a recruiter reads German to be learned on the job
+# (a 24-hour search, December 2026). A plus or an advantage was already not a must-have.
+MUST_HAVE_RULES = """\
+false when the ad calls the language a plus, an advantage, desirable or nice to have, or accepts \
+a commitment or willingness to learn it instead ("fluent German, or the commitment to learn \
+it"); true otherwise."""
 YEARS_RULES = """\
 the least professional experience the ad requires, in years: the lower end of a range ("3-5 \
 years": 3); "several years", "mehrjährige": 3; "many years", "extensive", "langjährige": 5; \
@@ -322,7 +330,7 @@ it carefully and never guess.
 - ad_language: the language most of the ad is written in, in English ("German", "English").
 - languages_asked: every language the ad asks the candidate to speak, with its name in English:
   level: the level asked for. {LEVEL_RULES}
-  must_have: false when the ad calls the language a plus, an advantage, desirable or nice to have.
+  must_have: {MUST_HAVE_RULES}
   Leave the list empty when the ad asks for no language. Don't list a language only because the \
 ad is written in it.
 - years_required: {YEARS_RULES}
