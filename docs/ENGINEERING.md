@@ -155,7 +155,9 @@ cover that continuation, while usage is cumulative.
   their full ads are read (`dedupe.same_jobs`, `search._join_same_jobs`), because an agency's
   ad counts as another site's copy only when the texts match and some sites list an ad without
   its text. A job that joins another gives it its copies and is scored once. The same ad under
-  a shorter and a longer employer name is one job when place, title and text agree. One ad
+  a shorter and a longer employer name is one job when place, title and text agree, and one
+  ad under two titles is one job when its long text is word for word the same and the level
+  words agree, whether or not a job site marked its copies as the whole ad. One ad
   listed for several towns stays a card per town, each naming the others
   (`dedupe.same_ad_elsewhere`, card field `same_ad_in`). A career site's listings of one
   vacancy in several languages are one job (`FoundJob.source_context["requisition"]`: the

@@ -521,10 +521,11 @@ def _summary_of(a: FoundJob, b: FoundJob, cache: dict[str, set[str]] | None = No
 
 def _same_ad_retitled(a: FoundJob, b: FoundJob, title_a: str, title_b: str,
                       cache: dict[str, set[str]] | None = None) -> bool:
-    """One complete ad under two titles. Level words and reference numbers must still agree,
-    and both texts must be whole ads: a shared template or a short stub proves nothing."""
-    if not (a.description_is_complete and b.description_is_complete):
-        return False
+    """One ad under two titles. Level words and reference numbers must still agree, and both
+    texts must be long and word for word the same: a short stub proves nothing. Whether a job
+    site marked its copy as the whole ad doesn't matter here: one agency's ad came twice from
+    one job site, 3,961 characters each and identical, as "Electronics Design Engineer in
+    <village>" and "Electrical and Electronics Design Engineer in <town>" (search 25)."""
     for words in (_LEVEL_WORDS, _REFERENCE_NUMBERS):
         if set(words.findall(title_a)) != set(words.findall(title_b)):
             return False
