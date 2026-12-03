@@ -639,6 +639,21 @@ def test_source_retry_notice_is_one_per_host_but_capture_keeps_each_wait():
     assert all(event[0] == "source_wait_requested" for event in events)
 
 
+def test_waits_leave_the_notes_once_the_sources_are_read():
+    # Search 25 ended with twelve lines about Workday servers that answered later; the
+    # sources' own notes say what a wait cost.
+    run = search.SearchRun(1, SearchForm(), datetime.now(UTC).isoformat())
+    run.note("Your AI's web search doesn't name the pages it finds.")
+    search._source_wait_note(run, "employer.example.test", 20)
+    search._source_wait_note(run, "routes.googleapis.com", 5)  # Google Maps keeps its note
+    run.note("Requests to come: a note that only looks like a wait.")
+    search._forget_source_waits(run)
+    assert run.notes == ["Your AI's web search doesn't name the pages it finds.",
+                         "Google Maps delayed requests. Jobcu retries within your route limit; "
+                         "the current step shows waits, and Stop cancels waiting.",
+                         "Requests to come: a note that only looks like a wait."]
+
+
 @pytest.mark.parametrize("title", [
     "Power Supply Engineer", "Patient Care Nurse", "Early Years Teacher"])
 def test_unicode_duplicate_copies_are_assessed_once_before_cards_are_saved(ready, monkeypatch,

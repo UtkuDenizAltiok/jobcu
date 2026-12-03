@@ -441,6 +441,8 @@ class SearchManager:
             stopped_note = STOPPED_WITH_RESULTS_NOTE if run.stopped_with_results else STOPPED_NOTE
             with run._lock:
                 run.notes = [stopped_note if note == STOPPING_NOTE else note for note in run.notes]
+        if status == "finished":
+            _forget_source_waits(run)  # waits while reading full ads, after the sources
         wait_until = None
         if provider_stop and _resumable(run):
             wait_until = (datetime.now(UTC) + timedelta(hours=PROVIDER_WAIT_HOURS)).isoformat(
@@ -818,6 +820,7 @@ def _find_and_score(run, settings, client, keys, http, profile, plan, query, che
     ads_found = collected.ads_found  # source collection count, before the title filter
     names = {source_id: source.name for source_id, source in collected.sources.items()}
     working = [r for r in collected.reports if r.status in ("ok", "partial")]
+    _forget_source_waits(run)
     for report in collected.reports:
         if report.message and report.status in ("partial", "failed", "unavailable"):
             run.note(report.message if report.message.startswith(report.name)
@@ -1754,6 +1757,19 @@ def _ai_wait_note(run: SearchRun, seconds: float) -> None:
         run.update(active, "running", detail)
 
 
+SOURCE_WAIT_NOTE = "Requests to {host} needed retry waits. "
+
+
+def _forget_source_waits(run: SearchRun) -> None:
+    """A site's wait is news while it lasts. Once the sources are read their own notes say what
+    the waits cost: search 25 ended with twelve lines about Workday servers that all but one
+    answered a few minutes later, which the Workday note already said."""
+    start, marker = SOURCE_WAIT_NOTE.split("{host}")
+    with run._lock:
+        run.notes[:] = [note for note in run.notes
+                        if not (note.startswith(start) and marker in note)]
+
+
 def _source_wait_note(run: SearchRun, host: str, seconds: float) -> None:
     if capture := getattr(run, "capture", None):
         capture.event("source_wait_requested", host=host, seconds=seconds)
@@ -1766,7 +1782,7 @@ def _source_wait_note(run: SearchRun, host: str, seconds: float) -> None:
             run.update(active, "running", f"Google Maps: waiting about {seconds:.0f} seconds "
                        "before retrying. Click Stop to cancel waiting.")
         return
-    prefix = f"Requests to {host} needed retry waits. "
+    prefix = SOURCE_WAIT_NOTE.format(host=host)
     message = (prefix + f"Its most recent requested wait was about {seconds:.0f} seconds "
                "because the site was temporarily unavailable or limiting requests. "
                "Other sites can continue; Stop cancels waiting. "
