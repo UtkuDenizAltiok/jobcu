@@ -66,6 +66,7 @@ const $ = (id) => document.getElementById(id);
 const VIEWS = ["search", "review", "settings"];
 const state = {
   settings: null, documents: null, provider: null, search: null, usage: null, quality: null,
+  latestSearchId: null,  // the newest search; an older one picked from the list is read-only
 };
 
 function showView() {
@@ -1003,6 +1004,13 @@ function showSearch(search) {
   $("results").hidden = !jobs;
   if (jobs) renderResults();
 
+  // An earlier search is shown as it finished: what can be done applies to the latest one only.
+  const latest = !state.latestSearchId || search.id >= state.latestSearchId;
+  if (latest) state.latestSearchId = search.id;
+  $("past-search-hint").hidden = latest;
+  $("past-searches").value = String(search.id);
+  if (latest) loadPastSearches(search.id, search.status);
+
   clearTimeout(pollTimer);
   if (running) pollTimer = setTimeout(pollSearch, 1000);
 }
@@ -1014,6 +1022,53 @@ async function pollSearch() {
   } catch {
     pollTimer = setTimeout(pollSearch, 3000);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Earlier searches: pick one to see its results again
+// ---------------------------------------------------------------------------
+
+let pastSearchesFor = "";  // the latest search and its state when the list was last read
+
+function pastSearchLabel(search, latest) {
+  const started = new Date(search.started_at);
+  const when = Number.isNaN(started.getTime()) ? `Search ${search.id}` : started.toLocaleString(
+    undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const hours = search.posted_within_hours;
+  const window = hours ? ` · jobs from the past ${hours === 24 ? "day" : `${hours} hours`}` : "";
+  const ended = { running: " · running", stopped: " · stopped", failed: " · stopped by a problem" };
+  return `${when}${window}${ended[search.status] || ""}${latest ? " (latest)" : ""}`;
+}
+
+// The list is read again only when the latest search or its state changes, never while polling.
+async function loadPastSearches(latestId, latestStatus) {
+  const key = `${latestId}:${latestStatus}`;
+  if (key === pastSearchesFor) return;
+  pastSearchesFor = key;
+  let kept = [];
+  try {
+    kept = (await api("/api/searches")).searches;
+  } catch {
+    pastSearchesFor = "";
+    return;
+  }
+  // A running search keeps its results only when it ends: it is listed from the page meanwhile.
+  if (latestStatus === "running" && state.search && !kept.some((s) => s.id === latestId)) {
+    kept.unshift({ id: latestId, started_at: state.search.started_at, status: "running",
+                   posted_within_hours: state.search.form?.posted_within_hours });
+  }
+  const select = $("past-searches");
+  select.replaceChildren(...kept.map((search, index) =>
+    el("option", { value: String(search.id), text: pastSearchLabel(search, index === 0) })));
+  $("past-searches-field").hidden = kept.length < 2;
+  if (state.search) select.value = String(state.search.id);
+  select.disabled = latestStatus === "running";
+}
+
+async function showKeptSearch(searchId) {
+  if (view.list !== "results") await switchList("results");
+  const { search } = await api(`/api/search/${searchId}`);
+  if (search) showSearch(search);
 }
 
 // ---------------------------------------------------------------------------
@@ -1675,6 +1730,11 @@ function setUpSearchActions() {
       }
     });
     renderChecklist();
+  });
+  $("past-searches").addEventListener("change", (event) => {
+    showKeptSearch(event.target.value).catch((error) => {
+      setStatus($("search-error"), "problem", error.message);
+    });
   });
   $("stop-search").addEventListener("click", async () => {
     if (state.search) await api(`/api/search/${state.search.id}/stop`, { method: "POST" });

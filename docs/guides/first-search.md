@@ -548,6 +548,11 @@ Next time, double-click the same start file. Your keys, documents, settings and 
 are kept on this computer. Check your search choices, then run another search when you want
 new results. You only need to replace documents or change settings when something changes.
 
+**Results from**, at the top of the search card, lists your earlier searches by date and posting
+window. Pick one to see its results again as it finished; your marks (saved, applied, hidden) show
+as they are now. Changing conditions and retrying checks work on your latest search only. Jobcu
+keeps the results of your last 90 searches.
+
 **Settings → Review results** is optional (formerly the **Score check** tab). It keeps a sample
 for you to rate as a good, okay or poor fit before showing Jobcu's score. This helps compare its judgement with
 yours. You can use Jobcu without filling it in; ratings remain private on your computer.

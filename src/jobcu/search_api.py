@@ -58,22 +58,46 @@ def current_search() -> dict:
         if saved is None:
             return {"search": None}
         snapshot = json.loads(saved[1])
+    return {"search": _view(snapshot, latest=True)}
+
+
+@router.get("/searches")
+def kept_searches() -> dict:
+    """The searches whose results Jobcu keeps, newest first, to pick one to look at again."""
+    return {"searches": jobstore.kept_searches()}
+
+
+@router.get("/search/{search_id}")
+def kept_search(search_id: int) -> dict:
+    """One kept search's results. The latest is the current search, with everything that can
+    still be done with it; an earlier one is shown as it finished, with today's marks."""
+    current = current_search()["search"]
+    if current is not None and current["id"] == search_id:
+        return {"search": current}
+    saved = jobstore.results_of(search_id)
+    if saved is None:
+        raise HTTPException(status_code=404, detail="Jobcu no longer keeps that search's results.")
+    return {"search": _view(json.loads(saved), latest=False)}
+
+
+def _view(snapshot: dict, *, latest: bool) -> dict:
     applications.filter_snapshot(snapshot)
     pipeline.history_view(snapshot)
     vacancy_evidence.filter_snapshot(snapshot)
     pipeline.location_gate_view(snapshot)
     _refresh_states(snapshot)
-    # The conditions can be corrected afterwards only while Jobcu keeps that search's jobs.
+    # The conditions can be corrected afterwards, and a stopped search continued, only for the
+    # latest search while Jobcu keeps its jobs (search.SearchManager.reapply).
     snapshot["can_edit_conditions"] = (
-        snapshot["status"] != "running" and "location" in snapshot["result"]
+        latest and snapshot["status"] != "running" and "location" in snapshot["result"]
         and "jobs" in snapshot["result"]
         and search_pool.exists(snapshot["id"])
     )
     snapshot["can_resume"] = (
-        snapshot["status"] in {"stopped", "failed"} and "jobs" not in snapshot["result"]
+        latest and snapshot["status"] in {"stopped", "failed"} and "jobs" not in snapshot["result"]
         and "location" in snapshot["result"] and search_pool.exists(snapshot["id"])
     )
-    return {"search": snapshot}
+    return snapshot
 
 
 @router.post("/search/{search_id}/resume")

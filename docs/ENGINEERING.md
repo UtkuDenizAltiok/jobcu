@@ -19,6 +19,11 @@ about SSD snapshots or external backups.
 
 ## Search pipeline
 
+Every search's result list is kept (`jobstore.KEPT_SEARCH_LISTS`, 90): `GET /api/searches` lists
+them by start and window, and `GET /api/search/{id}` shows one as it finished, through the same
+view as the current search (`search_api._view`) with today's marks; corrections and recovery stay
+with the latest search, whose job pool Jobcu keeps. The page's "Results from" list picks one.
+
 `search.py` coordinates background work; the UI polls progress. Budget/capture admission
 happens before a new search is created or source collection begins, including with cached setup.
 
