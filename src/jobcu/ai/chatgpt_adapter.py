@@ -106,6 +106,15 @@ class ChatGPTPlanAdapter(OpenAIAdapter):
         shaped = {name: value for name, value in request.items() if name not in UNSUPPORTED}
         shaped["input"] = [{"role": "user", "content": request["input"]}]
         shaped["store"] = False
+        # The pages a web search finds count toward the plan's usage like the request itself,
+        # and a plan that runs out stops the search. Asked the same city-facts question on
+        # 2026-12-03, the default context took 33,255 input tokens and five searches, "low"
+        # 16,722 and two, with the same figure from the same source: a plan's look-ups bring
+        # back the smaller context.
+        if "tools" in shaped:
+            shaped["tools"] = [{**tool, "search_context_size": "low"}
+                               if tool.get("type") == "web_search" else tool
+                               for tool in shaped["tools"]]
         return shaped
 
     def _create(self, **request):

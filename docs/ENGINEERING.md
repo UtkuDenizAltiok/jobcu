@@ -333,7 +333,9 @@ plan is used only when the granted scopes include `chatgpt.tokens.use.direct`. T
 minutes before its hour ends, and renewals take turns through a lock file, since each one replaces
 the refresh token. Requests are the Responses API with `store: false`, streamed, with the input as a
 message list and without `max_output_tokens` or `max_tool_calls`, which plan usage does not take;
-the token goes per request to `api.openai.com` only, never with an organisation or project from
+web searches bring back the smaller page context (`search_context_size: "low"`), since found pages
+count toward the plan's usage (measured: half the input tokens, same answer); a stream whose final
+event lists no items is read from the items it streamed (`openai_adapter._create`); the token goes per request to `api.openai.com` only, never with an organisation or project from
 the environment, nor beside an `Authorization` header set in `OPENAI_CUSTOM_HEADERS` (the OpenAI
 library sends one in another letter case alongside, which could carry a paid key). A token
 OpenAI refuses early is renewed once. A plan's usage limit
