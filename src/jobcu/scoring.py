@@ -52,6 +52,8 @@ LANGUAGE_NICE_TO_HAVE_SHORT = 12
 # An ad written in a language the person speaks below working level, with no level stated: low,
 # but not 0 and no limit, since the ad doesn't say (the owner's rule).
 IMPLIED_LEVEL = "B2"
+# Levels at which a language is one the work can be done in.
+WORKING_LEVELS = frozenset({"B2", "C1", "C2"})
 IMPLIED_POINTS = {1: 10, 2: 5}
 IMPLIED_POINTS_FURTHER = 3
 
@@ -769,6 +771,13 @@ def judge_languages(score: JobScore, profile: Profile) -> LanguageJudgement:
             judgement.notes.append(NO_LANGUAGES_NOTE)
         return judgement
     spoken = person_levels(profile)
+    written_in = _language_key(score.ad_language)
+    # An ad that requires another language at working level names the language of the work
+    # itself, as international teams do when they write in the local language ("fluent
+    # English; German is a plus" in a German ad, search 25).
+    works_in_another = any(
+        other.must_have and other.level in WORKING_LEVELS
+        and _language_key(other.language) != written_in for other in score.languages_asked)
     named = set()
     for asked in score.languages_asked:
         key = _language_key(asked.language)
@@ -781,9 +790,10 @@ def judge_languages(score: JobScore, profile: Profile) -> LanguageJudgement:
         if not asked.must_have:
             # Wished for in the ad's own language, it's still the language of the work: "good
             # German desirable" in a German ad counts as a German ad naming no level would
-            # (search 15: someone two levels short got 12 of 15 here, 5 had the ad said nothing).
+            # (search 15: someone two levels short got 12 of 15 here, 5 had the ad said nothing)
+            # unless the ad requires another language to work in: then it is a plus.
             points = (IMPLIED_POINTS.get(short, IMPLIED_POINTS_FURTHER)
-                      if key == _language_key(score.ad_language)
+                      if key == written_in and not works_in_another
                       else LANGUAGE_NICE_TO_HAVE_SHORT)
             judgement.points = min(judgement.points, points)
         elif short == 1:
@@ -795,7 +805,6 @@ def judge_languages(score: JobScore, profile: Profile) -> LanguageJudgement:
                 "why": f"{asked.language.strip()} {asked.level} required, "
                        + _your_level(profile, key),
             })
-    written_in = _language_key(score.ad_language)
     if written_in and written_in not in named:
         short = LEVELS.index(IMPLIED_LEVEL) + 1 - spoken.get(written_in, 0)
         if short > 0:

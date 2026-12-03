@@ -157,11 +157,12 @@ def test_a_language_the_ad_lets_someone_learn_instead_is_a_gap_not_a_blocker():
     for prompt in (scoring.SYSTEM_PROMPT, jobplace.STRUCTURE_SYSTEM):
         assert scoring.MUST_HAVE_RULES in prompt
     assert "a commitment or willingness to learn it instead" in scoring.MUST_HAVE_RULES
-    # Read that way, the language costs points but never limits the total, in any ad language.
-    for ad_language, points in (("English", 12), ("German", 3)):
+    # Read that way, the language costs points but never limits the total, in any ad language;
+    # the ad requires English to work in, so German to be learned is a plus in either.
+    for ad_language in ("English", "German"):
         learnable = scored(ad_language=ad_language, languages_asked=[
             asked("English", "C1"), asked("German", "C1", must_have=False)])
-        assert learnable["parts"]["languages"] == points and learnable["limits"] == []
+        assert learnable["parts"]["languages"] == 12 and learnable["limits"] == []
     required = scored(ad_language="English", languages_asked=[asked("German", "C1")])
     assert required["limits"] == [{"at": 75, "why": "German C1 required, you have A2"}]
 
@@ -179,6 +180,25 @@ def test_a_language_wished_for_in_its_own_ad_counts_as_the_language_of_the_work(
     # Wished for in an ad written in another language, it stays a plus.
     english_ad = scored(ad_language="English", languages_asked=[asked("German", "B2", False)])
     assert english_ad["parts"]["languages"] == 12
+
+
+def test_an_ad_that_requires_another_language_to_work_in_makes_its_own_a_plus():
+    # Search 25: one vacancy posted in English and in German, both "fluent English; German is
+    # a plus", gave 12 of 15 in English and 5 in German. A required working language names the
+    # language of the work; the ad's own language, wished for, is then a plus like any other.
+    for ad_language in ("English", "German"):
+        result = scored(ad_language=ad_language, languages_asked=[
+            asked("English", "C1"), asked("German", "B2", must_have=False)])
+        assert result["parts"]["languages"] == 12 and result["limits"] == []
+        assert result["notes"] == []
+    # A required language below working level says nothing about the language of the work.
+    basic = scored(ad_language="German", languages_asked=[
+        asked("English", "B1"), asked("German", "B2", must_have=False)])
+    assert basic["parts"]["languages"] == 5
+    # Any pair of languages: a French ad requiring fluent English, French a plus.
+    french = scored(ad_language="French", languages_asked=[
+        asked("English", "C1"), asked("French", "B2", must_have=False)])
+    assert french["parts"]["languages"] == 12
 
 
 def test_an_ad_written_in_german_that_names_no_level_is_low_but_not_zero():

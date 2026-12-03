@@ -209,6 +209,11 @@ cover that continuation, while usage is cumulative.
   Measured without AI calls on the saved runs of the labelled ads; no score falls. Ramps at
   the lower band edges and no maximum at all in the band were measured and not adopted. The
   rubric text still names 80 to the AI: unchanged wording keeps its points as measured.
+- Languages (`scoring.judge_languages`): a must-have language one level above the person's gives 8 of 15,
+  two or more give 0 and limit the total; a wished-for language costs a little (12 of 15). An ad written
+  in a language the person speaks below working level counts that language as the language of the work
+  when it names it only as a wish or not at all (low points, no limit), unless the ad requires another
+  language at working level: then the work is in that language and the ad's own is a plus.
 - A UK card without the sponsorship deduction says why: the ad's own offer, quoted
   (`scoring.sponsorship_notes`).
 - The role part grades closeness to the person's own specialist field (their technical areas),
