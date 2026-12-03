@@ -607,3 +607,33 @@ def test_a_list_of_job_links_is_recognised_by_the_shape_of_their_addresses(page,
     pattern, sample = found[0]
     assert re.search(pattern, sample)
     assert len(listed_jobs(page, base, re.compile(pattern))[0]) == jobs
+
+
+def test_one_career_list_under_two_addresses_is_read_once(monkeypatch):
+    # An Eightfold company's list on its own careers host and on Eightfold's host is one list:
+    # read twice, its jobs came twice and were scored twice (search 25).
+    from jobcu.sources import careers
+    from jobcu.sources.careers import save_found_employer
+
+    monkeypatch.setattr(careers, "load_directory", lambda: (
+        Employer("Example", "eightfold", "jobs.example.com/example.com", ("DE",)),))
+    save_found_employer(Employer("Example", "eightfold", "app.eightfold.ai/example.com",
+                                 ("DE",), found_by_ai=True), NOW)
+    save_found_employer(Employer("Other", "eightfold", "app.eightfold.ai/other.test",
+                                 ("DE",), found_by_ai=True), NOW)
+    save_found_employer(Employer("Other Again", "eightfold", "careers.other.test/other.test",
+                                 ("DE",), found_by_ai=True), NOW)
+    assert [(e.name, e.board) for e in careers.all_employers()] == [
+        ("Example", "jobs.example.com/example.com"),
+        ("Other", "app.eightfold.ai/other.test")]
+
+
+def test_a_list_the_ai_names_under_another_address_counts_as_read_already(monkeypatch):
+    monkeypatch.setattr(employers, "career_sources", lambda: [FakeTeamtailor()])
+    monkeypatch.setattr(employers, "all_employers", lambda: (
+        Employer("Example", "eightfold", "jobs.example.com/example.com", ("DE",)),))
+    monkeypatch.setattr(employers, "lists_found_gone", set)
+    ai = FinderAI("Example GmbH | DE | https://app.eightfold.ai/careers?domain=example.com\n")
+    found = employers.find(ai_client(ai), web({}), NURSE, ["DE"], [], now=NOW)
+    assert found.named == 1 and found.known == 1 and found.new == []
+    assert found_employers() == ()
