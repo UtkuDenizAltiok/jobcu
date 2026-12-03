@@ -247,7 +247,7 @@ class CareerSystemSource(JobSource):
                 if not e.found_by_ai and (e.system, e.board.lower()) in resting]
         employers = [e for e in employers if e not in gone]
         failed: list[str] = []
-        refused: list[Blocked] = []
+        refused: list[tuple[Employer, Blocked]] = []
         stop: list[BaseException] = []  # a problem that ends reading for every company
 
         def read(employer: Employer) -> list[FoundJob]:
@@ -269,7 +269,7 @@ class CareerSystemSource(JobSource):
                 # system's shared server, once it refuses, refuses each company at once without
                 # another request (http.PoliteClient), so none is asked twice.
                 log.info("%s: %s refused Jobcu's requests: %s", self.name, employer.name, exc)
-                refused.append(exc)
+                refused.append((employer, exc))
                 failed.append(employer.name)
             except EmployerNotFound as exc:
                 # A list the person's AI found that no longer exists is forgotten; a
@@ -292,6 +292,23 @@ class CareerSystemSource(JobSource):
         with ThreadPoolExecutor(max_workers=self.parallel, thread_name_prefix=self.id) as pool:
             for jobs in pool.map(read, employers):
                 yield from jobs
+        # A human check can be over within minutes (PoliteClient.ask_again): each refused
+        # company is asked once more later in this search, and read if its site answers then.
+        again = [(employer, exc) for employer, exc in refused
+                 if not stop and not ctx.should_stop() and ctx.http.ask_again(str(exc))]
+        recovered = 0
+        if again:
+            for employer, exc in again:
+                refused.remove((employer, exc))
+                failed.remove(employer.name)
+            still = len(failed)
+            with ThreadPoolExecutor(max_workers=self.parallel,
+                                    thread_name_prefix=self.id) as pool:
+                for jobs in pool.map(read, [employer for employer, _ in again]):
+                    yield from jobs
+            recovered = len(again) - (len(failed) - still)
+            log.info("%s: %d of %d refused companies read when asked once more", self.name,
+                     recovered, len(again))
         if gone:
             ctx.report.message = (
                 f"{self.name}: {len(gone)} compan{'ies' if len(gone) != 1 else 'y'}' job "
@@ -305,7 +322,7 @@ class CareerSystemSource(JobSource):
             return
         if failed and len(failed) == len(employers):
             if refused:
-                raise refused[0]
+                raise refused[0][1]
             raise SourceError(f"None of the {len(employers)} companies' job lists could be read.")
         if failed:
             ctx.report.status = "partial"
@@ -314,6 +331,8 @@ class CareerSystemSource(JobSource):
                 f"be read ({', '.join(failed[:5])}{'…' if len(failed) > 5 else ''})."
                 + (f" {len(refused)} of them asked for a human check, which Jobcu never "
                    "answers; it tries them again in the next search." if refused else "")
+                + (f" {recovered} more answered when asked again a few minutes after a human "
+                   "check." if recovered else "")
             )
 
     def list_jobs(
