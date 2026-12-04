@@ -174,15 +174,17 @@ def test_the_ai_names_employers_and_jobcu_keeps_the_lists_it_can_read(monkeypatc
     # The search's own allowance of web look-ups is untouched.
     assert client.web_searches_used == 0
 
+    # Five employers is a short answer: the AI was asked once more for others (it named none).
+    assert len(ai.asked) == 2 and "Already named" in ai.asked[1]
     # A week later the AI isn't asked again; the employers found are read all the same.
     again = employers.find(client, web(pages), NURSE, ["IE"], [], now=NOW + timedelta(days=7))
     assert not again.looked and again.read == 1 and again.since == NOW
-    assert len(ai.asked) == 1
+    assert len(ai.asked) == 2
     # After REFRESH_DAYS, or for other work, it looks again.
     employers.find(client, web(pages), NURSE, ["IE"], [], now=NOW + timedelta(days=15))
     chef = NURSE.model_copy(update={"field": "Professional cooking", "target_roles": ["Sous-chef"]})
     employers.find(client, web(pages), chef, ["IE"], [], now=NOW + timedelta(days=15))
-    assert len(ai.asked) == 3
+    assert len(ai.asked) == 6
 
 
 def test_an_employer_whose_list_jobcu_reads_is_not_looked_up_on_its_own_site(monkeypatch):
@@ -686,3 +688,61 @@ def test_a_named_employer_s_list_whose_jobs_are_someone_else_s_is_not_kept(monke
     # The first list is the HR software maker's own; the second's jobs name the employer.
     assert found.new == ["Fictional Chips Two"]
     assert [e.board for e in found_employers()] == ["fchips"]
+
+
+class SeveralAnswersAI(FinderAI):
+    """Answers each search for employers with the next made-up answer."""
+
+    def __init__(self, *answers):
+        super().__init__("")
+        self.answers = list(answers)
+
+    def research(self, **request):
+        self.answer = self.answers.pop(0)
+        return super().research(**request)
+
+
+def test_a_short_answer_is_asked_once_more_for_employers_not_named_yet(monkeypatch):
+    monkeypatch.setattr(employers, "career_sources", lambda: [FakeTeamtailor()])
+    ai = SeveralAnswersAI(
+        "Old Clinic | IE | https://gone.teamtailor.com\n",
+        # The second answer repeats one employer and adds one.
+        "Old Clinic | IE | https://gone.teamtailor.com\n"
+        "Beacon Hospital | IE | https://beacon.teamtailor.com\n")
+    found = employers.find(ai_client(ai), web({}), NURSE, ["IE"], [], now=NOW)
+    assert found.named == 2 and found.new == ["Beacon Hospital"]
+    assert len(ai.asked) == 2
+    assert "Already named" in ai.asked[1] and "Old Clinic" in ai.asked[1]
+
+
+def test_a_long_answer_or_none_is_not_asked_again(monkeypatch):
+    monkeypatch.setattr(employers, "career_sources", lambda: [FakeTeamtailor()])
+    many = "".join(f"Clinic {n} | IE | https://clinic{n}.example/careers\n"
+                   for n in range(employers.SHORT_ANSWER))
+    long_answer = SeveralAnswersAI(many)
+    employers.find(ai_client(long_answer), web({}), NURSE, ["IE"], [], now=NOW)
+    assert len(long_answer.asked) == 1
+    nothing = SeveralAnswersAI("NONE")
+    employers.find(ai_client(nothing), web({}), NURSE, ["GB"], [], now=NOW)
+    assert len(nothing.asked) == 1
+
+
+def test_a_failed_second_ask_keeps_the_first_answer(monkeypatch):
+    from jobcu.ai.base import AIUnavailable
+
+    monkeypatch.setattr(employers, "career_sources", lambda: [FakeTeamtailor()])
+    ai = SeveralAnswersAI("Beacon Hospital | IE | https://beacon.teamtailor.com\n")
+    original = ai.research
+
+    def research(**request):
+        if "Already named" in request["prompt"]:
+            ai.asked.append(request["prompt"])
+            raise AIUnavailable("Fictional outage")
+        return original(**request)
+
+    ai.research = research
+    found = employers.find(ai_client(ai), web({}), NURSE, ["IE"], [], now=NOW)
+    # The client asks a failing request again a few times; the first answer stands.
+    assert found.new == ["Beacon Hospital"]
+    assert len(ai.asked) >= 2 and all("Already named" in asked for asked in ai.asked[1:])
+    assert not found.failed_countries  # the look-up counts as done
