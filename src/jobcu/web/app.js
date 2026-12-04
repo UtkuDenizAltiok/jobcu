@@ -1262,6 +1262,13 @@ function renderCard(card) {
     ? `same ad also for ${card.same_ad_in.join("; ")}` : "";
   const meta = [where, elsewhere, WORK_MODES[card.work_mode], types, postedLabel(card),
     repostLabel(card), closingLabel(card), card.salary].filter(Boolean).join(" · ");
+  // Recruiters offering what may be one client's vacancy (pipeline.same_vacancy_posters).
+  const posters = card.same_vacancy_posters || [];
+  const sameVacancy = posters.length
+    ? el("p", { class: "muted", text: `Also posted the same day for this place by ${
+      posters.length === 1 ? posters[0] : `${posters.length} others (${posters.join(", ")})`}: `
+      + "it may be one employer's vacancy offered by several recruiters. Apply only once." })
+    : null;
 
   // How the score adds up, so two jobs a point apart can be told apart (scoring.py's rubric).
   const parts = card.parts
@@ -1390,6 +1397,7 @@ function renderCard(card) {
       title,
       el("p", { class: "job-company", text: card.company || "Company not stated" }),
       el("p", { class: "job-meta", text: meta }),
+      sameVacancy,
       card.reasons.length ? el("p", { class: "job-reasons", text: card.reasons.join(" · ") }) : null,
       parts,
       limit,

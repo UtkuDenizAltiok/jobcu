@@ -9,7 +9,7 @@ import pytest
 from conftest import FAKE_CV_LINES, make_pdf
 from fastapi.testclient import TestClient
 
-from jobcu import applications, db, documents, jobstore, search
+from jobcu import applications, db, documents, jobstore, pipeline, search
 from jobcu.ai.base import AIAuthError, AIQuotaExhausted, ProviderAdapter, RawReply, Usage
 from jobcu.app import create_app
 from jobcu.settings import ModelPrice, SearchForm, Settings, load_settings, save_settings
@@ -739,6 +739,8 @@ def test_an_ad_whose_text_arrives_later_joins_its_copy_and_names_its_other_town(
         "https://fake.test/1", "https://another.test/7"}
     # The same ad for another town stays its own card (the places differ) and says so.
     assert berlin["same_ad_in"] == ["Hamburg"] and cards["Hamburg"]["same_ad_in"] == ["Berlin"]
+    # One poster's ad: no other company offers it.
+    assert berlin["same_vacancy_posters"] == [] == cards["Hamburg"]["same_vacancy_posters"]
     assert result["result"]["jobs"]["counts"]["different_jobs"] == 2
     # Applying the conditions again keeps the two jobs joined and scores nothing twice.
     manager.reapply(run.id, [])
@@ -2399,3 +2401,16 @@ def test_a_finished_search_keeps_what_each_search_word_brought(ready):
     assert rows["Hardware Engineer"]["jobs"] == 1
     assert rows["Hardware Engineer"]["kind"] == "job_title"
     assert rows[wordyield.NO_WORD]["jobs"] == 2
+
+
+def test_a_fault_in_telling_recruiters_apart_never_costs_a_search_its_cards(ready, monkeypatch):
+    def broken(groups, indexes):
+        raise ValueError("fictional fault")
+
+    monkeypatch.setattr(pipeline, "same_vacancy_posters", broken)
+    manager = search.SearchManager()
+    manager.start(SearchForm(location_text="Germany"))
+    result = wait_until_done(manager)
+    assert result["status"] == "finished", result["error"]
+    cards = result["result"]["jobs"]["cards"]
+    assert cards and all(card["same_vacancy_posters"] == [] for card in cards)

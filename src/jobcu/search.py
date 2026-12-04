@@ -1405,6 +1405,11 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
     same_posting = livepostings.same_postings(groups, shown,
                                               lambda index: _score(job_pool.jobs[index]))
     elsewhere = dedupe.same_ad_elsewhere(groups, shown)
+    try:
+        posters = pipeline.same_vacancy_posters(groups, shown)
+    except Exception:  # a note only: it never costs the search its cards
+        log.exception("Recruiters' copies of one vacancy couldn't be told apart")
+        posters = {}
     states = jobstore.states(job_ids)
     first_seen = jobstore.first_seen(job_ids)
     names = job_pool.source_names
@@ -1430,6 +1435,7 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
             reposted_first_seen=job_pool.jobs[index].reposted_first_seen,
             same_ad_in=[place for other in elsewhere.get(index, [])
                         if (place := pipeline.card_place(groups[other]))],
+            same_vacancy_posters=posters.get(index),
         )
 
     cards = [card(i) for i in shown]

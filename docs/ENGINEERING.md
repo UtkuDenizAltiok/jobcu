@@ -170,7 +170,13 @@ cover that continuation, while usage is cumulative.
   ad under two titles is one job when its long text is word for word the same and the level
   words agree, whether or not a job site marked its copies as the whole ad. One ad
   listed for several towns stays a card per town, each naming the others
-  (`dedupe.same_ad_elsewhere`, card field `same_ad_in`). A career site's listings of one
+  (`dedupe.same_ad_elsewhere`, card field `same_ad_in`). Recruiters offering what may be one
+  client's vacancy stay separate cards too, since their texts differ and the client is rarely
+  named; each card names the others (`pipeline.same_vacancy_posters`, card field
+  `same_vacancy_posters`) and says to apply only once: titles one within the other from three
+  or more companies, or one title from two of which one recruits for a client (its ad says so
+  or its name is a recruiter's), in the same town on the same day; one company under two
+  names is one poster. A career site's listings of one
   vacancy in several languages are one job (`FoundJob.source_context["requisition"]`: the
   site's own vacancy number, or the shared untranslated ad), and the search keeps the version
   the person reads best (`pipeline.prefer_language_versions`).
