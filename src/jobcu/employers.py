@@ -322,14 +322,20 @@ def _verified(source, employer: Employer, http: PoliteClient) -> Employer | None
 
 
 def _checked(source, employer: Employer, http: PoliteClient) -> tuple[Employer | None, bool]:
-    """`_verified`'s answer, and whether it is final: a list that is gone, unreadable or without
-    a job in a supported country is; a refusal or a network problem may pass."""
+    """`_verified`'s answer, and whether it is final: a list that is gone, unreadable, without
+    a job in a supported country or not the named employer's is; a refusal or a network problem
+    may pass."""
     ctx = SourceContext(http, KeyStore(), SourceReport(source.id, source.name), lambda: False,
                         lambda message: None)
     try:
         survey = source.survey(employer, ctx)
         countries = sorted(c for c in survey.counts if c in COUNTRIES)
         if not countries or not source.readable(employer, ctx):
+            return None, True
+        if not (named_in_address(employer.name, employer.board)
+                or named_in_texts(employer.name, _list_texts(source, employer, ctx))):
+            log.info("Employer's list kept out: nothing on it names %s (%s)", employer.name,
+                     employer.board)
             return None, True
     except EmployerNotFound:
         log.info("Employer's list not found: %s (%s)", employer.name, employer.board)
@@ -345,6 +351,103 @@ def _checked(source, employer: Employer, http: PoliteClient) -> tuple[Employer |
                     {code: tuple(sorted(survey.towns.get(code, ()))[:MAX_TOWNS])
                      for code in countries if survey.towns.get(code) and not survey.sample},
                     found_by_ai=True, jobs=employer.jobs), True
+
+
+# Words of a company's name that say nothing about which company it is.
+_GENERIC_NAME_WORDS = frozenset({
+    "the", "and", "of", "for", "und", "der", "die", "das", "de", "la", "le", "et", "fur", "von",
+    "international", "technologies", "technology", "tech", "systems", "system", "solutions",
+    "services", "service", "industries", "industrial", "engineering", "electronics", "electronic",
+    "energy", "careers", "career", "jobs", "job", "europe", "european", "global", "worldwide",
+    "labs", "lab", "research", "institute", "university", "national", "team", "works",
+    "elektronik", "technik", "systeme", "werke", "werk", "industrie", "forschung",
+})
+# Parts of an address that belong to every list, whoever's it is.
+_ADDRESS_WORDS = frozenset({"www", "com", "jobs", "job", "careers", "career", "karriere", "de",
+                            "en", "co", "uk", "org", "net", "io", "https", "http"})
+# How many of a list's jobs are looked at for the name.
+OWNER_JOBS = 60
+
+
+def named_in_address(name: str, board: str) -> bool:
+    """Whether a list's address carries the employer's name: a distinctive word of it, or its
+    initials as a word of the address ("npl" for a National Physical Laboratory)."""
+    distinctive = _distinctive(name)
+    address = _folded(re.sub(r"[_./:]+", " ", board))
+    tokens = set(address.split()) - _ADDRESS_WORDS
+    compact = address.replace(" ", "")
+    if any(word in compact for word in distinctive if len(word) >= 4) or any(
+            word in tokens for word in distinctive):
+        return True
+    named = _name_words(name)
+    for initials in {"".join(word[0] for word in named),
+                     "".join(word if len(word) <= 3 else word[0] for word in named)}:
+        if len(initials) >= 2 and (initials in tokens or (
+                len(initials) >= 3 and any(token.startswith(initials) for token in tokens))):
+            return True
+    return False
+
+
+def named_in_texts(name: str, texts: list[str]) -> bool:
+    """Whether a list's jobs (their company names, titles and texts) name the employer: its
+    whole name, or a distinctive word of it standing as a word."""
+    distinctive = _distinctive(name)
+    whole = " ".join(distinctive)
+    for text in texts:
+        text = _folded(text)
+        if (whole and whole in text) or any(re.search(rf"\b{re.escape(word)}\b", text)
+                                            for word in distinctive if len(word) >= 4):
+            return True
+    return False
+
+
+def _distinctive(name: str) -> list[str]:
+    """The words that tell this company from others; a name made only of common words
+    ("Energy Systems") is all of them."""
+    words = [word for word in _name_words(name) if len(word) >= 3]
+    return [word for word in words
+            if word not in _GENERIC_NAME_WORDS and word not in _COUNTRY_WORDS] or words
+
+
+def _name_words(name: str) -> list[str]:
+    """The words of a company's name without its legal form ("GmbH & Co. KG")."""
+    return [word for word in _folded(name.replace("&", " ")).split()
+            if word not in _STOP_WORDS and word not in _LEGAL_WORDS]
+
+
+# Letters that have no accent to drop but are written apart in addresses ("VÆRIDION").
+_LETTERS = str.maketrans({"æ": "ae", "ø": "o", "œ": "oe", "đ": "d", "ð": "d", "ł": "l",
+                          "þ": "th"})
+
+
+def _folded(text: str) -> str:
+    return normalise(text).translate(_LETTERS)
+
+
+_COUNTRY_WORDS = frozenset({"deutschland", "germany", "uk", "ireland", "england", "britain",
+                            "gb", "france", "italia", "italy", "espana", "spain", "nederland",
+                            "netherlands", "schweiz", "switzerland", "austria", "osterreich"})
+
+
+_STOP_WORDS = frozenset({"and", "of", "the", "und", "for", "fur", "der", "die", "de", "la"})
+_LEGAL_WORDS = frozenset({"gmbh", "mbh", "ag", "se", "kg", "co", "ltd", "limited", "plc", "inc",
+                          "llc", "corp", "bv", "nv", "sa", "srl", "spa", "ab", "oy", "as"})
+
+
+def _list_texts(source, employer: Employer, ctx: SourceContext) -> list[str]:
+    """What the first jobs of a list say about whose they are: their company names, titles and
+    texts (the survey has just read the list; its answers are kept by the polite client)."""
+    texts = []
+    try:
+        for number, job in enumerate(source.list_jobs(employer, ctx)):
+            if number >= OWNER_JOBS:
+                break
+            texts += [job.company or "", job.title or "", (job.description or "")[:3000],
+                      job.url or "", job.employer_url or ""]
+    except Exception as exc:  # noqa: BLE001 - only the evidence is missing then
+        log.info("Employer's list not read for its name: %s (%s): %s", employer.name,
+                 employer.board, exc)
+    return texts
 
 
 # Career sites learned from the jobs a search finds: job sites' copies of a job often link the

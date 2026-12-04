@@ -14,6 +14,7 @@ from jobcu.ai.client import AIClient
 from jobcu.placenames import OTHER
 from jobcu.profile import Profile
 from jobcu.settings import Settings
+from jobcu.sources.base import FoundJob
 from jobcu.sources.careerlinks import board_in, own_address_board, system_not_read
 from jobcu.sources.careers import (
     CareerSystemSource,
@@ -496,6 +497,11 @@ def test_a_list_named_by_several_addresses_in_one_search_is_checked_once(monkeyp
             checked.append(employer.board)
             return Survey(counts=Counter({"GB": 21}))
 
+        def list_jobs(self, employer, ctx, **hints):
+            # The list's address names no employer; its jobs do.
+            yield FoundJob(source="oracle", source_job_id="1", url="https://abcd.test/job/1",
+                           title="Fitter", company="Big", description="Join Big's team.")
+
     monkeypatch.setattr(employers, "career_sources", lambda: [AnyOracle()])
     base = "https://abcd.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites"
     jobs = [job_from_a_job_site(f"{base}/Aerospace/job/1", "Big"),
@@ -637,3 +643,46 @@ def test_a_list_the_ai_names_under_another_address_counts_as_read_already(monkey
     found = employers.find(ai_client(ai), web({}), NURSE, ["DE"], [], now=NOW)
     assert found.named == 1 and found.known == 1 and found.new == []
     assert found_employers() == ()
+
+
+@pytest.mark.parametrize(("name", "board"), [
+    ("Fictional Chips Ltd", "fictionalchips"),
+    ("Sunrise Deutschland GmbH", "sunrise-emea.jobs.personio.com"),
+    ("North Physics Laboratory", "https://jobs.npl.example.uk/vacancies/search.aspx"),
+    ("NE Research and Innovation", "fa-abcd-saasfaprod1.fa.ocs.oraclecloud.com/NERI"),
+    ("VÆRIDA", "vaerida"),
+])
+def test_a_list_s_address_can_name_its_employer_by_a_word_or_its_initials(name, board):
+    assert employers.named_in_address(name, board)
+
+
+def test_a_list_s_address_or_jobs_must_name_the_employer_it_was_found_for():
+    # The person's AI once gave an HR software maker's own careers page for a chip start-up.
+    assert not employers.named_in_address("Fictional Chips", "https://careers.hrsoft.example/")
+    assert not employers.named_in_texts("Fictional Chips", [
+        "HR Software Ltd", "Account Executive", "Join HR Software's sales team."])
+    assert employers.named_in_texts("Fictional Chips", ["", "Engineer", "At Fictional Chips, we"])
+    assert employers.named_in_texts("Fictional Chips GmbH", ["Fictional Chips", "Engineer"])
+    # Only words that tell the company apart count: "Systems" is in many names.
+    assert not employers.named_in_texts("Fictional Systems", ["Other Systems Ltd"])
+    # A name made only of common words still has to appear.
+    assert employers.named_in_texts("Energy Systems Ltd", ["Energy Systems", "Engineer"])
+
+
+def test_a_named_employer_s_list_whose_jobs_are_someone_else_s_is_not_kept(monkeypatch):
+    class HRSoftware(FakeTeamtailor):
+        lists = {"hrsoft": {"IE": 3, OTHER: 0}, "fchips": {"IE": 2, OTHER: 0}}
+
+        def list_jobs(self, employer, ctx, **hints):
+            company = "Fictional Chips" if employer.board == "fchips" else "HR Software Ltd"
+            yield FoundJob(source="teamtailor", source_job_id="1", title="Engineer",
+                           url=f"https://{employer.board}.teamtailor.com/jobs/1",
+                           company=company, description=f"Join {company}.")
+
+    monkeypatch.setattr(employers, "career_sources", lambda: [HRSoftware()])
+    ai = FinderAI("Fictional Chips | IE | https://hrsoft.teamtailor.com\n"
+                  "Fictional Chips Two | IE | https://fchips.teamtailor.com\n")
+    found = employers.find(ai_client(ai), web({}), NURSE, ["IE"], [], now=NOW)
+    # The first list is the HR software maker's own; the second's jobs name the employer.
+    assert found.new == ["Fictional Chips Two"]
+    assert [e.board for e in found_employers()] == ["fchips"]
