@@ -168,7 +168,11 @@ cover that continuation, while usage is cumulative.
   its text. A job that joins another gives it its copies and is scored once. The same ad under
   a shorter and a longer employer name is one job when place, title and text agree, and one
   ad under two titles is one job when its long text is word for word the same and the level
-  words agree, whether or not a job site marked its copies as the whole ad. One ad
+  words agree, whether or not a job site marked its copies as the whole ad. One ad for
+  several towns written two ways (every town on one site, the first and a count of the others,
+  "Dortmund (+ 9 weitere Standorte)", on another) is one job when a town either lists is near
+  one the other lists and the full texts are practically the same (`places.towns_named`,
+  `dedupe._same_ad_listed_apart`): each location alone reads as another town. One ad
   listed for several towns stays a card per town, each naming the others
   (`dedupe.same_ad_elsewhere`, card field `same_ad_in`). Recruiters offering what may be one
   client's vacancy stay separate cards too, since their texts differ and the client is rarely

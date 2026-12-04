@@ -530,3 +530,39 @@ def test_one_sources_two_ids_for_the_same_link_and_title_are_one_job():
     other_source = job("adzuna", "D4", company="Fictional Staffing GmbH", url=link)
     assert len(group_duplicates([a, other_title], KINDS)) == 2
     assert len(group_duplicates([a, other_source], KINDS)) == 2
+
+
+AD_FOR_SEVERAL_TOWNS = ("We are growing and fill this position in Dortmund, Essen and Köln. "
+                        "You design analogue and digital circuits and lay out the boards. " * 12)
+
+
+@pytest.mark.parametrize("first_listed", [False, True])
+def test_one_ad_for_several_towns_listed_two_ways_is_one_job(first_listed):
+    # 2026-12-04: a job board listed every town of an ad ("Dortmund, Essen, ..., Köln", read as
+    # Köln, the biggest), another site its first town and a count ("Dortmund (+ 9 weitere
+    # Standorte)"): one ad on two cards, scored twice.
+    every = job("board", "11", city="Dortmund, Essen, Köln", description=AD_FOR_SEVERAL_TOWNS,
+                description_is_complete=True)
+    first = job("adzuna", "12", city="Dortmund (+ 2 weitere Standorte)",
+                description=AD_FOR_SEVERAL_TOWNS, description_is_complete=True)
+    copies = [first, every] if first_listed else [every, first]
+    assert len(group_duplicates(copies, KINDS)) == 1
+
+
+def test_ads_whose_listed_towns_meet_but_whose_texts_differ_stay_apart():
+    every = job("board", "11", city="Dortmund, Essen, Köln", description=AD_FOR_SEVERAL_TOWNS,
+                description_is_complete=True)
+    other = job("adzuna", "12", city="Dortmund (+ 2 weitere Standorte)",
+                description="A different vacancy: you test medical devices in our lab. " * 20,
+                description_is_complete=True)
+    assert len(group_duplicates([every, other], KINDS)) == 2
+
+
+def test_a_listed_town_with_only_a_summary_of_the_ad_is_not_enough_to_be_one_job():
+    # The several-town ad reads as Köln; a summary for Dortmund, one of its towns, could be
+    # another vacancy there: only practically the same full texts make them one.
+    every = job("board", "11", city="Dortmund, Essen, Köln", description=AD_FOR_SEVERAL_TOWNS,
+                description_is_complete=True)
+    summary = job("adzuna", "12", city="Dortmund", description=AD_FOR_SEVERAL_TOWNS[:200],
+                  description_is_complete=False)
+    assert len(group_duplicates([every, summary], KINDS)) == 2

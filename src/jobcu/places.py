@@ -345,6 +345,20 @@ def locate(text: str | None, country: str | None = None, *, villages: bool = Tru
     return named_in(", ".join(parts)) or postcode_town(text, country)
 
 
+def towns_named(text: str | None, country: str | None = None) -> list[Town]:
+    """Every town a location lists, each piece on its own ("Dortmund, Essen, Köln" names three,
+    "Dortmund (+ 9 weitere Standorte)" one), where `locate` reads one town for the whole text: the
+    bigger, Köln. A state or nation names no town."""
+    found: list[Town] = []
+    for part in re.split(r"[,;|]", without_more_places(text)):
+        if not part.strip() or _is_region(part, country):
+            continue
+        town = _locate(_town_of_district(part), country)
+        if town is not None and town not in found:
+            found.append(town)
+    return found
+
+
 # A full UK postcode ("CB22 4QR", "S336RR") or one standing alone ("CB22"), and a full Eircode
 # ("T12 X70A"): the part before the space is the district or routing key.
 _UK_POSTCODE = re.compile(r"\b([A-Z]{1,2}\d[A-Z\d]?)\s*\d[A-Z]{2}\b")
