@@ -89,12 +89,15 @@ SITE_INTERVALS = {
 # check page) doesn't stop the others.
 _SHARED_SERVER = re.compile(r"^[a-z0-9-]+\.((?:wd\d+\.)?myworkdayjobs\.com)$")
 REFUSALS_IN_A_ROW = 3
-# A refused server, or a site that refused alone, is asked once more this long after its first
-# refusal, later in the same search (`ask_again`): on 2026-12-03 every Workday server refused the
-# first list requests of a search at 00:28 UTC, with nothing sent to Workday before, and answered
-# as usual again by 00:34. One request then tells whether the check is over; a server that
-# refuses that one too isn't asked again in that search.
-ASK_AGAIN_AFTER = 10 * 60.0
+# A refused server, or a site that refused alone, is asked again these long after its first
+# refusal, later in the same search (`ask_again`), one request each time: a human check lasts
+# from minutes to half an hour. On 2026-12-03 every Workday server refused the first list
+# requests of a search at 00:28 UTC, with nothing sent to Workday before, and answered as usual
+# again by 00:34; on 2026-12-04 wd1 and wd5 refused from 20:13 UTC, still refused when asked
+# ten minutes later, and answered as usual at 20:42 (89 of 203 companies' lists went unread);
+# on 2026-11-25 they refused for over 20 minutes. A server that refuses its last chance too
+# isn't asked again in that search.
+ASK_AGAIN_AFTER = (10 * 60.0, 30 * 60.0)
 
 
 def server_of(host: str) -> str:
@@ -252,9 +255,9 @@ class PoliteClient:
         # Shared servers that refused several sites in a row, and their current run of refusals.
         self._blocked_servers: set[str] = set()
         self._refusals: dict[str, int] = {}
-        # When each site and shared server first refused, and which were asked once more.
+        # When each site and shared server first refused, and how often each was asked again.
         self._refused_at: dict[str, float] = {}
-        self._asked_again: set[str] = set()
+        self._asked_again: dict[str, int] = {}
         self._host_locks: dict[str, threading.Lock] = {}
         self._lock = threading.Lock()
         self._cache: dict[tuple, httpx.Response] = {}
@@ -406,24 +409,27 @@ class PoliteClient:
                 return
             self._refused_at.setdefault(server, now)
             self._refusals[server] = self._refusals.get(server, 0) + 1
-            # Asked once more after refusing (ask_again), one refusal ends the server's search.
-            needed = 1 if server in self._asked_again else REFUSALS_IN_A_ROW
+            # Asked again after refusing (ask_again), one refusal ends the server's turn.
+            asks = self._asked_again.get(server, 0)
+            needed = 1 if asks else REFUSALS_IN_A_ROW
             if self._refusals[server] < needed or server in self._blocked_servers:
                 return
             self._blocked_servers.add(server)
         if needed == 1:
-            log.info("%s refused again when asked once more: not asked again in this search",
-                     server)
+            log.info("%s refused again when asked again (%d of %d)%s", server, asks,
+                     len(ASK_AGAIN_AFTER), ": not asked again in this search"
+                     if asks >= len(ASK_AGAIN_AFTER) else "")
         else:
             log.info("%s refused %d of its sites in a row: not asked again in this search",
                      server, REFUSALS_IN_A_ROW)
 
     def ask_again(self, host: str) -> bool:
         """Lets a site that refused Jobcu with a human check, or the shared server that refused
-        it, be asked once more in this search, ASK_AGAIN_AFTER after the first refusal: waits
-        until then (Stop ends the wait). True when the site may be asked now, also when it never
-        refused or its server was already let; False when it refused again after its one more
-        chance, or the search stopped. A server let again ends its search at its next refusal."""
+        it, be asked again in this search, each of ASK_AGAIN_AFTER after its first refusal:
+        waits until the next of them (Stop ends the wait). True when the site may be asked now,
+        also when it never refused or its server was already let; False when it refused again
+        at its last chance, or the search stopped. A server let again ends its turn at its next
+        refusal."""
         server = server_of(host)
         with self._lock:
             if server in self._blocked_servers:
@@ -432,10 +438,11 @@ class PoliteClient:
                 key = host
             else:
                 return True
-            if key in self._asked_again:
+            asks = self._asked_again.get(key, 0)
+            if asks >= len(ASK_AGAIN_AFTER):
                 return False
-            self._asked_again.add(key)
-            wait = max(0.0, self._refused_at.get(key, self._clock()) + ASK_AGAIN_AFTER
+            self._asked_again[key] = asks + 1
+            wait = max(0.0, self._refused_at.get(key, self._clock()) + ASK_AGAIN_AFTER[asks]
                        - self._clock())
         if wait > 0 and self._on_wait is not None:
             self._on_wait(key, wait)
@@ -454,7 +461,8 @@ class PoliteClient:
                 self._refusals[server] = 0
             else:
                 self._blocked_hosts.discard(host)
-        log.info("Asking %s once more after its human check", key)
+        log.info("Asking %s again after its human check (%d of %d)", key,
+                 self._asked_again[key], len(ASK_AGAIN_AFTER))
         return True
 
     def _answered(self, host: str) -> None:
