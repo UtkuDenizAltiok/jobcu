@@ -7,7 +7,7 @@ types, so the rest of Jobcu never needs to know which provider is in use.
 import re
 import threading
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import httpx
@@ -84,6 +84,10 @@ class ResearchReply:
     recovery_id: str | None = None
     # Search steps the provider ran, where it says: one step can send several billed queries.
     search_steps: int = 0
+    # Every page the provider's web searches returned, where it lists them, cited or not (an
+    # answer may name an address without citing it). Not shown as evidence: only proof that a
+    # named address is a page the search found, not one the model wrote from memory.
+    search_results: list[Source] = field(default_factory=list)
 
 
 class AIError(Exception):

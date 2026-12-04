@@ -301,3 +301,69 @@ def test_a_provider_whose_sources_name_no_pages_isn_t_asked_for_more_postings():
     assert livepostings.find_postings(other, groups, list(range(5, 12))) == 1
     assert len(other.prompts) == 2 and other.notes == []
     assert groups[5].link_from_web == CAREERS.format(5)
+
+
+class SearchingResearcher(NamedResearcher):
+    """A provider whose web searches list every page they returned, cited or not: each reply is
+    (notes, cited addresses, pages found, web searches)."""
+
+    def research(self, **request):
+        self.prompts.append(request["prompt"])
+        text, cited, found, searches = self.replies.pop(0)
+        return ResearchReply(text, [Source(url) for url in cited],
+                             Usage(10, 5, web_searches=searches),
+                             search_results=[Source(url) for url in found])
+
+
+def test_an_address_named_without_a_citation_counts_when_the_search_found_that_page():
+    # A provider may name a posting's address as plain text and cite nothing (one plan's eight
+    # look-ups kept 0 of 36 jobs that way); the pages its searches returned show it is real.
+    groups = [group(0), group(1)]
+    notes = f"JOB J0 {CAREERS.format(0)}\nJOB J1 {CAREERS.format(1)}"
+    client = SearchingResearcher(
+        [(notes, [], [CAREERS.format(0), "https://jobs.otherco.example/list"], 4)],
+        [[{"id": "J0", "url": CAREERS.format(0)}, {"id": "J1", "url": CAREERS.format(1)}]])
+    assert livepostings.find_postings(client, groups, [0, 1]) == 1
+    # J1's address is neither cited nor among the pages found: written from memory.
+    assert [g.link_from_web for g in groups] == [CAREERS.format(0), ""]
+    assert client.notes == []
+
+
+def test_a_provider_whose_searches_list_no_pages_isn_t_asked_for_more_postings():
+    # It searched and named addresses but listed no page at all: it can confirm none of them,
+    # so the rest of the search's posting look-ups would buy nothing.
+    groups = [group(n) for n in range(12)]
+    client = SearchingResearcher(
+        [(f"JOB J0 {CAREERS.format(0)}", [], [], 9)],
+        [[{"id": "J0", "url": CAREERS.format(0)}] + [{"id": f"J{n}", "url": ""}
+                                                      for n in range(1, 5)]])
+    assert livepostings.find_postings(client, groups, list(range(12))) == 0
+    assert len(client.prompts) == 1 and client.notes == [livepostings.NO_PAGES_NOTE]
+    assert [g.link_from_web for g in groups] == [""] * 5 + [None] * 7  # the rest: not asked
+    again = SearchingResearcher([])  # remembered: the next search spends nothing on it
+    assert livepostings.find_postings(again, groups, list(range(5, 12))) == 0
+    assert again.prompts == [] and again.notes == [livepostings.NO_PAGES_NOTE]
+
+
+def test_an_answer_naming_no_address_and_listing_no_page_keeps_the_provider_asked():
+    # "NOT FOUND" for every job says nothing about whether the provider can name pages.
+    groups = [group(n) for n in range(7)]
+    client = SearchingResearcher(
+        [("JOB J0 NOT FOUND", [], [], 5),
+         (f"JOB J5 {CAREERS.format(5)}", [], [CAREERS.format(5)], 2)],
+        [[{"id": "J5", "url": CAREERS.format(5)}]])
+    assert livepostings.find_postings(client, groups, list(range(7))) == 1
+    assert len(client.prompts) == 2 and client.notes == []
+    assert groups[5].link_from_web == CAREERS.format(5)
+
+
+def test_a_cached_look_up_keeps_the_pages_its_searches_found():
+    cache: dict = {}
+    client = SearchingResearcher([(f"JOB J0 {CAREERS.format(0)}", [], [CAREERS.format(0)], 2)],
+                                 [[{"id": "J0", "url": CAREERS.format(0)}]])
+    reply, _ = livepostings._look_up(client, ["J0 | Hardware Engineer"], 1, cache)
+    assert reply.search_results == [Source(CAREERS.format(0))]
+    again = SearchingResearcher([], [[{"id": "J0", "url": CAREERS.format(0)}]])
+    cached, answer = livepostings._look_up(again, ["J0 | Hardware Engineer"], 1, cache)
+    assert again.prompts == [] and cached.search_results == [Source(CAREERS.format(0))]
+    assert answer.jobs[0].url == CAREERS.format(0)
