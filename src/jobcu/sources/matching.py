@@ -41,8 +41,18 @@ def term_matches(term_text: str, text: str) -> bool:
     "Hardware Engineer"; "Elektronik" matches "Leistungselektronik"; "Electronics" matches
     "Electronic"), or the term as one word appears in the text written apart or with a hyphen
     ("Hardwareentwickler" matches "Hardware Entwickler" and "Hardware-Entwickler")."""
-    words = normalise(term_text).split()
+    return prepared_term_matches(normalise(term_text).split(), prepared(text))
+
+
+def prepared(text: str) -> tuple[str, str]:
+    """A text made ready once for many term_matches checks: normalised, and without spaces."""
     haystack = normalise(text)
+    return haystack, haystack.replace(" ", "")
+
+
+def prepared_term_matches(words: list[str], text: tuple[str, str]) -> bool:
+    """term_matches for a term's normalised words and a prepared text."""
+    haystack, compact = text
     if not words:
         return False
     if all(_contains_either_form(haystack, word) for word in words):
@@ -50,7 +60,7 @@ def term_matches(term_text: str, text: str) -> bool:
     # German, Dutch and Scandinavian compounds are written in all three ways: search 11's
     # coverage list missed Michael Page's "Hardware Entwickler" for the word "Hardwareentwickler".
     joined = "".join(words)
-    return len(joined) >= _COMPOUND and _contains_either_form(haystack.replace(" ", ""), joined)
+    return len(joined) >= _COMPOUND and _contains_either_form(compact, joined)
 
 
 def broadest_titles(titles: list[str]) -> list[str]:

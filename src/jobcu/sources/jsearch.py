@@ -291,6 +291,7 @@ class Query:
     country: str
     text: str
     language: str
+    term: str = ""  # the search word, as the query asks for it
     cursor: str = ""
     pages: int = 0
     cursors: set[str] = dataclasses.field(default_factory=set)
@@ -330,8 +331,9 @@ def _country_queries(query: JobQuery, country: str) -> list[Query]:
             if not words or words in seen:  # "Ingenieur Leistungselektronik" == reversed
                 continue
             seen.add(words)
-            found.append(Query(country, f"{' '.join(term.text.split())} in "
-                                        f"{COUNTRIES[country].name}", language))
+            asked = " ".join(term.text.split())
+            found.append(Query(country, f"{asked} in {COUNTRIES[country].name}", language,
+                               term=asked))
         return found
 
     own = [choices(language) for language in COUNTRIES[country].ad_languages]
@@ -626,6 +628,7 @@ class JSearchSource(JobSource):
                         "country": current.country.lower(),
                         "language": current.language,
                     }
+                    ctx.found(job.source_job_id, [current.term or current.text])
                     job.country = job.country or _country_of(job, current.country)
                     fingerprint = (
                         job.source_job_id,

@@ -50,6 +50,7 @@ class ReedSource(JobSource):
                     if ctx.should_stop():
                         return
                     for item in self._search_word(word, place, auth, self._budget, ctx):
+                        ctx.found(item.get("jobId"), [word])
                         posted = _parse_day(item.get("date"))
                         if freshness(posted, "day" if posted else "unknown", start) == "too_old":
                             continue

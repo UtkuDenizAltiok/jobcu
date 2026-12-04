@@ -50,7 +50,14 @@ happens before a new search is created or source collection begins, including wi
    level estimated from the same written words ("basic", "fluent") keeps that last reading's
    estimate (`profile.keep_estimates`), so scores don't change between searches because a model
    did.
-2. Collect independent sources in parallel. The employers' own career sites that job sites'
+2. Collect independent sources in parallel. Each ad notes the search words that brought it
+   (`FoundJob.found_by`): the words of the site requests that returned it, which word-query
+   sources note as they read (`SourceContext.found`; a request for any of several words credits
+   those the ad shows, else all), or, for lists read whole, the words its title (field words:
+   also its text) matches. When the cards are made, every search word gets a row of what it
+   brought (`wordyield.summarise`, table `search_word_yield`: jobs, jobs no other word brought,
+   shown, good at 70 or more, best score), so words that find good jobs can be told from words
+   that find none; noting them never costs a source its ads. The employers' own career sites that job sites'
    copies link to (a Workday, Oracle, Greenhouse, SmartRecruiters, Pinpoint or SuccessFactors
    address of the job) and that Jobcu doesn't read yet are checked beside the later steps, the most linked
    first, at most twelve a search, on the readers the person uses (one whose site's terms restrict
@@ -63,7 +70,11 @@ happens before a new search is created or source collection begins, including wi
    .de or .com address, an Oracle host's site names, an Eightfold company's list on its own host
    or Eightfold's): a list known under one address is neither learned nor read again under
    another, and the directory's entry wins.
-   So the employers read keep up with lists that move and with new employers, for free and
+   A newly found list is kept only when it is the named employer's: its address carries a
+   distinctive word of the name or its initials, or its jobs (company, title or text) name it
+   (`employers.named_in_address`, `named_in_texts`); the person's AI once gave an HR software
+   maker's own careers page for the start-up it named, whose jobs would have shown under the
+   wrong employer. So the employers read keep up with lists that move and with new employers, for free and
    without anyone updating the directory. On systems whose one answer lists every job (Workday's
    first page with its country filter, Greenhouse, Lever, Ashby, Workable, Teamtailor, Recruitee,
    Personio, Pinpoint) every directory employer is asked, also one not known to hire in the countries
@@ -589,7 +600,7 @@ CLAUDE.md imports it), LICENSE and Python/tool configuration.
 | Search preparation | `preparation.py`; bounded private reuse of exact-input location readings, search-word groups and verified reference-city facts, excluding other research, scores and journeys. |
 | Search coordination | `search.py`, `search_api.py`, `pipeline.py`, `pool.py`; progress, collection, decisions, cards and condition reapplication. |
 | Places/criteria | `countries.py`, `location.py`, `reference_places.py`, `reference_sources.py`, `reference_tables.py`, `places.py`, `placenames.py`, `travel.py`; supported geography, query interpretation, finite reference-city evidence, exact table calculations and measurements. |
-| Discovery | `keywords.py`, `employers.py`; multilingual words, employers the person's AI finds every few weeks (a country's short answer, under `employers.SHORT_ANSWER` names, is asked once more for employers not yet named; also those whose careers page lists jobs as plain links: `listpages.recognise` finds the links' shape, kept when a job page carries job data), and employers' career sites learned from the links of each search's jobs. |
+| Discovery | `keywords.py`, `wordyield.py`, `employers.py`; multilingual words and what each brought in each search (`search_word_yield`), employers the person's AI finds every few weeks (a country's short answer, under `employers.SHORT_ANSWER` names, is asked once more for employers not yet named; also those whose careers page lists jobs as plain links: `listpages.recognise` finds the links' shape, kept when a job page carries job data), and employers' career sites learned from the links of each search's jobs. |
 | Evidence/matching | `text.py`, `jobposting.py`, `jobpage.py` (job pages without job data, read as text), `dedupe.py`, `filters.py`, `freshness.py`, `listmemory.py`, `relevance.py`, `jobplace.py`, `requirements.py`, `recheck.py`, `scoring.py`; text extraction, filtering, dates (also from a job's first sight on its employer's list), research, grounded requirements, saved-ad recovery and fit. |
 | Results/evaluation | `applications.py`, `applylink.py`, `employerpostings.py`, `livepostings.py`, `vacancy_evidence.py`, `jobidentity.py`, `jobstore.py`, `quality.py`, `quality_api.py`; application routes, apply links found on a click, employers' own postings of board-only jobs, verified original facts, remembered jobs, saved results and independent score checks. |
 | Private comparison capture | `review_capture.py`; explicitly armed one-run document/candidate/request/response evidence outside Git, without searches, timers or paid replay. `source_answers.py` keeps the job sites' answers for a twin search and gives them to it. |
@@ -612,6 +623,7 @@ Private-data boundaries are described in [CONTRIBUTING](../CONTRIBUTING.md#priva
 | `tools/benchmark_local_matching.py` | Fictional local identity/deduplication comparison against a Git baseline; no saved user data, network or provider calls. |
 | `tools/review_search.py` | Read-only, allowlisted aggregate review of saved results; no network/AI. |
 | `tools/score_check.py` | Compare scores with independent labels; focused authorized re-scoring and prompt variants. |
+| `tools/word_yield.py` | Read-only: what each search word brought in a saved search (jobs, jobs only it found, shown, good, best score), beside its twin search's with `--twin`. |
 | `tools/twin_search.py` | A twin search: copies a data folder for a second AI setup right before a search (no AI keys or sign-ins), reruns the captured search there on its job sites' answers and start, and compares the two results. |
 | `tools/compare_providers.py` | Replay one private capture's AI requests on another provider/model and compare each step with Jobcu's own rules; `--setup` compares fresh profile, location and search-word readings; `--saved-ads` scores the Score check's or a frozen private ad set against judged ranges and blockers, with each run's reasoning tokens. Paid. |
 | `tools/coverage_test.py` | Trace a private independent benchmark through collection/filtering/scoring. |

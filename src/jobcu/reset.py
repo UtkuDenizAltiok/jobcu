@@ -30,7 +30,7 @@ SEARCH_TABLES = (
     "search_results", "search_pool", "jobs", "searches", "profile_cache", "preparation_cache",
     "ad_texts",
     "travel_memory", "found_employers", "learned_sites", "employer_searches", "repairs_done",
-    "listed_jobs", "list_readings", "gone_lists", "search_words_written",
+    "listed_jobs", "list_readings", "gone_lists", "search_words_written", "search_word_yield",
 )
 KEEP_FILES = {
     SETTINGS_FILENAME, KEYS_FILENAME, "README.txt",

@@ -154,3 +154,25 @@ def test_a_search_the_site_refuses_is_asked_once_and_the_note_calls_it_a_refusal
     else:
         raise AssertionError("the refusal must be reported")
     assert asked == ["/robots.txt", "/jobs/search"]  # nothing more after the first refusal
+
+
+def test_each_ad_notes_the_search_word_whose_results_brought_it():
+    today = NOW.strftime("%d %B %Y")
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        both = result(1, "Postdoc in Power Electronics", today)
+        more = ([result(2, "Research Engineer", today)]
+                if request.url.params.get("keywords") == "converter" else [])
+        return httpx.Response(200, text=page([both, *more]))
+
+    ctx = context(handler)
+    query = JobQuery(["IE"], [], [SearchTerm(text="electronics", language="en",
+                                             kind="field_or_skill"),
+                                  SearchTerm(text="converter", language="en",
+                                             kind="field_or_skill")], 24, NOW)
+    jobs = list(euraxess.EuraxessSource().search(query, ctx))
+    assert [job.source_job_id for job in jobs] == ["1", "2"]
+    # The first ad came back for both words: both are noted, though it is kept once.
+    assert ctx.words_found == {"1": [["electronics"], ["converter"]], "2": [["converter"]]}

@@ -53,6 +53,7 @@ class BundesagenturSource(JobSource):
                     if ctx.should_stop():
                         return
                     for item in self._search_word(word, place, query, self._budget, ctx):
+                        ctx.found(item.get("referenznummer"), [word])
                         posted = _parse_day(item.get("datumErsteVeroeffentlichung"))
                         if freshness(posted, "day" if posted else "unknown", start) == "too_old":
                             continue

@@ -158,6 +158,7 @@ class AdzunaSource(JobSource):
             results = response.json().get("results") or []
             for item in results:
                 job = to_found_job(item, country)
+                ctx.found(job.source_job_id, request_words(search))
                 # Adzuna counts whole days; the window may be hours.
                 if job.posted_at is not None and job.posted_at < start:
                     continue
@@ -167,6 +168,13 @@ class AdzunaSource(JobSource):
             if len(results) < PAGE_SIZE or page >= pages:
                 return
             page += 1
+
+
+def request_words(search: dict) -> list[str]:
+    """The search words one planned request asks for."""
+    if "what_or" in search:
+        return search["what_or"].split()
+    return [text for key in ("title_only", "what_phrase") if (text := search.get(key))]
 
 
 def plan_searches(terms: list[SearchTerm], country: str) -> list[dict]:
