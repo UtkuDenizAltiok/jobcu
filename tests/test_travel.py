@@ -1553,3 +1553,63 @@ def test_a_job_site_town_against_one_other_town_in_the_ad_still_needs_confirming
     assert travel.workplace_conflict(contradicting)
     assert travel.several_workplaces(contradicting) == []
     assert travel.job_sites(contradicting) == [contradicting]
+
+
+class FromTownOnly:
+    """No public transport from a point outside the town (a job site's rough map point); from
+    the town's centre the train takes `minutes` to any destination."""
+
+    def __init__(self, town, minutes):
+        self.centre = places.find(town, "DE")
+        self.minutes = minutes
+        self.origins = []
+
+    def __call__(self, request):
+        body = json.loads(request.content)
+        origin = body["origins"][0]["waypoint"]["location"]["latLng"]
+        self.origins.append((origin["latitude"], origin["longitude"]))
+        from_centre = places.km(origin["latitude"], origin["longitude"], self.centre.latitude,
+                                self.centre.longitude) < 0.5
+        return httpx.Response(200, json=[
+            {"destinationIndex": index, "condition": "ROUTE_EXISTS",
+             "duration": f"{self.minutes * 60}s"} if from_centre and self.minutes is not None
+            else {"destinationIndex": index, "condition": "ROUTE_NOT_FOUND"}
+            for index, _ in enumerate(body["destinations"])])
+
+
+def measured_from_a_map_point(reply, latitude, longitude):
+    condition = near()
+    condition.anchor = Anchor(named=[TownRef(name="Munich", country="DE")])
+    job = group("Rosenheim", latitude=latitude, longitude=longitude)
+    keys = KeyStore()
+    keys.set(travel.KEY_NAME, "fake-maps-key")
+    http = PoliteClient(min_intervals={}, sleep=lambda s: None,
+                        transport=httpx.MockTransport(reply))
+    TravelMeter(None, keys, http, Settings(), now=lambda: NOW).measure([condition], [job], [0])
+    return condition, job
+
+
+def test_a_map_point_outside_the_town_with_no_journey_is_measured_from_the_town():
+    # 2026-12-04: a job site's point 5 km outside Offenburg had no public transport journey,
+    # and the job, half an hour by train from a qualifying city, was ruled out.
+    reply = FromTownOnly("Rosenheim", 40)
+    condition, job = measured_from_a_map_point(reply, 47.80, 12.17)
+    assert condition_fit(condition, job) == "yes"
+    assert travel.detail(condition, job) == ("Munich, 40 min by public transport", "Google Maps")
+    assert condition.travel[travel.job_key(job)]["from"] == "town"
+    assert (reply.centre.latitude, reply.centre.longitude) in reply.origins
+
+
+def test_a_town_with_no_journey_still_rules_the_job_out():
+    reply = FromTownOnly("Rosenheim", None)
+    condition, job = measured_from_a_map_point(reply, 47.80, 12.17)
+    assert condition_fit(condition, job) == "no"
+    assert travel.detail(condition, job)[0] == "No sampled journey found by public transport"
+
+
+def test_a_map_point_with_a_journey_is_not_measured_again_from_the_town():
+    reply = FromTownOnly("Rosenheim", 40)
+    centre = places.find("Rosenheim", "DE")
+    condition, job = measured_from_a_map_point(reply, centre.latitude, centre.longitude)
+    assert condition_fit(condition, job) == "yes"
+    assert set(reply.origins) == {(centre.latitude, centre.longitude)}
