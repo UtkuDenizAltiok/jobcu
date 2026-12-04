@@ -7,6 +7,24 @@ done. Implementation details belong in pull requests; current behavior is descri
 
 ## Recently completed (October to December 2026)
 
+- Each ad now notes the search words that brought it (the words of the job-site requests that
+  returned it, or the words a list read whole matches), and every search keeps, per word, the jobs
+  it brought, those no other word brought, and the good ones: the first step towards search words
+  that learn from their results (`tools/word_yield.py` shows a search's table, beside a twin
+  search's). On one real search, one broad word brought 88 jobs and 3 good ones, and 13 words none.
+- An employer list found by the person's AI or through a job's link is kept only when its address
+  or its jobs name that employer: the AI had once given an HR software maker's own careers page for
+  the start-up it named, whose jobs would have shown under the wrong name.
+- A country for which the person's AI names few employers (under 30 of the 40 asked for) is asked
+  once more for employers not yet named: one AI named about 18 a country where another named 40,
+  six of them new lists Jobcu could read.
+- Cards of what may be one employer's vacancy offered by several recruiters (one title in one town
+  on one day from three or more companies, or from two of which one recruits for a client) name each
+  other and say to apply only once; they are never merged. One real search had nine such agency
+  cards among its top twelve.
+- Web research on OpenAI and the ChatGPT plan lists every page its searches returned, so an
+  employer's posting the answer names without citing it can be confirmed: the plan had cited none,
+  and none of 36 postings was kept; asked again, 6 of 10 jobs got a confirmed page.
 - Two AI setups can be compared on one real search (a twin search): the search's comparison
   capture keeps the job sites' answers, and the second setup reruns the same search from the same
   start and memory on those answers, asking the sites only for what the first search didn't.
@@ -336,13 +354,18 @@ done. Implementation details belong in pull requests; current behavior is descri
    for a provider whose sources name no pages and tries again after two weeks. Started for such
    providers: a job only job sites listed, of an employer Jobcu reads on Workday, Oracle or SuccessFactors, gets
    the employer's own posting from the employer's list search. Next: Eightfold lists (also read
-   newest first).
-7. **Free source allowances.** Make sure monthly free allowances, such as JSearch credits, are
+   newest first). Measured on the ChatGPT plan: its answers name pages without citing them; since
+   its searches list the pages they returned, 6 of 10 good jobs got a confirmed page.
+7. **Search words that learn from their results.** Each search now keeps what every word brought.
+   Next: after a few searches of the same documents, a word that found no good job is replaced by
+   the person's AI with that evidence, and a word that alone finds good jobs is never dropped; done
+   when such replacements find jobs with no drop in the best cards, for any person and provider.
+8. **Free source allowances.** Make sure monthly free allowances, such as JSearch credits, are
    fully used across searches without paid overruns.
-8. **Coverage benchmark.** Compare Jobcu with an independently collected sample of real
+9. **Coverage benchmark.** Compare Jobcu with an independently collected sample of real
    vacancies and fix the largest missing sources or over-strict filters.
 
 ## Later: simplicity
 
-9. **Module size:** split `search.py` and `location.py` only along existing stage boundaries
+10. **Module size:** split `search.py` and `location.py` only along existing stage boundaries
    when a change touches them.
