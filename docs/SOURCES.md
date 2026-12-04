@@ -1374,6 +1374,16 @@ the same search (`http.ASK_AGAIN_AFTER`, `PoliteClient.ask_again`): one request 
 is over. If it answers, the companies are read at the usual pace; if it refuses, nothing more is sent
 to it in that search. A twin search replays both answers in order (`source_answers.py`).
 
+**2026-12-04: a check that lasts half an hour, asked again later.** A Germany search's first wd1 and
+wd5 requests (20:13 UTC) met the human check, and both still refused when asked ten minutes later:
+89 of 203 companies unread (wd3 and wd108 sites answered when asked again). At 20:42 UTC one request
+to a wd1 company's job list (the same request Jobcu sends) answered as usual. With the check lasting
+from minutes (3 Dec) to over 20 minutes (25 Nov) and about half an hour (4 Dec), a refused server or
+site is now asked again ten and thirty minutes after its first refusal (`http.ASK_AGAIN_AFTER`), one
+request each time; a refusal at the last chance ends its turn in that search. The source step waits
+for the second chance only when a server still refuses (Stop ends the wait); other sources go on
+meanwhile.
+
 ### Workday ads read from the employer's own site — 2026-11-24
 
 Some employers on wd1/wd5 publish every vacancy on their own career site too, under the vacancy

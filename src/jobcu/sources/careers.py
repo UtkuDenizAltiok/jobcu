@@ -37,7 +37,13 @@ from jobcu.location import Place
 from jobcu.placenames import OTHER, countries_in, is_europe_wide
 from jobcu.sources.base import FoundJob, JobQuery, JobSource, SourceContext, SourceError
 from jobcu.sources.budget import BudgetExhausted, Limits, RequestBudget
-from jobcu.sources.http import Blocked, RobotsRules, SourceTermsDenied, terms_denial
+from jobcu.sources.http import (
+    ASK_AGAIN_AFTER,
+    Blocked,
+    RobotsRules,
+    SourceTermsDenied,
+    terms_denial,
+)
 from jobcu.sources.matching import DEFAULT_RADIUS_KM, matches_places, matches_terms
 from jobcu.text import normalise
 
@@ -314,12 +320,14 @@ class CareerSystemSource(JobSource):
         with ThreadPoolExecutor(max_workers=self.parallel, thread_name_prefix=self.id) as pool:
             for jobs in pool.map(read, employers):
                 yield from jobs
-        # A human check can be over within minutes (PoliteClient.ask_again): each refused
-        # company is asked once more later in this search, and read if its site answers then.
-        again = [(employer, exc) for employer, exc in refused
-                 if not stop and not ctx.should_stop() and ctx.http.ask_again(str(exc))]
+        # A human check lasts from minutes to half an hour (PoliteClient.ask_again): each
+        # refused company is asked again later in this search, and read if its site answers.
         recovered = 0
-        if again:
+        for _ in ASK_AGAIN_AFTER:
+            again = [(employer, exc) for employer, exc in refused
+                     if not stop and not ctx.should_stop() and ctx.http.ask_again(str(exc))]
+            if not again:
+                break
             for employer, exc in again:
                 refused.remove((employer, exc))
                 failed.remove(employer.name)
@@ -328,9 +336,10 @@ class CareerSystemSource(JobSource):
                                     thread_name_prefix=self.id) as pool:
                 for jobs in pool.map(read, [employer for employer, _ in again]):
                     yield from jobs
-            recovered = len(again) - (len(failed) - still)
-            log.info("%s: %d of %d refused companies read when asked once more", self.name,
-                     recovered, len(again))
+            answered = len(again) - (len(failed) - still)
+            recovered += answered
+            log.info("%s: %d of %d refused companies read when asked again", self.name,
+                     answered, len(again))
         if gone:
             ctx.report.message = (
                 f"{self.name}: {len(gone)} compan{'ies' if len(gone) != 1 else 'y'}' job "
@@ -353,8 +362,8 @@ class CareerSystemSource(JobSource):
                 f"be read ({', '.join(failed[:5])}{'…' if len(failed) > 5 else ''})."
                 + (f" {len(refused)} of them asked for a human check, which Jobcu never "
                    "answers; it tries them again in the next search." if refused else "")
-                + (f" {recovered} more answered when asked again a few minutes after a human "
-                   "check." if recovered else "")
+                + (f" {recovered} more answered when asked again later in the search, after "
+                   "a human check." if recovered else "")
             )
 
     def list_jobs(
