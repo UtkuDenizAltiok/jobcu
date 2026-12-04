@@ -5,6 +5,7 @@ import dataclasses
 import json
 import logging
 import math
+import re
 import threading
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -14,7 +15,13 @@ from datetime import datetime, timedelta
 from jobcu import applications, jobstore, travel, wordyield
 from jobcu import places as place_list
 from jobcu.countries import COUNTRIES
-from jobcu.dedupe import SOURCE_KIND_RANK, JobGroup, group_duplicates
+from jobcu.dedupe import (
+    SOURCE_KIND_RANK,
+    JobGroup,
+    group_duplicates,
+    normal_company,
+    normal_title,
+)
 from jobcu.filters import REASONS, condition_fit, first_posted_by_employer, job_types_of
 from jobcu.freshness import earliest_possible, freshness, parse_iso, window_start
 from jobcu.jobstore import JobState
@@ -529,6 +536,84 @@ def card_place(group: JobGroup) -> str:
     return ", ".join(travel.found_places(group)) or readable_place(group.main)
 
 
+# Words in an ad that say its poster recruits for a client, in the languages of the supported
+# countries (as `normalise` writes them). An employer's own "we are recruiting" says nothing.
+_FOR_A_CLIENT = re.compile(
+    r"arbeitnehmeruberlassung|personaldienstleist|personalvermittl|direktvermittl"
+    r"|fur unseren kunden|unseres kunden|im auftrag unser|on behalf of (?:our|a) client"
+    r"|\bour client\b|nostro cliente|per conto (?:di )?(?:un )?(?:nostro|nostra)"
+    r"|pour le compte d|notre client|voor (?:onze|een) (?:opdrachtgever|klant)|onze klant")
+# Words in a company's name that say it recruits for others.
+_RECRUITER_NAME = re.compile(
+    r"\brecruit\w*|\bstaffing\b|\bpersonnel\b|\bpersonal(?:dienst|vermittl|service)\w*"
+    r"|\bzeitarbeit\b|\btalent\b|\bcareers\b|\bsearch\b|\bresourcing\b|\bheadhunt\w*")
+# Words that don't tell one job title from another: gender markers, joining words, levels.
+_TITLE_FILLER = frozenset({
+    "m", "w", "d", "f", "x", "i", "all", "gender", "genders", "and", "und", "or", "oder", "in",
+    "im", "fur", "for", "the", "der", "die", "das", "mit", "with", "als", "zum", "zur", "of",
+    "senior", "junior", "a", "an", "en", "et", "de", "du", "la", "le", "el", "y"})
+# A group this big posting one title in one town on one day is recruiters for a client,
+# whatever their names say; two posters need an identical title and a recruiter among them.
+SWARM = 3
+
+
+def same_vacancy_posters(groups: list[JobGroup], indexes: list[int]) -> dict[int, list[str]]:
+    """For each of these jobs, the other companies that posted the same job title in the same
+    town on the same day, when that looks like recruiters offering one client's vacancy: three
+    or more posters of titles one within the other, or two posters of one title of which one
+    says it recruits for a client (its ad) or is a recruiter (its name). Agencies rarely name the
+    client and their texts differ, so such cards are never merged; the person is told, as a
+    recruiter would tell them that a second submission for one vacancy can rule them out (a
+    real search: nine agencies' cards for one power-electronics title in one town, 74-79). One
+    company under two names (a brand and its full name) is one poster."""
+    buckets: dict[tuple, list[tuple[int, frozenset[str], str]]] = {}
+    for index in indexes:
+        group, main = groups[index], groups[index].main
+        company = normal_company(main.company)
+        point = travel.job_point(group)
+        if (not company or point is None or not point.town or main.posted_at is None
+                or main.date_precision == "unknown"):
+            continue
+        town = set(normalise(point.town).split())
+        core = frozenset(word for word in normalise(normal_title(main.title)).split()
+                         if word not in _TITLE_FILLER and word not in town and len(word) > 1)
+        if len(core) >= 2:
+            key = (point.country, normalise(point.town), main.posted_at.date())
+            buckets.setdefault(key, []).append((index, core, company))
+    found: dict[int, list[str]] = {}
+    for members in buckets.values():
+        recruits = {index: bool(_RECRUITER_NAME.search(normalise(groups[index].main.company))
+                                or _FOR_A_CLIENT.search(normalise(
+                                    groups[index].best_description_copy.description)))
+                    for index, _, _ in members}
+        for index, core, company in members:
+            related = [(other, other_core, other_company)
+                       for other, other_core, other_company in members
+                       if not _one_company(company, other_company)
+                       and (core <= other_core or other_core <= core)]
+            posters = {company}
+            for _, _, other_company in related:
+                if not any(_one_company(other_company, known) for known in posters):
+                    posters.add(other_company)
+            same_title = [item for item in related if item[1] == core]
+            if len(posters) >= SWARM:
+                others = related
+            elif same_title and (recruits[index] or any(recruits[other]
+                                                       for other, _, _ in same_title)):
+                others = same_title
+            else:
+                continue
+            found[index] = sorted({(groups[other].main.company or "").strip()
+                                   for other, _, _ in others} - {""})
+    return found
+
+
+def _one_company(one: str, other: str) -> bool:
+    """Two normalised names of one company: the same, or one the start of the other ("ultra",
+    "ultra intelligence communications")."""
+    return one == other or other.startswith(one + " ") or one.startswith(other + " ")
+
+
 def build_card(
     group: JobGroup,
     *,
@@ -547,6 +632,7 @@ def build_card(
     reported_links: set[str] | None = None,
     location_pending: bool = False,
     same_ad_in: list[str] | None = None,
+    same_vacancy_posters: list[str] | None = None,
 ) -> dict:
     main = group.main
     best = group.best_description_copy
@@ -689,6 +775,8 @@ def build_card(
         "possible_duplicate_of": possible_duplicate_of,
         # Other places the same poster listed this same ad for (dedupe.same_ad_elsewhere).
         "same_ad_in": sorted(set(same_ad_in or []) - {card_place(group)}),
+        # Others posting this title in this town the same day (same_vacancy_posters).
+        "same_vacancy_posters": list(same_vacancy_posters or []),
         "summary_only": not best.description_is_complete,
         "salary": best.salary_text or main.salary_text,
         "location_checks": checks,

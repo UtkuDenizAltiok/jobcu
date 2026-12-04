@@ -739,6 +739,8 @@ def test_an_ad_whose_text_arrives_later_joins_its_copy_and_names_its_other_town(
         "https://fake.test/1", "https://another.test/7"}
     # The same ad for another town stays its own card (the places differ) and says so.
     assert berlin["same_ad_in"] == ["Hamburg"] and cards["Hamburg"]["same_ad_in"] == ["Berlin"]
+    # One poster's ad: no other company offers it.
+    assert berlin["same_vacancy_posters"] == [] == cards["Hamburg"]["same_vacancy_posters"]
     assert result["result"]["jobs"]["counts"]["different_jobs"] == 2
     # Applying the conditions again keeps the two jobs joined and scores nothing twice.
     manager.reapply(run.id, [])
