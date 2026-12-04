@@ -2384,3 +2384,18 @@ def test_a_twin_search_judges_the_first_search_s_ads_from_its_start_without_aski
     again = twin_manager.reapply(twin.id, [])
     assert again.replay is replay
     assert wait_until_done(twin_manager)["status"] == "finished"
+
+
+def test_a_finished_search_keeps_what_each_search_word_brought(ready):
+    from jobcu import wordyield
+
+    manager = search.SearchManager()
+    manager.start(SearchForm(location_text="Germany"))
+    result = wait_until_done(manager)
+    assert result["status"] == "finished", result["error"]
+    rows = {row["word"]: row for row in wordyield.of_search(result["id"])}
+    # The fake list is read whole: its one title the search word matches is that word's job;
+    # the others came in without a word.
+    assert rows["Hardware Engineer"]["jobs"] == 1
+    assert rows["Hardware Engineer"]["kind"] == "job_title"
+    assert rows[wordyield.NO_WORD]["jobs"] == 2

@@ -527,3 +527,61 @@ def test_restrictive_terms_hold_until_the_person_accepts_them_for_that_source():
     accepted = PoliteClient(transport=httpx.MockTransport(answer), min_intervals={},
                             accepted_terms=frozenset({"bundesagentur"}))
     assert accepted.get(ba).status_code == 200
+
+
+# --- Which words brought each ad (wordyield.py) ------------------------------------------
+
+
+def test_adzuna_notes_the_words_of_each_request_that_brought_an_ad():
+    fresh = (NOW - timedelta(hours=2)).isoformat()
+
+    def handler(request):
+        params = dict(request.url.params)
+        found = [adzuna_item("both", fresh)]
+        if "what_or" in params:
+            found.append(adzuna_item("field", fresh))
+        return httpx.Response(200, json={"count": len(found), "results": found})
+
+    ctx = context(handler, "adzuna")
+    terms = [term("Hardwareentwickler", "de"),
+             term("Leistungselektronik", "de", "field_or_skill"),
+             term("Schaltungsentwicklung", "de", "field_or_skill")]
+    jobs = list(adzuna.AdzunaSource().search(JobQuery(["DE"], [], terms, 24, NOW), ctx))
+    assert sorted(job.source_job_id for job in jobs) == ["both", "field"]
+    assert adzuna.request_words({"what_or": "Leistungselektronik Schaltungsentwicklung"}) == [
+        "Leistungselektronik", "Schaltungsentwicklung"]
+    assert ctx.words_found["both"] == [["Hardwareentwickler"],
+                                       ["Leistungselektronik", "Schaltungsentwicklung"]]
+    assert ctx.words_found["field"] == [["Leistungselektronik", "Schaltungsentwicklung"]]
+
+
+def test_reed_and_the_bundesagentur_note_the_word_each_ad_came_back_for():
+    today = NOW.strftime("%d/%m/%Y")
+
+    def reed_answer(request):
+        return httpx.Response(200, json={"totalResults": 1, "results": [
+            {"jobId": 5, "jobTitle": "Electronics Engineer", "employerName": "Acme",
+             "locationName": "Bristol", "date": today, "jobDescription": "Short",
+             "jobUrl": "https://www.reed.co.uk/jobs/5"}]})
+
+    ctx = context(reed_answer, "reed")
+    terms = [term("Electronics Engineer"), term("Hardware Engineer")]
+    jobs = list(reed.ReedSource().search(JobQuery(["GB"], [], terms, 24, NOW), ctx))
+    assert [job.source_job_id for job in jobs] == ["5"]
+    assert ctx.words_found == {"5": [["Electronics Engineer"], ["Hardware Engineer"]]}
+
+    def agency_answer(request):
+        return httpx.Response(200, json={"maxErgebnisse": 1, "ergebnisliste": [
+            {"referenznummer": "10001-9", "stellenangebotsTitel": "Hardwareentwickler (m/w/d)",
+             "datumErsteVeroeffentlichung": NOW.date().isoformat()}]})
+
+    http = PoliteClient(min_intervals={}, sleep=lambda s: None,
+                        transport=httpx.MockTransport(agency_answer),
+                        accepted_terms=frozenset({"bundesagentur"}))
+    agency = SourceContext(http, KeyStore(), SourceReport("bundesagentur", "BA"),
+                           lambda: False, lambda message: None)
+    words = [term("Hardwareentwickler", "de")]
+    found = list(bundesagentur.BundesagenturSource().search(
+        JobQuery(["DE"], [], words, 24, NOW), agency))
+    assert [job.source_job_id for job in found] == ["10001-9"]
+    assert agency.words_found == {"10001-9": [["Hardwareentwickler"]]}

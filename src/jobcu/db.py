@@ -353,6 +353,24 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (identity, language, text)
     );
     """,
+    # 31: What each search word brought in a search (wordyield.py): jobs, jobs no other word
+    # brought, scored, shown and good ones, and the best score. Kept like the searches' lists.
+    """
+    CREATE TABLE search_word_yield (
+        search_id INTEGER NOT NULL,
+        word TEXT NOT NULL,
+        language TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        jobs INTEGER NOT NULL,
+        only_this INTEGER NOT NULL,
+        scored INTEGER NOT NULL,
+        shown INTEGER NOT NULL,
+        good INTEGER NOT NULL,
+        good_only_this INTEGER NOT NULL,
+        best INTEGER,
+        PRIMARY KEY (search_id, word, language)
+    );
+    """,
 ]
 
 

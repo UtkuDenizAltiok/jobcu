@@ -62,6 +62,7 @@ class JobsAcUkSource(JobSource):
                 for page in range(MAX_PAGES_PER_WORD):
                     jobs = parse_results(self._get(word, page, ctx), today)
                     for job in jobs:
+                        ctx.found(job.source_job_id, [word])
                         if job.source_job_id in seen:
                             continue
                         seen.add(job.source_job_id)

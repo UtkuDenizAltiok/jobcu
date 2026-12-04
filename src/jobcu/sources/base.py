@@ -61,6 +61,10 @@ class FoundJob:
     # A career site's own word that several of its listings are one vacancy (`requisition`),
     # and the language of this listing's page (`language`), when one job is listed per language.
     source_context: dict[str, str] = field(default_factory=dict)
+    # The search words that brought this ad: those of the requests a job site answered with it,
+    # or, for a list read whole, those that match its title or text (wordyield.py). Empty for
+    # a title no word matched, which only the title check let in.
+    found_by: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         # These are plain text whatever the reader. A reader that takes a site's value as it
@@ -107,6 +111,16 @@ class SourceContext:
     # are read as of this moment, so a search that runs past midnight and a twin search that
     # reads the same answers hours later (tools/twin_search.py) date a newly listed job alike.
     started_at: datetime | None = None
+    # The words of each request a site answered with an ad, by the ad's ID on that site.
+    words_found: dict[str, list[list[str]]] = field(default_factory=dict)
+
+    def found(self, source_job_id, words: list[str]) -> None:
+        """A site answered a request for these search words (several when one request asks for
+        any of them) with this ad, whether or not the ad was new in this search."""
+        if source_job_id is not None and words:
+            asked = self.words_found.setdefault(str(source_job_id), [])
+            if words not in asked:
+                asked.append(list(words))
 
 
 class JobSource(ABC):

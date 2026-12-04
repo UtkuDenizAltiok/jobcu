@@ -269,3 +269,23 @@ def test_slow_down_answer_ends_the_source_as_partial():
 
     assert list(freehire.FreeHireSource().search(query(), context(handler, report))) == []
     assert report.status == "partial" and "slow down" in report.message
+
+
+def test_each_ad_notes_the_words_of_the_request_that_brought_it():
+    terms = [term("Hardware Engineer"), term("PCB Designer"),
+             term("power electronics", kind="field_or_skill")]
+    searches = freehire.plan_searches(terms, ["DE"])
+    assert [freehire.request_words(search) for search in searches] == [
+        ["Hardware Engineer", "PCB Designer"], ["power electronics"]]
+
+    def jobs(request):
+        asked = request.url.params.get("q", "")
+        return [ad("one")] + ([ad("two", title="Leistungselektroniker")]
+                              if "power electronics" in asked else [])
+
+    ctx = context(answering(jobs))
+    found = list(freehire.FreeHireSource().search(query(terms), ctx))
+    assert sorted(job.source_job_id for job in found) == ["one", "two"]
+    assert ctx.words_found["one"] == [["Hardware Engineer", "PCB Designer"],
+                                      ["power electronics"]]
+    assert ctx.words_found["two"] == [["power electronics"]]
