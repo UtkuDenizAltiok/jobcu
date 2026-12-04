@@ -80,7 +80,10 @@ happens before a new search is created or source collection begins, including wi
    Personio, Pinpoint) every directory employer is asked, also one not known to hire in the countries
    searched: an employer that starts hiring there is read from that day on. Systems read country
    by country ask only employers known there. Career-title screening rejects only explicitly
-   unrelated titles; unseen titles survive its preliminary request bound. SuccessFactors sites,
+   unrelated titles; unseen titles survive its preliminary request bound. Each batch of 150
+   titles gets room for the model's thinking about every title besides its answer
+   (`relevance.TITLE_ANSWER_TOKENS` on top of the effort's thinking room), so a batch isn't cut
+   off and asked again. SuccessFactors sites,
    job sitemaps and employers' own list pages (`listpages.py`: a list page and the pattern of
    its job pages' addresses; a list whose page buttons have no addresses names its page
    parameter, `"pages": "page"`, and is read page by page while each brings new jobs; a link

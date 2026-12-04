@@ -232,6 +232,12 @@ def _named_in_ad(group: JobGroup, answered: list[str]) -> list[str]:
 # profession mismatches; its request bound cannot establish that unseen jobs are irrelevant.
 TITLE_BATCH = 150
 MAX_TITLES = 3000
+# Room for one batch's answer, its list of IDs, besides the thinking room of the chosen effort
+# (client.THINKING_ROOM). A model thinks about each of a batch's titles: at low effort one
+# model's thinking reached 5,222 tokens for 150 titles, beyond its 4,000 of room, and 2 of 10
+# batches of a search were cut off and asked again (2026-12-04); since 2 December 7 to 8
+# batches a search had ended within a tenth of the limit. Room that isn't used isn't paid for.
+TITLE_ANSWER_TOKENS = 4000
 
 
 class TitleScreen(BaseModel):
@@ -288,7 +294,7 @@ def screen_titles(
                 system=TITLE_SYSTEM + unwanted_types(job_types),
                 prompt=(f"The person:\n{person}\n\nTitles (ID | title | company):\n"
                         + "\n".join(lines)),
-                max_output_tokens=2000,
+                max_output_tokens=TITLE_ANSWER_TOKENS,
             )
         except (AIAuthError, AIQuotaExhausted, AILimitReached, AIModelNotFound):
             raise

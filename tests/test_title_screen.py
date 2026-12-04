@@ -305,3 +305,25 @@ def test_screening_knows_unticked_job_types_and_the_persons_qualification(ticked
     assert ("does not want" in system) == bool(unticked)
     assert relevance.QUALIFICATION_RULE in system
     assert "'education'" in prompt and "'seniority'" in prompt
+
+
+def test_a_batch_of_titles_has_room_for_a_model_that_thinks_about_each_title():
+    # 2026-12-04: at low effort a model's thinking about 150 titles reached 5,222 tokens and two
+    # batches were cut off at 6,000 and asked again. The answer's room comes on top of the
+    # effort's thinking room, and must leave more than that for the thinking.
+    from jobcu.ai.client import THINKING_ROOM, with_thinking_room
+
+    asked = []
+
+    class Client:
+        parallel_requests = 1
+
+        def generate(self, output, **request):
+            asked.append(request["max_output_tokens"])
+            return output(clearly_unrelated=[])
+
+    titles = [(f"Electrical Design Engineer {i}", "A") for i in range(relevance.TITLE_BATCH)]
+    relevance.screen_titles(Client(), Profile.model_validate(PROFILE), titles)
+    assert asked == [relevance.TITLE_ANSWER_TOKENS]
+    assert with_thinking_room(asked[0], "low") - THINKING_ROOM["low"] >= 4000
+    assert with_thinking_room(asked[0], "low") >= 5222 + 2000
