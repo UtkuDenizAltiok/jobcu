@@ -370,3 +370,16 @@ def test_braunschweig_counts_as_a_city_with_a_fair_share_of_germanys_people():
     smallest = places.people_for_share(0.003, COUNTRIES["DE"].people)
     assert places.find("Braunschweig", "DE").people >= smallest
     assert places.find("Chemnitz", "DE").people < smallest
+
+
+def test_towns_named_lists_every_town_a_location_names_and_no_region():
+    # A job board lists every town of a several-town ad; `locate` reads the biggest of them.
+    listed = places.towns_named("Dortmund, Essen, Ruhr, Aachen, Köln", "DE")
+    assert [town.name for town in listed][:2] == ["Dortmund", "Essen"]
+    assert "Köln" in [town.name for town in listed]
+    assert places.locate("Dortmund, Essen, Ruhr, Aachen, Köln", "DE").name == "Köln"
+    # Google's way: the first town and a count of the others.
+    assert [town.name for town in places.towns_named("Dortmund (+ 9 weitere Standorte)",
+                                                     "DE")] == ["Dortmund"]
+    assert places.towns_named("Bayern", "DE") == []
+    assert places.towns_named(None, "DE") == []

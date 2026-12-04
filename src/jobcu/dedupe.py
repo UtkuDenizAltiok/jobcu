@@ -320,8 +320,10 @@ def group_duplicates(jobs: list[FoundJob], source_kinds: dict[str, str]) -> list
     for members in by_company.values():
         for n, a in enumerate(members):
             for b in members[n + 1 :]:
-                if find(a) == find(b) or not _same_place(
-                        jobs[a], jobs[b], cities[a], cities[b], towns[a], towns[b]):
+                if find(a) == find(b):
+                    continue
+                if not _same_place(jobs[a], jobs[b], cities[a], cities[b], towns[a], towns[b]) \
+                        and not _same_ad_listed_apart(jobs[a], jobs[b], text_cache):
                     continue
                 title_score = title_similarity(titles[a], titles[b])
                 if (decorated[a] or decorated[b]) and not _both_full_and_similar(
@@ -462,6 +464,27 @@ def _same_place(a: FoundJob, b: FoundJob, city_a: str, city_b: str,
         return place_list.distance_km(town_a, town_b) <= NEARBY_KM
     # A location like "Germany" or a missing one can't rule a match out.
     return not city_a or not city_b or city_a == city_b or city_a in city_b or city_b in city_a
+
+
+def _same_ad_listed_apart(a: FoundJob, b: FoundJob,
+                          cache: dict[str, set[str]] | None = None) -> bool:
+    """One ad for several towns, written one way on one site and another way on another: every
+    town ("Dortmund, Essen, ..., Köln") against the first with a count of the others ("Dortmund
+    (+ 9 weitere Standorte)"). Each location then reads as another town (Köln, the biggest it
+    names, against Dortmund: one ad on two cards in a search of 2026-12-04, scored twice). It is
+    one place when a town either lists is near one the other lists and the full texts are
+    practically the same."""
+    if a.country and b.country and a.country != b.country:
+        return False
+    listed_a = place_list.towns_named(a.location_text, a.country)
+    listed_b = place_list.towns_named(b.location_text, b.country)
+    if len(listed_a) < 2 and len(listed_b) < 2 and not (
+            place_list.names_more_places(a.location_text)
+            or place_list.names_more_places(b.location_text)):
+        return False
+    return any(place_list.distance_km(one, other) <= NEARBY_KM
+               for one in listed_a for other in listed_b) and _both_full_and_similar(
+        a, b, TEXT_MATCH, cache)
 
 
 def _distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
