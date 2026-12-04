@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from datetime import datetime, timedelta
 
-from jobcu import applications, jobstore, travel
+from jobcu import applications, jobstore, travel, wordyield
 from jobcu import places as place_list
 from jobcu.countries import COUNTRIES
 from jobcu.dedupe import SOURCE_KIND_RANK, JobGroup, group_duplicates
@@ -101,6 +101,10 @@ def collect(query: JobQuery, http: PoliteClient, keys, disabled: list[str], run)
             log.exception("Source %s failed", source.id)
             report.status, report.message = "failed", "Had an unexpected problem."
         report.jobs_found = sum(1 for job in jobs if not job.older_copy)
+        try:
+            wordyield.attach(jobs, ctx.words_found, query.terms)
+        except Exception:  # a measurement only: it never costs a source its jobs
+            log.exception("The search words behind %s's ads couldn't be noted", source.id)
         found[source.id] = jobs
         progress()
 

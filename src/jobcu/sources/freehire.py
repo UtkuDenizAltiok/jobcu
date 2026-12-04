@@ -119,6 +119,7 @@ class FreeHireSource(JobSource):
                 pages = max(1, left // (len(searches) - number))
                 try:
                     for job in self._run(search, query, budget, ctx, pages, originals):
+                        ctx.found(job.source_job_id, request_words(search))
                         if job.source_job_id in seen:
                             continue
                         seen.add(job.source_job_id)
@@ -223,6 +224,11 @@ def plan_searches(terms: list[SearchTerm], countries: list[str]) -> list[dict]:
                   "q_fields": "title,description"}
                  for i in range(0, len(skills), ALTERNATIVES)]
     return searches
+
+
+def request_words(search: dict) -> list[str]:
+    """The search words one planned request asks for: its quoted alternatives."""
+    return re.findall(r'"([^"]+)"', search.get("q", ""))
 
 
 def _phrase(text: str) -> str:

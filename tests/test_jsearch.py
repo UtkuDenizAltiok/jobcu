@@ -982,3 +982,10 @@ def test_ads_listed_within_the_lag_are_found_not_older_copies(setup):
     ]))
     late, old = list(source.search(query(hours=24), ctx))
     assert not late.older_copy and old.older_copy
+
+
+def test_each_ad_notes_the_search_word_of_its_query(setup):
+    source, ctx, _ = setup(lambda request: page([item("fictional-7")]))
+    found = list(source.search(query(terms=[term("Hardware Engineer")]), ctx))
+    assert [job.source_job_id for job in found] == ["fictional-7"]
+    assert ctx.words_found == {"fictional-7": [["Hardware Engineer"]]}

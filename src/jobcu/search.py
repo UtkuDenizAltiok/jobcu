@@ -38,6 +38,7 @@ from jobcu import (
     scoring,
     source_answers,
     travel,
+    wordyield,
 )
 from jobcu import pool as search_pool
 from jobcu.ai import budgets
@@ -55,7 +56,7 @@ from jobcu.documents import DocumentError
 from jobcu.filters import REASONS, apply_rules, fails_a_condition, leaves_for_job_type
 from jobcu.freshness import window_start
 from jobcu.keystore import KeyStore
-from jobcu.keywords import generate_search_words_reusing, with_earlier_words
+from jobcu.keywords import SearchTerm, generate_search_words_reusing, with_earlier_words
 from jobcu.location import (
     ConditionEdit,
     LocationPlan,
@@ -1484,6 +1485,7 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
         ],
     })
     search_pool.save(job_pool)
+    _note_word_yield(run, groups, job_pool, shown)
     if run.capture:
         run.capture.event("decided", pool=job_pool)
     # Only what this pass worked out is new for the score check.
@@ -1848,6 +1850,18 @@ def _no_limit(name: str, run: SearchRun, message: str) -> None:
 
 def _score(job) -> int:
     return (job.scored or {}).get("score", -1)
+
+
+def _note_word_yield(run, groups, job_pool, shown: list[int]) -> None:
+    """What each search word brought in this search (wordyield.py): a measurement only, so a
+    problem here never costs the search its cards."""
+    try:
+        terms = [SearchTerm.model_validate(term) for term in run.result.get("search_words", [])]
+        scores = {index: (job.scored or {}).get("score")
+                  for index, job in enumerate(job_pool.jobs) if job.scored is not None}
+        wordyield.save(run.id, wordyield.summarise(groups, scores, shown, terms))
+    except Exception:
+        log.exception("What the search words brought couldn't be saved")
 
 
 def _checkpoint(run: SearchRun) -> None:

@@ -122,3 +122,19 @@ def test_a_hybrid_job_the_page_marks_remote_stays_hybrid():
         full = jobsacuk.JobsAcUkSource().load_details(
             job, context(lambda request: httpx.Response(200, text=remote_page)))
         assert full.work_mode == mode
+
+
+def test_each_ad_notes_the_search_word_whose_results_brought_it():
+    today = TODAY.strftime("%d %b")
+
+    def handler(request):
+        if request.url.params.get("startIndex") != "1":
+            return httpx.Response(200, text=page([]))
+        return httpx.Response(200, text=page([result(1, "Electronics Design Engineer", today)]))
+
+    ctx = context(handler)
+    query = JobQuery(["GB"], [], [SearchTerm(text="Electronics", language="en",
+                                             kind="field_or_skill")], 24, NOW)
+    jobs = list(jobsacuk.JobsAcUkSource().search(query, ctx))
+    assert [job.source_job_id for job in jobs] == ["1"]
+    assert ctx.words_found == {"1": [["Electronics"]]}
