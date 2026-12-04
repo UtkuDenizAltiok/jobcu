@@ -38,11 +38,19 @@ HARDWARE = NURSE.model_copy(update={"summary": "Fictional hardware engineer with
 
 
 class CountryAI(FinderAI):
+    """Answers each country's first look-up as given; a short answer's second ask for other
+    employers (employers.SHORT_ANSWER) finds none and is kept apart in `more_asked`."""
+
     def __init__(self, outcomes):
         super().__init__("")
         self.outcomes = outcomes
+        self.more_asked: list[str] = []
 
     def research(self, **request):
+        if "Already named" in request["prompt"]:
+            self.more_asked.append(request["prompt"])
+            return ResearchReply("NONE", [Source("https://employer.example.test/careers")],
+                                 Usage(100, 50, web_searches=1))
         self.asked.append(request["prompt"])
         code = next(code for code in self.outcomes
                     if f"Place: {COUNTRIES[code].name}" in request["prompt"])

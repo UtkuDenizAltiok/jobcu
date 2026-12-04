@@ -28,6 +28,7 @@ from jobcu import db
 from jobcu.ai.base import (
     AIError,
     AIInvalidOutput,
+    AILimitReached,
     AIOutputTruncated,
     AIRateLimited,
     AIRefused,
@@ -70,6 +71,14 @@ REFRESH_DAYS = 14
 # once every REFRESH_DAYS, not in every search.
 SEARCHES_PER_COUNTRY = 10
 MAX_PER_COUNTRY = 40
+# An answer naming fewer employers than this is asked once more, for employers not named yet:
+# one AI named 18 a country where another named 40, six of them new lists Jobcu could read
+# (December 2026). A list found keeps feeding every search, so one more look-up every
+# REFRESH_DAYS is worth it.
+SHORT_ANSWER = 30
+MORE_PROMPT = ("\n\nAlready named (the app has these; don't repeat them): {named}.\nName other "
+               "suitable employers in this place, up to {most}, each with the address of its own "
+               "job list. If you find no others, write NONE.")
 MAX_TOWNS = 40
 PAGE_BYTES = 2_000_000  # enough for any careers page; nothing bigger is read
 LOOK_TIMEOUT = httpx.Timeout(15.0, connect=10.0)
@@ -157,7 +166,8 @@ def find(client: AIClient, http: PoliteClient, profile: Profile, countries: list
             else:
                 found.failed_countries.append(lookup.country)
 
-        with client.own_web_searches(SEARCHES_PER_COUNTRY * len(due)):
+        # Each country may be asked twice (SHORT_ANSWER).
+        with client.own_web_searches(2 * SEARCHES_PER_COUNTRY * len(due)):
             _ask(client, profile, due, places, on_done=keep)
     wanted = set(countries)
     found.read = sum(1 for e in all_employers() if e.found_by_ai and wanted & set(e.countries))
@@ -207,6 +217,15 @@ def _ask(client: AIClient, profile: Profile, countries: list[str],
             # each after more than 30 searches, stayed "incomplete" and due again every search.
             searched = bool(reply.sources) or reply.usage.web_searches > 0
             lookup = _Lookup(code, rows, bool(reply.sources) and empty or searched and in_country)
+            if lookup.complete and not empty and len(rows) < SHORT_ANSWER and not stopped.is_set():
+                try:
+                    lookup.named += _more(client, person, where, code, rows)
+                except AIError:
+                    # As for the first look-up, with this country's first answer kept.
+                    stopped.set()
+                    with lock:
+                        completed[code] = lookup
+                    raise
             if not lookup.complete:
                 log.info("Finding employers in %s is incomplete: %d employers named, %s in "
                          "that country, %d pages cited, %d web searches, answer %s", code,
@@ -224,6 +243,32 @@ def _ask(client: AIClient, profile: Profile, countries: list[str],
         for code in countries:
             if code in completed:
                 on_done(completed[code])
+
+
+def _more(client: AIClient, person: dict, where: str, code: str,
+          rows: list[tuple[str, str, str]]) -> list[tuple[str, str, str]]:
+    """Employers a short answer didn't name, asked for once; none when that look-up fails (the
+    first answer stands)."""
+    seen = {normal_company(name) for name, _, _ in rows} | {address for _, _, address in rows}
+    most = MAX_PER_COUNTRY - len(rows)
+    try:
+        reply = client.research(
+            step="employers", system=RESEARCH_SYSTEM.format(most=most),
+            prompt=f"The person: {person}\n\nPlace: {where}" + MORE_PROMPT.format(
+                named="; ".join(name for name, _, _ in rows), most=most),
+            max_searches=SEARCHES_PER_COUNTRY, max_output_tokens=6000)
+    except (AIUnavailable, AIRateLimited, AIInvalidOutput, AIOutputTruncated, AIRefused,
+            AILimitReached) as exc:
+        log.info("Asking once more for employers in %s failed: %s", code, exc)
+        return []
+    more = []
+    for row in parse_lines(reply.text, code):
+        if normal_company(row[0]) not in seen and row[2] not in seen:
+            seen |= {normal_company(row[0]), row[2]}
+            more.append(row)
+    log.info("Finding employers in %s: %d named at first, %d more when asked again", code,
+             len(rows), len(more))
+    return more[:most]
 
 
 def parse_lines(text: str, default_country: str) -> list[tuple[str, str, str]]:
