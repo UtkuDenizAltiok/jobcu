@@ -9,7 +9,7 @@ import pytest
 from conftest import FAKE_CV_LINES, make_pdf
 from fastapi.testclient import TestClient
 
-from jobcu import applications, db, documents, jobstore, search
+from jobcu import applications, db, documents, jobstore, pipeline, search
 from jobcu.ai.base import AIAuthError, AIQuotaExhausted, ProviderAdapter, RawReply, Usage
 from jobcu.app import create_app
 from jobcu.settings import ModelPrice, SearchForm, Settings, load_settings, save_settings
@@ -2401,3 +2401,16 @@ def test_a_finished_search_keeps_what_each_search_word_brought(ready):
     assert rows["Hardware Engineer"]["jobs"] == 1
     assert rows["Hardware Engineer"]["kind"] == "job_title"
     assert rows[wordyield.NO_WORD]["jobs"] == 2
+
+
+def test_a_fault_in_telling_recruiters_apart_never_costs_a_search_its_cards(ready, monkeypatch):
+    def broken(groups, indexes):
+        raise ValueError("fictional fault")
+
+    monkeypatch.setattr(pipeline, "same_vacancy_posters", broken)
+    manager = search.SearchManager()
+    manager.start(SearchForm(location_text="Germany"))
+    result = wait_until_done(manager)
+    assert result["status"] == "finished", result["error"]
+    cards = result["result"]["jobs"]["cards"]
+    assert cards and all(card["same_vacancy_posters"] == [] for card in cards)
