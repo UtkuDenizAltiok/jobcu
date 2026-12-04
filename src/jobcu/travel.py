@@ -519,10 +519,22 @@ def _nearest_too_far(condition: Condition, point: Point, minutes: dict) -> bool:
         for town in nearest)
 
 
+def measured_from(group: JobGroup, entry: dict | None) -> Point | None:
+    """Where a job's journeys were measured from: its point, or the centre of the town its ad
+    names when the point had no journey at all (`TravelMeter._from_named_towns`)."""
+    point = job_point(group)
+    if (point is None or point.how != "address" or not entry
+            or entry.get("from") != "town" or not entry.get("from_town")):
+        return point
+    town = place_list.find(entry["from_town"], point.country)
+    return point if town is None else Point(town.latitude, town.longitude, point.country,
+                                            "town", town.name)
+
+
 def _unmeasured_in_reach(condition: Condition, group: JobGroup, entry: dict) -> bool:
     """Testing the nearest few cities cannot establish that every other city fails, unless even
     those are far over the limit."""
-    point = job_point(group)
+    point = measured_from(group, entry)
     if point is None:
         return True
     limit = (condition.max_minutes or 0) / 60 * FASTEST_KMH[
@@ -634,7 +646,7 @@ def detail(condition: Condition, group: JobGroup) -> tuple[str, str] | None:
     minutes = {town: m for town, m in _eligible_minutes(condition, group, entry).items()
                if m is not None}
     words = MODE_WORDS.get(condition.travel_mode or "transit", "")
-    unknown = _unknown_cities(condition, point, entry)
+    unknown = _unknown_cities(condition, measured_from(group, entry) or point, entry)
     if minutes:
         town, best = min(minutes.items(), key=lambda item: item[1])
         text = f"in {town}" if best == 0 else f"{town}, {best} min {words}"
@@ -1237,7 +1249,53 @@ class TravelMeter:
                     stopped.add(point.key)
             # Save each completed round before another request can fail or Stop can interrupt.
             save()
+        self._from_named_towns(condition, wanted, readings, mode, centre, limit)
         self._settle_status(condition)
+
+    def _from_named_towns(self, condition: Condition, wanted, readings, mode: str,
+                          centre: bool, limit: int) -> None:
+        """A job site's map point can lie outside the town its ad names, where no bus or train
+        stops: on 2026-12-04 Adzuna's points for jobs in Ulm, Offenburg and Villingen lay 2 to
+        10 km out of town, Google Maps found no public transport journey from them, and the
+        jobs were ruled out, one of them 39 minutes by train from a qualifying city. When
+        Google Maps finds no journey at all from such a point, the centre of the town the ad
+        names is measured instead, city by city as from any town; only a town with no journey
+        rules a job out."""
+        if self._maps is None:
+            return
+        reach_km = limit / 60 * FASTEST_KMH[mode]
+        for point, _, keys in wanted.values():
+            reading = readings[point.key]
+            if (point.how != "address" or not point.town or not reading.minutes
+                    or reading.unchecked
+                    or any(value is not None for value in reading.minutes.values())
+                    or any(by != MAPS for by in reading.by_town.values())):
+                continue
+            town = place_list.find(point.town, point.country)
+            if town is None or place_list.km(town.latitude, town.longitude, point.latitude,
+                                             point.longitude) < 1.0:
+                continue  # the point is the town's centre: nothing else to ask
+            from_town = Point(town.latitude, town.longitude, point.country, "town", town.name)
+            towns = sorted((t for t in anchor_towns(condition.anchor, point.country)
+                            if edge_distance(from_town, t, centre) <= reach_km),
+                           key=lambda t: edge_distance(from_town, t, centre))
+            minutes: dict[str, int | None] = {}
+            while not any(value is not None and value <= limit for value in minutes.values()) \
+                    and not _nearest_too_far(condition, from_town, minutes):
+                asked = [t for t in towns if t.name not in minutes][:NEAREST]
+                found = self._with_maps([(from_town, asked, keys)], mode, centre,
+                                        limit).get(from_town.key) if asked else None
+                if found is None or found.unchecked:
+                    break
+                minutes.update({t.name: found.minutes.get(t.name) for t in asked})
+            usable = {name: value for name, value in minutes.items() if value is not None}
+            if not usable:
+                continue  # no journey from the town either: the job is ruled out
+            for key in keys:
+                condition.travel[key] = {
+                    **condition.travel[key], "minutes": minutes,
+                    "by_town": dict.fromkeys(minutes, MAPS), "by": MAPS, "from": "town",
+                    "from_town": town.name, "routing_version": MAPS_ROUTING_VERSION}
 
     def _minutes(self, places, mode, centre=False, *, max_minutes=None
                  ) -> dict[str, TravelReading]:

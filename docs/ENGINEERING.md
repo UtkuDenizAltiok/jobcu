@@ -355,7 +355,11 @@ Only cities whose looked-up fact qualifies are destinations a job can fit throug
 them fits, the cities in reach whose fact is still unknown are measured too (Google Maps only,
 never an AI guess; nearest first, the same twice-the-limit stop): one over the limit can't make
 the job fit whatever its fact, so a job over the limit from every candidate city is decided now,
-and one within the limit keeps it waiting, named on its card.
+and one within the limit keeps it waiting, named on its card. A job site's map point can lie
+outside the town its ad names, where nothing stops (Adzuna's points 2-10 km out of town): when
+Google Maps finds no journey at all from such a point, the centre of the named town is measured
+instead, city by city as from any town (`TravelMeter._from_named_towns`, `travel.measured_from`),
+and only a town with no journey rules the job out.
 
 ## AI providers, usage and recovery
 
