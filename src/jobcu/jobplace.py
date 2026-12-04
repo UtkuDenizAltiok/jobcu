@@ -414,7 +414,9 @@ def _look_up(client: AIClient, lines: list[str], jobs: int,
             reply = ResearchReply(stored["text"], [Source(**s) for s in stored["sources"]],
                                   Usage(**stored["usage"]),
                                   [Citation(**c) for c in stored["citations"]]
-                                  if stored.get("citations") is not None else None)
+                                  if stored.get("citations") is not None else None,
+                                  search_results=[Source(**s) for s in
+                                                  stored.get("search_results") or []])
         except (KeyError, TypeError):
             research_cache.pop(cache_key)
     for _ in range(2):

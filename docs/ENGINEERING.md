@@ -252,10 +252,13 @@ cover that continuation, while usage is cumulative.
   `direct` and opens as it is. A good job (60 or more) whose links all lead through job sites gets
   the employer's page of that vacancy looked up online during the search (`livepostings.py`;
   never another job site or a careers index; no job link is visited). An address is kept only
-  when one of the provider's sources names that page. A source listed only as the provider's own
+  when one of the provider's sources names that page, or the provider's web searches returned it
+  (OpenAI and the ChatGPT plan list every page a search returned, `ResearchReply.search_results`:
+  an answer may name an address without citing it). A source listed only as the provider's own
   link to a site (Gemini's Google redirect links) names no page; Jobcu never follows it to learn
   where it leads (Google's grounding terms). The log counts per look-up the postings kept, why the
-  others weren't, and the sources that name no page, to measure each provider's yield.
+  others weren't, the sources that name no page and the pages the searches listed, to measure each
+  provider's yield.
 - A click on another site's link reads that one page and sends the browser straight to its single,
   clear apply link on another site, skipping sites that only repeat an ad. Searches never do this:
   those links can be paid per click. Sites that forbid reading or refuse it keep their link, and
@@ -274,9 +277,10 @@ cover that continuation, while usage is cumulative.
   (`livepostings.py`), and the card adds a web search for it. A source that is only the
   provider's own link to a result names no page and confirms nothing, also when the answer names
   that very link; such a link is never shown as a job's page (`applications.search_link`, also
-  for cards saved earlier). Once a look-up's sources all name no page, the search stops asking
-  that provider for postings and remembers it for two weeks, so no web searches go to look-ups
-  that can't be confirmed; the search's notes say so.
+  for cards saved earlier). Once a look-up's sources all name no page, or a look-up that named
+  addresses lists no page at all, the search stops asking that provider for postings and
+  remembers it for two weeks, so no web searches go to look-ups that can't be confirmed; the
+  search's notes say so.
 - The job memory knows a job by its source IDs, then by employer, title and town (the town its
   location names, whatever the wording). When several remembered jobs share that name, none is
   chosen and no saved state is shared, but the job counts as shown before if one of them was
@@ -363,7 +367,9 @@ minutes before its hour ends, and renewals take turns through a lock file, since
 the refresh token. Requests are the Responses API with `store: false`, streamed, with the input as a
 message list and without `max_output_tokens` or `max_tool_calls`, which plan usage does not take;
 web searches bring back the smaller page context (`search_context_size: "low"`), since found pages
-count toward the plan's usage (measured: half the input tokens, same answer); a stream whose final
+count toward the plan's usage (measured: half the input tokens, same answer), and list the pages
+they returned (`include: web_search_call.action.sources`; a service that refuses the option is
+asked without it from then on); a stream whose final
 event lists no items is read from the items it streamed (`openai_adapter._create`); the token goes per request to `api.openai.com` only, never with an organisation or project from
 the environment, nor beside an `Authorization` header set in `OPENAI_CUSTOM_HEADERS` (the OpenAI
 library sends one in another letter case alongside, which could carry a paid key). A token

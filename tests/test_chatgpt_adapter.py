@@ -289,3 +289,47 @@ def test_without_a_sign_in_nothing_is_sent(plan):
     with pytest.raises(AIAuthError) as caught:
         ask(plan)
     assert caught.value.message == MSG_SIGN_IN and plan.seen == []
+
+
+def test_plan_research_lists_every_page_its_searches_found(plan):
+    # An answer may name an address without citing it; the pages the searches returned show
+    # whether it is a page found on the web or one written from memory.
+    plan.replies.append(httpx.Response(200, json=answer(output=[
+        {"type": "web_search_call", "id": "ws_1", "status": "completed",
+         "action": {"type": "search", "query": "fictional employer careers", "sources": [
+             {"type": "url", "url": "https://employer.example/jobs/1"},
+             {"type": "url", "url": "https://board.example/ad/7"}]}},
+        {"type": "web_search_call", "id": "ws_2", "status": "completed",
+         "action": {"type": "search", "query": "fictional job", "sources": [
+             {"type": "url", "url": "https://board.example/ad/7"}]}},
+        {"type": "message", "id": "msg_1", "role": "assistant", "status": "completed",
+         "content": [{"type": "output_text", "annotations": [],
+                      "text": "JOB J0 https://employer.example/jobs/1"}]}])))
+    reply = plan.research(model="gpt-fictional", system="Fictional rules",
+                          prompt="Where is the fictional job?", max_searches=3,
+                          max_output_tokens=4000, effort="low")
+    body = json.loads(plan.seen[0].content)
+    assert body["include"] == ["web_search_call.action.sources"]
+    assert reply.sources == []  # nothing cited: shown as evidence nowhere
+    assert [page.url for page in reply.search_results] == [
+        "https://employer.example/jobs/1", "https://board.example/ad/7"]
+    assert reply.usage.web_searches == 2
+
+
+def test_a_service_that_won_t_list_its_searches_pages_is_asked_without_that_option(plan):
+    plan.replies.append(refusal(400, "invalid_value", "include"))
+    plan.replies.append(httpx.Response(200, json=answer(output=[
+        {"type": "web_search_call", "id": "ws_1", "status": "completed",
+         "action": {"type": "search", "query": "fictional employer careers"}},
+        {"type": "message", "id": "msg_1", "role": "assistant", "status": "completed",
+         "content": [{"type": "output_text", "text": "Fictional answer", "annotations": []}]}])))
+    plan.replies.append(httpx.Response(200, json=answer()))
+    research = dict(model="gpt-fictional", system="Fictional rules",
+                    prompt="Where is the fictional job?", max_searches=3,
+                    max_output_tokens=4000, effort="low")
+    reply = plan.research(**research)
+    assert reply.text == "Fictional answer" and reply.search_results == []
+    first, second = (json.loads(request.content) for request in plan.seen)
+    assert "include" in first and "include" not in second
+    plan.research(**research)  # never sent the same way again
+    assert "include" not in json.loads(plan.seen[2].content)

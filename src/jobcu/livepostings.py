@@ -179,6 +179,7 @@ def why_not_usable(url: str, reply: ResearchReply, group: JobGroup) -> str:
         return "a search link that names no page"
     found = {_address(source.url) for source in reply.sources} - unnamed
     found |= {_address(citation.url) for citation in reply.citations or []} - unnamed
+    found |= {_address(page.url) for page in reply.search_results} - unnamed
     if _address(url) not in found:
         return "not among the provider's sources"
     if applications.blocked(url):
@@ -315,11 +316,16 @@ def find_postings(client: AIClient, groups: list[JobGroup], indexes: list[int], 
                 found += 1
         reasons = ", ".join(f"{count} {why}" for why, count in not_kept.most_common())
         log.info("Open postings: %d of %d jobs kept%s; the provider's %d sources include %d that "
-                 "name no page", len(batch) - not_kept.total(), len(batch),
-                 f" (not kept: {reasons})" if reasons else "", len(reply.sources),
-                 sum(names_no_page(source) for source in reply.sources))
-        if reply.sources:
-            none_named = all(names_no_page(source) for source in reply.sources)
+                 "name no page; its searches listed %d pages", len(batch) - not_kept.total(),
+                 len(batch), f" (not kept: {reasons})" if reasons else "", len(reply.sources),
+                 sum(names_no_page(source) for source in reply.sources),
+                 len(reply.search_results))
+        pages = [*reply.sources, *reply.search_results]
+        if pages or urls_named(reply.text):
+            # A provider that searched and named addresses but listed no page at all can confirm
+            # none of them, like one whose sources are only its own links (ChatGPT's plan before
+            # it was asked for its searches' pages: 0 of 36 kept in eight look-ups).
+            none_named = all(names_no_page(page) for page in pages)
             _remember_sources(client, name_pages=not none_named)
             if none_named:
                 left = len(indexes) - start - len(batch)
@@ -328,6 +334,11 @@ def find_postings(client: AIClient, groups: list[JobGroup], indexes: list[int], 
                 notify(NO_PAGES_NOTE)
                 break
     return found
+
+
+def urls_named(text: str) -> bool:
+    """The answer names at least one web address."""
+    return bool(re.search(r"https?://", text))
 
 
 def _look_up(client: AIClient, lines: list[str], jobs: int,
@@ -342,7 +353,9 @@ def _look_up(client: AIClient, lines: list[str], jobs: int,
             reply = ResearchReply(stored["text"], [Source(**s) for s in stored["sources"]],
                                   Usage(**stored["usage"]),
                                   [Citation(**c) for c in stored["citations"]]
-                                  if stored.get("citations") is not None else None)
+                                  if stored.get("citations") is not None else None,
+                                  search_results=[Source(**s) for s in
+                                                  stored.get("search_results") or []])
         except (KeyError, TypeError):
             research_cache.pop(key)
             reply = None
@@ -354,7 +367,7 @@ def _look_up(client: AIClient, lines: list[str], jobs: int,
             return None, Postings(jobs=[])  # an answer from memory is a guess
         if research_cache is not None:
             research_cache[key] = asdict(reply)
-    if not re.search(r"https?://", reply.text):
+    if not urls_named(reply.text):
         return reply, Postings(jobs=[])
     answer = client.generate(Postings, step="job_places", system=STRUCTURE_SYSTEM,
                              prompt="Jobs (ID | title | company | country | place | link | ad):\n"

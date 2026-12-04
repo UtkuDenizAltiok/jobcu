@@ -116,23 +116,34 @@ class OpenAIAdapter(ProviderAdapter):
         if effort:
             # Web search needs at least "low" reasoning where a model has reasoning at all.
             extra["reasoning"] = {"effort": "low" if effort == "minimal" else effort}
+        request = dict(
+            model=model,
+            instructions=system,
+            input=prompt,
+            tools=[{"type": "web_search"}],
+            max_tool_calls=max_searches,
+            max_output_tokens=max_output_tokens,
+            store=False,
+            **extra,
+        )
         try:
-            response = self._create(**self._shape(dict(
-                model=model,
-                instructions=system,
-                input=prompt,
-                tools=[{"type": "web_search"}],
-                max_tool_calls=max_searches,
-                max_output_tokens=max_output_tokens,
-                store=False,
-                **extra,
-            )))
+            response = self._create(**self._shape(self._with_search_results(request)))
         except Exception as exc:
-            raise self._translate(exc) from exc
-        sources, searches = [], 0
+            error = self._translate(exc)
+            if not (isinstance(error, AIBadRequest) and self._lists_search_results
+                    and "include" in str(error.detail).lower()):
+                raise error from exc
+            # A service that won't list its searches' pages still answers without them.
+            self._lists_search_results = False
+            try:
+                response = self._create(**self._shape(request))
+            except Exception as again:
+                raise self._translate(again) from again
+        sources, found, searches = [], [], 0
         for item in response.output:
             if getattr(item, "type", "") == "web_search_call":
                 searches += 1
+                found.extend(_pages_found(item))
             for part in getattr(item, "content", None) or []:
                 for annotation in getattr(part, "annotations", None) or []:
                     url = getattr(annotation, "url", None)
@@ -144,7 +155,18 @@ class OpenAIAdapter(ProviderAdapter):
             text=response.output_text,
             sources=unique_sources(sources),
             usage=usage,
+            search_results=unique_sources(found),
         )
+
+    # Asks the web search to list every page it returned (OpenAI's `include` option), so an
+    # address the answer names without citing it can still be confirmed as a page the search
+    # found (ChatGPT plan, 2026-12-04: 36 open postings named in plain text, none cited, none
+    # kept). Turned off for this adapter if the service refuses the option.
+    _lists_search_results = True
+
+    def _with_search_results(self, request: dict) -> dict:
+        return ({**request, "include": [SEARCH_RESULTS]} if self._lists_search_results
+                else request)
 
     def list_models(self) -> list[str]:
         return list_openai_style_models(self._client())
@@ -195,6 +217,24 @@ class OpenAIAdapter(ProviderAdapter):
         error = AIInvalidOutput("The AI provider's answer stream ended without a final answer.")
         error.usage = Usage(unreported_requests=int(began))
         raise error
+
+
+SEARCH_RESULTS = "web_search_call.action.sources"
+
+
+def _pages_found(item) -> list[Source]:
+    """The pages one web search call returned, where the service lists them."""
+    action = getattr(item, "action", None)
+    found = getattr(action, "sources", None)
+    if found is None and isinstance(action, dict):
+        found = action.get("sources")
+    pages = []
+    for page in found or []:
+        url = page.get("url") if isinstance(page, dict) else getattr(page, "url", None)
+        if isinstance(url, str) and url.startswith(("https://", "http://")):
+            title = page.get("title") if isinstance(page, dict) else getattr(page, "title", "")
+            pages.append(Source(url, title if isinstance(title, str) else ""))
+    return pages
 
 
 def _response_usage(response, *, searches: int = 0) -> Usage:
