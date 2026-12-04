@@ -70,7 +70,11 @@ happens before a new search is created or source collection begins, including wi
    .de or .com address, an Oracle host's site names, an Eightfold company's list on its own host
    or Eightfold's): a list known under one address is neither learned nor read again under
    another, and the directory's entry wins.
-   So the employers read keep up with lists that move and with new employers, for free and
+   A newly found list is kept only when it is the named employer's: its address carries a
+   distinctive word of the name or its initials, or its jobs (company, title or text) name it
+   (`employers.named_in_address`, `named_in_texts`); the person's AI once gave an HR software
+   maker's own careers page for the start-up it named, whose jobs would have shown under the
+   wrong employer. So the employers read keep up with lists that move and with new employers, for free and
    without anyone updating the directory. On systems whose one answer lists every job (Workday's
    first page with its country filter, Greenhouse, Lever, Ashby, Workable, Teamtailor, Recruitee,
    Personio, Pinpoint) every directory employer is asked, also one not known to hire in the countries
