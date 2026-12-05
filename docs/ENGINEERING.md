@@ -121,6 +121,8 @@ happens before a new search is created or source collection begins, including wi
    places in a country the person didn't search leaves as in another country, its card saying
    where the ad is (`jobplace.found_elsewhere`: a country code and towns outside the listed
    country, both).
+   The quick check reports every workplace an ad's title or opening offers when it names one
+   besides the job site's town ("Standorte: Kassel oder Kiel"), the job site's own among them.
    A job whose ad (or the ad found online) names several workplaces far apart ("Bristol,
    Filton or Derby") is checked at each one (`travel.job_sites`: one view per town, up to four,
    with its own journey): it fits a condition about places when one of them does, and its card

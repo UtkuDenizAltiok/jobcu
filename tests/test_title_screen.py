@@ -327,3 +327,28 @@ def test_a_batch_of_titles_has_room_for_a_model_that_thinks_about_each_title():
     assert asked == [relevance.TITLE_ANSWER_TOKENS]
     assert with_thinking_room(asked[0], "low") - THINKING_ROOM["low"] >= 4000
     assert with_thinking_room(asked[0], "low") >= 5222 + 2000
+
+
+def test_an_ad_offering_several_workplaces_gets_them_all_besides_the_job_sites_town():
+    # 2026-12-04: an ad said "Standorte: Soest oder Teningen" and its job site gave only the
+    # second; one AI reported nothing for it, and the job was measured from that town alone and
+    # ruled out, while it fitted from the other.
+    from jobcu.dedupe import JobGroup
+
+    group = JobGroup(copies=[FoundJob(
+        source="board", source_job_id="1", url="https://jobs.test/1",
+        title="Hardware Developer (m/w/d)", company="Fictional Power GmbH",
+        location_text="Kiel", country="DE",
+        description="Standorte: Kassel oder Kiel. You develop power supplies. " * 5)])
+
+    class Client:
+        parallel_requests = 1
+
+        def generate(self, output, **request):
+            assert "Standorte: Kassel oder Kiel" in request["system"]
+            return output.model_validate({"clearly_unrelated": [], "places": [
+                {"id": "J0", "places": ["Kassel", "Kiel"],
+                 "ad_words": "Standorte: Kassel oder Kiel"}]})
+
+    found = relevance.quick_pass(Client(), Profile.model_validate(PROFILE), [group], [0])
+    assert found.places == {0: ["Kassel", "Kiel"]}
