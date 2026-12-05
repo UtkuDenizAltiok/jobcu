@@ -67,7 +67,9 @@ def populated(temporary_data_dir):
         conn.execute("INSERT INTO search_words_written VALUES "
                      "('documents','en','job_title','Staff Nurse','2026-10-09')")
         conn.execute("INSERT INTO search_word_yield VALUES "
-                     "(7,'Staff Nurse','en','job_title',3,1,2,2,1,0,82)")
+                     "(7,'Staff Nurse','en','job_title',3,1,2,2,1,0,82,'documents','GB')")
+        conn.execute("INSERT INTO search_words_learned VALUES "
+                     "('documents','GB','en','job_title','Ward Sister','dropped','2026-10-09')")
         conn.execute("INSERT INTO ai_usage (search_id,step,provider,model,input_tokens,"
                      "output_tokens,cached_input_tokens,reasoning_tokens,web_searches) "
                      "VALUES (7,'scoring','openai_compatible','fictional-model',100,20,0,0,0)")

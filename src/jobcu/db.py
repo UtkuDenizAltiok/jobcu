@@ -371,6 +371,23 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (search_id, word, language)
     );
     """,
+    # 32: Which documents and countries a search's word rows are of, and the words Jobcu dropped
+    # or added for those documents and countries because of what they found
+    # (keywords.learned_words).
+    """
+    ALTER TABLE search_word_yield ADD COLUMN identity TEXT;
+    ALTER TABLE search_word_yield ADD COLUMN countries TEXT;
+    CREATE TABLE search_words_learned (
+        identity TEXT NOT NULL,
+        countries TEXT NOT NULL,
+        language TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        text TEXT NOT NULL,
+        status TEXT NOT NULL,
+        decided_at TEXT NOT NULL,
+        PRIMARY KEY (identity, countries, language, text)
+    );
+    """,
 ]
 
 
