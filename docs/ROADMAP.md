@@ -7,6 +7,19 @@ done. Implementation details belong in pull requests; current behavior is descri
 
 ## Recently completed (October to December 2026)
 
+- A job whose ad offers several workplaces ("Standorte: Kassel oder Kiel") is checked at each one,
+  the job site's town among them, and fits when one of them does: a power-electronics job measured
+  only at its job site's town had been ruled out though it fitted from the other.
+- A job site's map point outside the town its ad names, with no public transport journey from it,
+  is measured from the town's centre instead; only a town with no journey rules a job out (a job
+  39 minutes by train from a qualifying city had been ruled out from its point).
+- One ad for several towns written two ways on two sites (every town on one, the first and a count
+  of the others on the other) is one job, scored once.
+- A batch of career titles has room for the model's thinking about each title, so batches aren't
+  cut off and asked again.
+- A Workday server whose human check lasts half an hour is asked again in the same search, ten and
+  thirty minutes after its first refusal, one request each time (89 of 203 companies' lists had
+  stayed unread in one search).
 - Search words learn from what they found: a word that found no job at all in each of the last
   three searches of the same documents and countries is replaced by words the person's AI writes,
   shown the words that found good jobs; a dropped word never comes back for those documents and
