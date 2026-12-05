@@ -19,7 +19,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 
 from jobcu import db
-from jobcu.keywords import SearchTerm
+from jobcu.keywords import SearchTerm, country_key
 from jobcu.sources.matching import prepared, prepared_term_matches
 from jobcu.text import normalise
 
@@ -111,17 +111,20 @@ def summarise(groups: list, scores: dict[int, int | None], shown: Iterable[int],
     return rows
 
 
-def save(search_id: int, rows: list[dict]) -> None:
-    """Keeps a search's rows, replacing any it had (a re-decided search counts again)."""
+def save(search_id: int, rows: list[dict], *, identity: str | None = None,
+         countries: list[str] | None = None) -> None:
+    """Keeps a search's rows, replacing any it had (a re-decided search counts again), with the
+    documents (`identity`) and countries its words were for."""
     with db.connect() as conn:
         conn.execute("DELETE FROM search_word_yield WHERE search_id = ?", (search_id,))
         conn.executemany(
             "INSERT OR REPLACE INTO search_word_yield (search_id, word, language, kind, jobs, "
-            "only_this, scored, shown, good, good_only_this, best) VALUES "
-            "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "only_this, scored, shown, good, good_only_this, best, identity, countries) VALUES "
+            "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [(search_id, row["word"], row["language"], row["kind"], row["jobs"],
               row["only_this"], row["scored"], row["shown"], row["good"],
-              row["good_only_this"], row["best"]) for row in rows])
+              row["good_only_this"], row["best"], identity, country_key(countries))
+             for row in rows])
 
 
 def of_search(search_id: int) -> list[dict]:

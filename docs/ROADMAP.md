@@ -7,6 +7,11 @@ done. Implementation details belong in pull requests; current behavior is descri
 
 ## Recently completed (October to December 2026)
 
+- Search words learn from what they found: a word that found no job at all in each of the last
+  three searches of the same documents and countries is replaced by words the person's AI writes,
+  shown the words that found good jobs; a dropped word never comes back for those documents and
+  countries, and the new words are judged like the others. On one real Germany search, 13 of one
+  AI's 75 words found no ad within 24 hours.
 - Each ad now notes the search words that brought it (the words of the job-site requests that
   returned it, or the words a list read whole matches), and every search keeps, per word, the jobs
   it brought, those no other word brought, and the good ones: the first step towards search words

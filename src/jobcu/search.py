@@ -56,7 +56,13 @@ from jobcu.documents import DocumentError
 from jobcu.filters import REASONS, apply_rules, fails_a_condition, leaves_for_job_type
 from jobcu.freshness import window_start
 from jobcu.keystore import KeyStore
-from jobcu.keywords import SearchTerm, generate_search_words_reusing, with_earlier_words
+from jobcu.keywords import (
+    LEARN_SEARCHES,
+    SearchTerm,
+    generate_search_words_reusing,
+    learned_words,
+    with_earlier_words,
+)
 from jobcu.location import (
     ConditionEdit,
     LocationPlan,
@@ -626,8 +632,12 @@ def run_search(run: SearchRun) -> None:
             cv_text, cover_letter_text, run.form.about_you, run.form.location_text,
         ),
     )
-    terms, earlier = with_earlier_words(
-        documents_key(cv_text, cover_letter_text, run.form.about_you), terms, languages)
+    identity = documents_key(cv_text, cover_letter_text, run.form.about_you)
+    terms, earlier = with_earlier_words(identity, terms, languages)
+    terms, dropped, added = learned_words(client, identity, terms, languages, plan.countries,
+                                          profile)
+    # What each word brings is kept for these documents and countries (_note_word_yield).
+    run.set_result("search_words_for", {"identity": identity, "countries": plan.countries})
     run.set_result("search_words", [term.model_dump() for term in terms])
     run.set_result("languages", [{"code": c, "name": LANGUAGE_NAMES[c]} for c in languages])
     run.set_result("country_names", names)
@@ -636,6 +646,11 @@ def run_search(run: SearchRun) -> None:
         detail += " · Using saved search words"
     if earlier:
         detail += f" · {earlier} kept from earlier readings of your documents"
+    if added:
+        detail += f" · {len(added)} new in place of words that found nothing lately"
+        run.note(f"Search words: {len(dropped)} that found no job in your last "
+                 f"{LEARN_SEARCHES} searches were replaced by {len(added)} your AI suggested "
+                 f"({', '.join(added[:6])}{'…' if len(added) > 6 else ''}).")
     run.update("search_words", "done", detail)
     checkpoint()
 
@@ -1865,7 +1880,9 @@ def _note_word_yield(run, groups, job_pool, shown: list[int]) -> None:
         terms = [SearchTerm.model_validate(term) for term in run.result.get("search_words", [])]
         scores = {index: (job.scored or {}).get("score")
                   for index, job in enumerate(job_pool.jobs) if job.scored is not None}
-        wordyield.save(run.id, wordyield.summarise(groups, scores, shown, terms))
+        meant = run.result.get("search_words_for") or {}
+        wordyield.save(run.id, wordyield.summarise(groups, scores, shown, terms),
+                       identity=meant.get("identity"), countries=meant.get("countries"))
     except Exception:
         log.exception("What the search words brought couldn't be saved")
 

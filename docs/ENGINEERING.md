@@ -57,7 +57,13 @@ happens before a new search is created or source collection begins, including wi
    also its text) matches. When the cards are made, every search word gets a row of what it
    brought (`wordyield.summarise`, table `search_word_yield`: jobs, jobs no other word brought,
    shown, good at 70 or more, best score), so words that find good jobs can be told from words
-   that find none; noting them never costs a source its ads. The employers' own career sites that job sites'
+   that find none; noting them never costs a source its ads. The rows keep the documents and
+   countries the words were for, and a word that found no job at all in each of the last three
+   searches of the same documents and countries is replaced by words the person's AI writes,
+   shown the words that found good jobs (`keywords.learned_words`, table
+   `search_words_learned`): a dropped word stays out for those documents and countries, the
+   words added are judged like the others, and an AI answer that fails or adds nothing new
+   changes nothing. The employers' own career sites that job sites'
    copies link to (a Workday, Oracle, Greenhouse, SmartRecruiters, Pinpoint or SuccessFactors
    address of the job) and that Jobcu doesn't read yet are checked beside the later steps, the most linked
    first, at most twelve a search, on the readers the person uses (one whose site's terms restrict
@@ -611,7 +617,7 @@ CLAUDE.md imports it), LICENSE and Python/tool configuration.
 | Search preparation | `preparation.py`; bounded private reuse of exact-input location readings, search-word groups and verified reference-city facts, excluding other research, scores and journeys. |
 | Search coordination | `search.py`, `search_api.py`, `pipeline.py`, `pool.py`; progress, collection, decisions, cards and condition reapplication. |
 | Places/criteria | `countries.py`, `location.py`, `reference_places.py`, `reference_sources.py`, `reference_tables.py`, `places.py`, `placenames.py`, `travel.py`; supported geography, query interpretation, finite reference-city evidence, exact table calculations and measurements. |
-| Discovery | `keywords.py`, `wordyield.py`, `employers.py`; multilingual words and what each brought in each search (`search_word_yield`), employers the person's AI finds every few weeks (a country's short answer, under `employers.SHORT_ANSWER` names, is asked once more for employers not yet named; also those whose careers page lists jobs as plain links: `listpages.recognise` finds the links' shape, kept when a job page carries job data), and employers' career sites learned from the links of each search's jobs. |
+| Discovery | `keywords.py`, `wordyield.py`, `employers.py`; multilingual words, what each brought in each search (`search_word_yield`) and words replaced when they found nothing in three searches (`search_words_learned`), employers the person's AI finds every few weeks (a country's short answer, under `employers.SHORT_ANSWER` names, is asked once more for employers not yet named; also those whose careers page lists jobs as plain links: `listpages.recognise` finds the links' shape, kept when a job page carries job data), and employers' career sites learned from the links of each search's jobs. |
 | Evidence/matching | `text.py`, `jobposting.py`, `jobpage.py` (job pages without job data, read as text), `dedupe.py`, `filters.py`, `freshness.py`, `listmemory.py`, `relevance.py`, `jobplace.py`, `requirements.py`, `recheck.py`, `scoring.py`; text extraction, filtering, dates (also from a job's first sight on its employer's list), research, grounded requirements, saved-ad recovery and fit. |
 | Results/evaluation | `applications.py`, `applylink.py`, `employerpostings.py`, `livepostings.py`, `vacancy_evidence.py`, `jobidentity.py`, `jobstore.py`, `quality.py`, `quality_api.py`; application routes, apply links found on a click, employers' own postings of board-only jobs, verified original facts, remembered jobs, saved results and independent score checks. |
 | Private comparison capture | `review_capture.py`; explicitly armed one-run document/candidate/request/response evidence outside Git, without searches, timers or paid replay. `source_answers.py` keeps the job sites' answers for a twin search and gives them to it. |
