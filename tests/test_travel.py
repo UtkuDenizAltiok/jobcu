@@ -1613,3 +1613,13 @@ def test_a_map_point_with_a_journey_is_not_measured_again_from_the_town():
     condition, job = measured_from_a_map_point(reply, centre.latitude, centre.longitude)
     assert condition_fit(condition, job) == "yes"
     assert set(reply.origins) == {(centre.latitude, centre.longitude)}
+
+
+def test_a_job_whose_ad_offers_another_workplace_than_its_job_site_fits_from_that_one():
+    # The job site gives Kiel; the ad offers "Kassel oder Kiel": each workplace is checked.
+    condition = Condition(text="within 30 km of Kassel", understood_as="Within 30 km of Kassel",
+                          status="applied", kind="near", max_km=30,
+                          anchor=Anchor(named=[TownRef(name="Kassel", country="DE")]))
+    job = several(["Kassel", "Kiel"], location="Kiel")
+    assert [site.site for site in travel.job_sites(job)] == ["Kassel", "Kiel"]
+    assert condition_fit(condition, job) == "yes"
