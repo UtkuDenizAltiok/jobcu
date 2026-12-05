@@ -86,7 +86,10 @@ happens before a new search is created or source collection begins, including wi
    Personio, Pinpoint) every directory employer is asked, also one not known to hire in the countries
    searched: an employer that starts hiring there is read from that day on. Systems read country
    by country ask only employers known there. Career-title screening rejects only explicitly
-   unrelated titles; unseen titles survive its preliminary request bound. SuccessFactors sites,
+   unrelated titles; unseen titles survive its preliminary request bound. Each batch of 150
+   titles gets room for the model's thinking about every title besides its answer
+   (`relevance.TITLE_ANSWER_TOKENS` on top of the effort's thinking room), so a batch isn't cut
+   off and asked again. SuccessFactors sites,
    job sitemaps and employers' own list pages (`listpages.py`: a list page and the pattern of
    its job pages' addresses; a list whose page buttons have no addresses names its page
    parameter, `"pages": "page"`, and is read page by page while each brings new jobs; a link
@@ -365,7 +368,11 @@ Only cities whose looked-up fact qualifies are destinations a job can fit throug
 them fits, the cities in reach whose fact is still unknown are measured too (Google Maps only,
 never an AI guess; nearest first, the same twice-the-limit stop): one over the limit can't make
 the job fit whatever its fact, so a job over the limit from every candidate city is decided now,
-and one within the limit keeps it waiting, named on its card.
+and one within the limit keeps it waiting, named on its card. A job site's map point can lie
+outside the town its ad names, where nothing stops (Adzuna's points 2-10 km out of town): when
+Google Maps finds no journey at all from such a point, the centre of the named town is measured
+instead, city by city as from any town (`TravelMeter._from_named_towns`, `travel.measured_from`),
+and only a town with no journey rules the job out.
 
 ## AI providers, usage and recovery
 
