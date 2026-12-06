@@ -7,6 +7,13 @@ done. Implementation details belong in pull requests; current behavior is descri
 
 ## Recently completed (October to December 2026)
 
+- A Claude Pro, Max or Ultra plan can stand in for an API key, through the person's own Claude
+  Code (the one route Anthropic allows another program): every AI step, web research included,
+  runs on the plan, and nothing can cost money. Jobcu refuses a pay-per-use sign-in, any run that
+  would use an API key or fast mode, and Fable models (which can bill usage credits on a plan),
+  stops at the plan's limit until it resets, and pauses before the limit when the account's extra
+  usage is on. Settings says what is missing until Claude Code is installed and signed in, and
+  shows the plan's usage.
 - A job whose ad offers several workplaces ("Standorte: Kassel oder Kiel") is checked at each one,
   the job site's town among them, and fits when one of them does: a power-electronics job measured
   only at its job site's town had been ruled out though it fitted from the other.

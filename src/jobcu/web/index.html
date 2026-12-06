@@ -122,7 +122,7 @@
         </div>
         <p class="status problem" id="search-error" role="alert" hidden></p>
         <div class="plan-limit" id="plan-limit" role="alert" hidden>
-          <p class="plan-limit-head">ChatGPT · Usage limit reached</p>
+          <p class="plan-limit-head" id="plan-limit-head">Usage limit reached</p>
           <p id="plan-limit-text"></p>
           <a class="button" id="plan-limit-manage" target="_blank" rel="noopener noreferrer"
              >Manage usage</a>
@@ -301,7 +301,8 @@
           for help, and check your provider's prices before searching.</p>
         <p class="field-hint">Your API key is saved only on this computer and sent only to its
           provider. After saving it, choose a model and test the connection below. With a ChatGPT
-          Plus or Pro plan, you can choose "ChatGPT plan" and sign in instead: no API key.</p>
+          Plus or Pro plan, you can choose "ChatGPT plan" and sign in instead, and with a Claude
+          Pro, Max or Ultra plan "Claude plan": no API key.</p>
 
         <div class="recommended" id="recommended-setup">
           <h3>Recommended setup</h3>
@@ -352,6 +353,38 @@
             <p class="status" id="chatgpt-status" role="status" hidden></p>
           </div>
 
+          <div class="plan-panel" id="claude-plan" hidden>
+            <h3>Use your Claude plan</h3>
+            <p class="muted">Jobcu's AI requests then run in Claude Code on this computer, signed
+              in with your Claude Pro, Max or Ultra plan, instead of a paid API key, also for
+              looking things up on the web. Jobcu never sees your Claude sign-in. It uses only
+              models your plan includes (Opus, Sonnet and Haiku), never fast mode, and stops at
+              your plan's usage limits until they reset. To be sure nothing is ever paid, keep
+              extra usage off in
+              <a data-claude-usage target="_blank" rel="noopener noreferrer">Claude's usage
+                settings</a>.
+              <a data-claude-help target="_blank" rel="noopener noreferrer">Learn more</a></p>
+            <p class="field-hint" id="claude-account" role="status"></p>
+            <ol class="plan-steps" id="claude-steps" hidden>
+              <li>Install Claude Code on this computer with
+                <a data-claude-install target="_blank" rel="noopener noreferrer">Anthropic's
+                  installer</a>.</li>
+              <li>Open a terminal, type <code id="claude-sign-in-command">claude auth login</code>
+                and press Enter. Sign in with your Claude account on the page that opens in your
+                browser.</li>
+              <li>Come back here and choose Check again.</li>
+            </ol>
+            <p class="field-hint" id="claude-usage" hidden></p>
+            <p class="status problem" id="claude-extra-usage" hidden>Extra usage is on in your
+              Claude account, so Claude could charge you once your plan's limit is reached. Jobcu
+              stops before that, which leaves the end of your plan unused. Turn extra usage off
+              in Claude's usage settings to let Jobcu use your whole plan, at no cost.</p>
+            <div class="actions">
+              <button type="button" class="secondary" id="claude-check">Check again</button>
+            </div>
+            <p class="status" id="claude-status" role="status" hidden></p>
+          </div>
+
           <div class="field" id="base-url-field" hidden>
             <label for="base-url">Provider address</label>
             <input id="base-url" type="text" spellcheck="false" autocomplete="off"
@@ -375,6 +408,9 @@
             <small class="muted" id="model-hint" hidden></small>
             <p class="plan-in-use" id="chatgpt-in-use" hidden>Using ChatGPT plan ·
               <a data-chatgpt-usage target="_blank"
+                 rel="noopener noreferrer">Manage usage</a></p>
+            <p class="plan-in-use" id="claude-in-use" hidden>Using Claude plan ·
+              <a data-claude-usage target="_blank"
                  rel="noopener noreferrer">Manage usage</a></p>
           </div>
 
@@ -573,10 +609,14 @@
           so the cost is an estimate before account allowances, tax and other service fees.
           Missing usage or prices makes it incomplete; it is not your provider's bill.</p>
         <p id="usage-month" class="usage-total">—</p>
-        <p class="field-hint" id="usage-plan" hidden>Requests on your ChatGPT plan cost no money
-          here. View and manage your ChatGPT usage:
-          <a data-chatgpt-usage target="_blank"
-             rel="noopener noreferrer">Manage usage</a></p>
+        <p class="field-hint" id="usage-plan" hidden>Requests on your subscription plan cost no
+          money here.
+          <span id="usage-plan-chatgpt" hidden>View and manage your ChatGPT usage:
+            <a data-chatgpt-usage target="_blank" rel="noopener noreferrer">Manage usage</a>.
+          </span>
+          <span id="usage-plan-claude" hidden>View your Claude plan's usage:
+            <a data-claude-usage target="_blank" rel="noopener noreferrer">Claude's usage
+              settings</a>.</span></p>
         <div id="usage-extra"></div>
         <ul class="usage-list" id="usage-models"></ul>
         <p class="muted" id="usage-last"></p>

@@ -6,6 +6,8 @@ from jobcu.ai.anthropic_adapter import AnthropicAdapter
 from jobcu.ai.base import ProviderAdapter
 from jobcu.ai.chatgpt_account import ChatGPTAccount
 from jobcu.ai.chatgpt_adapter import ChatGPTPlanAdapter
+from jobcu.ai.claude_code import ClaudeCode, plan_model_problem
+from jobcu.ai.claude_plan_adapter import ClaudePlanAdapter
 from jobcu.ai.compatible_adapter import (
     CompatibleAdapter,
     CompatibleMessagesAdapter,
@@ -47,6 +49,8 @@ PROVIDERS: dict[str, ProviderInfo] = {
         ),
         ProviderInfo("chatgpt", "ChatGPT plan (your subscription)", ChatGPTPlanAdapter,
                      key_page=""),
+        ProviderInfo("claude", "Claude plan (your subscription)", ClaudePlanAdapter,
+                     key_page=""),
         ProviderInfo(
             "gemini", "Google (Gemini)", GeminiAdapter,
             key_page="https://aistudio.google.com/apikey",
@@ -77,6 +81,10 @@ PROVIDERS: dict[str, ProviderInfo] = {
 def setup_problem(provider: str, key: str, ai: AISettings) -> str | None:
     """What the person still has to do before this provider can answer, or None."""
     info = PROVIDERS[provider]
+    if provider == "claude":
+        models = [model for model in (ai.model, ai.reasoning_model) if model.strip()]
+        return ClaudeCode().problem() or next(
+            (problem for model in models if (problem := plan_model_problem(model))), None)
     if info.plan:
         return ChatGPTAccount().problem()
     if not key and not info.key_optional:

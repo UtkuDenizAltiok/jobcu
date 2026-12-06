@@ -16,12 +16,13 @@ from jobcu.paths import ensure_data_dir
 
 SETTINGS_FILENAME = "settings.json"
 
-ProviderId = Literal["anthropic", "chatgpt", "gemini", "openai", "openrouter", "mimo",
+ProviderId = Literal["anthropic", "chatgpt", "claude", "gemini", "openai", "openrouter", "mimo",
                      "openai_compatible"]
 # Providers that run on the person's own subscription plan, not a paid API key ("My AI plans",
 # the owner's choice, 2026-12-02): they cost no money, so no price, spending limit or free
 # allowance applies to them, and every AI step stays on the plan, online research included.
-PLAN_PROVIDERS = frozenset({"chatgpt"})
+# "chatgpt" signs in with ChatGPT; "claude" runs the person's own Claude Code.
+PLAN_PROVIDERS = frozenset({"chatgpt", "claude"})
 Effort = Literal["minimal", "low", "medium", "high"]
 CompatibleProtocol = Literal["chat_completions", "responses", "messages"]
 CompatibleReasoning = Literal["effort", "thinking", "provider_default"]

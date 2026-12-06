@@ -59,6 +59,10 @@ Open **Settings → AI provider** and read the message under **Test connection**
 - If you configured a separate online research provider, its key/model are independent of the
   main connection. Use **Test research connection** for ordinary generation; actual online
   search access remains a separate capability. Saving settings makes no provider request.
+- For **Claude plan**, the panel says what is missing. Install Claude Code with Anthropic's
+  installer, or update it with `claude update` in a terminal; sign in with `claude auth login`;
+  then click **Check again**. If it says Claude Code is set up to pay per use, it is signed in
+  to a Claude Console account: run `claude auth login` and sign in with your Claude account.
 
 After correcting setup, click **Test connection** again. This can use provider allowance or
 paid credit. See [Set up your keys](getting-your-keys.md) for the full setup steps.
