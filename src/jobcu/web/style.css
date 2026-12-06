@@ -530,6 +530,23 @@ button.chatgpt-button:hover {
   color: var(--text-muted);
 }
 
+/* The Claude plan's steps: Claude Code is installed and signed in outside Jobcu. */
+.plan-steps {
+  margin: 8px 0;
+  padding-left: 22px;
+}
+
+.plan-steps li {
+  margin: 4px 0;
+}
+
+.plan-steps code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface);
+  user-select: all;
+}
+
 .plan-limit {
   margin-top: 12px;
   padding: 12px 14px;

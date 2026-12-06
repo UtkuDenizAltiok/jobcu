@@ -19,7 +19,8 @@ You need an internet connection, your CV, a cover letter, and access to an AI se
 choice. An **API key** is a secret code from that service which lets Jobcu use your account.
 [The setup guide](docs/guides/getting-your-keys.md) explains how to get and enter one. With a
 ChatGPT Plus or Pro plan you can [sign in with ChatGPT](docs/guides/getting-your-keys.md#use-your-chatgpt-plan-instead-of-a-key)
-instead, and Jobcu uses your plan's included usage.
+instead, and with a Claude Pro, Max or Ultra plan you can [use Claude Code](docs/guides/getting-your-keys.md#use-your-claude-plan-instead-of-a-key);
+Jobcu then uses your plan's included usage.
 
 1. **Open Jobcu.** Open your Jobcu folder and double-click **Start Jobcu.command** on Mac or
    **Start Jobcu.bat** on Windows. A text window opens, followed by the Jobcu page in your

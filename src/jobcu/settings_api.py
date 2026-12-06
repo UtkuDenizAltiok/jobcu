@@ -13,6 +13,7 @@ from jobcu import db, travel
 from jobcu.ai import budgets
 from jobcu.ai.base import AIError
 from jobcu.ai.chatgpt_account import ChatGPTAccount
+from jobcu.ai.claude_code import ClaudeCode
 from jobcu.ai.client import AIClient, check_research_setup, check_setup
 from jobcu.ai.providers import PROVIDERS, configured_adapter, setup_problem
 from jobcu.ai.usage import ModelUsage, UsageLog, estimate_cost, free_allowances, total_tokens
@@ -87,6 +88,8 @@ def get_settings() -> dict:
             for info in PROVIDERS.values()
         ],
         "chatgpt": ChatGPTAccount().status(),
+        # The last check of Claude Code, if any: Settings loads often, and a check starts it.
+        "claude": ClaudeCode.cached_status(),
         "job_site_keys": [
             {**_key_status(keys, name), "label": label,
              "key_page": jsearch.KEY_PAGE if name == jsearch.KEY_API_KEY else None}

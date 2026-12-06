@@ -417,6 +417,37 @@ web-search shares, and online research stays on the plan: a plan provider never 
 research provider, so no step mixes a plan with a paid key. A second registration of the same
 ChatGPT account replaces the first (whose access is revoked), so each account is listed once.
 
+The Claude plan (`ai/claude_code.py`, `ai/claude_plan_adapter.py`) runs the person's own,
+unmodified Claude Code: Anthropic lets no app sign in to Claude or use a plan's credentials, but
+an end user signing in to the unmodified Claude Code binary with their own subscription is
+allowed, also where another program runs it, and `claude -p` signed in with a plan draws from the
+plan's limits (Anthropic's "Legal and compliance" page and its help article on the Agent SDK with
+a Claude plan, read 2026-12-02 and 2026-12-06). Jobcu finds `claude` on the PATH or where
+Anthropic's installer puts it (a Windows npm shim is refused: cmd.exe can change arguments), never
+installs, changes or ships it, and never reads its sign-in; the person installs it and signs in
+through Claude Code's own `claude auth login`, and Settings checks it without an AI request
+(`--version`, `auth status`, and `/usage` for the plan's meters and whether extra usage is on;
+`claude_api.py`). Each request is one run, `claude -p` with `stream-json` output, Jobcu's
+instructions from a file in place of Claude Code's own (`--system-prompt-file`), the prompt on
+standard input, an empty folder, none of the person's settings files, MCP servers, connectors,
+skills, memory files or saved history, and refused tools never asked about (`--setting-sources ""
+--strict-mcp-config --disable-slash-commands --no-session-persistence --permission-mode
+dontAsk`). Structured answers get no tools and Claude Code's checked schema answer
+(`--json-schema`, `structured_output`); research gets web search and web fetch only, the
+request's search budget also as Claude Code's own cap (`CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION`),
+and every page a search returned or fetch read counts as its source (citations: none). Nothing is
+paid: the run's environment loses every `ANTHROPIC_*` and `CLAUDE_*` variable except Claude
+Code's own folder, the plan's own token and what reaching Anthropic needs, and looks up Anthropic
+profiles in an empty folder; a sign-in other than a claude.ai login or the plan's token is refused;
+a run whose `init` event names any API key source or fast mode is stopped; Fable models and
+`[1m]` names are never sent (on some plans Fable bills usage credits, which `claude -p` does
+without asking), and fast mode stays off (it always bills credits). A `rate_limit_event` that
+rejects, or Claude Code's "hit your ... limit", is an `AIPlanLimit` that also holds back every
+later run until the reset; a warning near the limit while extra usage is on keeps that answer and
+pauses until the reset, before Claude could bill credits; a request already counted as extra usage
+stops the run at once. An "authentication failed" while Claude Code still reports a plan sign-in
+(another Claude Code renewing it) is asked again; one without a sign-in says how to sign in.
+
 Google Flex is an explicit choice for the same Gemini model at half the token price.
 A request Google refuses for capacity before accepting work (a 503 "high demand", or in background
 mode an interaction that fails at once without generating anything) is retried with backoff (30 s,
@@ -621,7 +652,7 @@ CLAUDE.md imports it), LICENSE and Python/tool configuration.
 | Area | Modules and purpose |
 |---|---|
 | Startup/server | `launcher.py`, `__main__.py`, `app.py`; local server/browser and request safety. `build.py` fingerprints code to replace an older running version. |
-| Local persistence | `paths.py` locates private data; `keystore.py` stores masked keys; `settings.py`/`settings_api.py` handle settings; `chatgpt_api.py` signs in with ChatGPT for plan usage and receives OpenAI's return; `db.py` owns SQLite migrations; `logs.py` masks keys in private logs; `reset.py` owns deliberate deletion and competing-write protection. |
+| Local persistence | `paths.py` locates private data; `keystore.py` stores masked keys; `settings.py`/`settings_api.py` handle settings; `chatgpt_api.py` signs in with ChatGPT for plan usage and receives OpenAI's return; `claude_api.py` checks the person's own Claude Code for the Claude plan; `db.py` owns SQLite migrations; `logs.py` masks keys in private logs; `reset.py` owns deliberate deletion and competing-write protection. |
 | Documents/profile | `documents.py`, `documents_api.py`, `profile.py`; uploads, text and cached structured profiles. |
 | Search preparation | `preparation.py`; bounded private reuse of exact-input location readings, search-word groups and verified reference-city facts, excluding other research, scores and journeys. |
 | Search coordination | `search.py`, `search_api.py`, `pipeline.py`, `pool.py`; progress, collection, decisions, cards and condition reapplication. |
@@ -630,7 +661,7 @@ CLAUDE.md imports it), LICENSE and Python/tool configuration.
 | Evidence/matching | `text.py`, `jobposting.py`, `jobpage.py` (job pages without job data, read as text), `dedupe.py`, `filters.py`, `freshness.py`, `listmemory.py`, `relevance.py`, `jobplace.py`, `requirements.py`, `recheck.py`, `scoring.py`; text extraction, filtering, dates (also from a job's first sight on its employer's list), research, grounded requirements, saved-ad recovery and fit. |
 | Results/evaluation | `applications.py`, `applylink.py`, `employerpostings.py`, `livepostings.py`, `vacancy_evidence.py`, `jobidentity.py`, `jobstore.py`, `quality.py`, `quality_api.py`; application routes, apply links found on a click, employers' own postings of board-only jobs, verified original facts, remembered jobs, saved results and independent score checks. |
 | Private comparison capture | `review_capture.py`; explicitly armed one-run document/candidate/request/response evidence outside Git, without searches, timers or paid replay. `source_answers.py` keeps the job sites' answers for a twin search and gives them to it. |
-| `ai/` | `client.py` is the sole AI entry point; provider adapters, schemas, errors and token/web usage. `chatgpt_account.py` keeps the ChatGPT sign-in and `chatgpt_adapter.py` uses the person's ChatGPT plan. |
+| `ai/` | `client.py` is the sole AI entry point; provider adapters, schemas, errors and token/web usage. `chatgpt_account.py` keeps the ChatGPT sign-in and `chatgpt_adapter.py` uses the person's ChatGPT plan; `claude_code.py` finds, checks and runs the person's own Claude Code and `claude_plan_adapter.py` uses their Claude plan through it. |
 | `sources/` | Isolated adapters and the registry. `base.py` defines `JobSource`; `http.py` applies polite requests/robots; `budget.py` tracks limits; `matching.py` matches lists; `careers.py` uses the directory; `careerlinks.py` recognizes career hosts. See [SOURCES](SOURCES.md). |
 | `data/` | Public reference assets: `employers.json`, `places.csv.gz`, `villages.csv.gz`, `regions.csv.gz`, `postcodes.csv.gz`, `stations.csv`. User data never belongs here. |
 | `web/` | `index.html`, `app.js`, `style.css`, `favicon.svg`; plain UI, system fonts, no external scripts. |

@@ -89,19 +89,30 @@ function showView() {
 // Search view: setup checklist
 // ---------------------------------------------------------------------------
 
+const PLAN_SETUP = {
+  chatgpt: "Sign in with ChatGPT and pick a model.",
+  claude: "Set up Claude Code with your Claude plan and pick a model.",
+};
+
+/** Whether a plan provider can answer: signed in with ChatGPT, or Claude Code ready. */
+function planReady(providerId) {
+  return providerId === "claude" ? Boolean(state.settings.claude?.ready)
+    : Boolean(state.settings.chatgpt?.plan_allowed);
+}
+
 function renderChecklist() {
   const list = $("setup-checklist");
   const settings = state.settings;
   if (!settings || !state.documents) return;
   const provider = settings.providers.find((p) => p.id === settings.ai.provider);
-  const connected = provider?.plan ? Boolean(settings.chatgpt?.plan_allowed)
+  const connected = provider?.plan ? planReady(provider.id)
     : Boolean(provider && (provider.key.saved || provider.key_optional));
   const aiReady = Boolean(provider && connected
     && settings.ai.model.trim() && (!provider.needs_base_url || settings.ai.base_url.trim()));
   const items = [
     ["Your AI", aiReady,
       aiReady ? `${provider.name} · ${settings.ai.model}` : provider?.plan
-        ? "Sign in with ChatGPT and pick a model." : "Choose a provider, save your key and pick a model.",
+        ? PLAN_SETUP[provider.id] : "Choose a provider, save your key and pick a model.",
       el("a", { class: "button", href: "#/settings", text: "Set up AI" })],
     ...["cv", "cover_letter"].map((kind) => {
       const info = state.documents[kind];
@@ -946,6 +957,10 @@ function showSearch(search) {
   const manage = search.manage_usage;
   $("plan-limit").hidden = !manage;
   if (manage) {
+    const plan = manage.includes("claude.ai") ? "Claude" : manage.includes("chatgpt.com")
+      ? "ChatGPT" : "";
+    $("plan-limit-head").textContent = plan ? `${plan} · Usage limit reached`
+      : "Usage limit reached";
     $("plan-limit-text").textContent = search.error || "";
     $("plan-limit-manage").href = manage;
   }
@@ -1887,7 +1902,8 @@ function renderProviderDetails() {
   $("model-hint").hidden = !provider.model_hint;
   $("model-hint").textContent = provider.model_hint;
   $("ai-key-field").hidden = Boolean(provider.plan);
-  $("chatgpt-plan").hidden = !provider.plan;
+  $("chatgpt-plan").hidden = provider.id !== "chatgpt";
+  $("claude-plan").hidden = provider.id !== "claude";
   // On a plan, online research uses the plan too: never a paid key beside it.
   $("research-provider-field").hidden = Boolean(provider.plan);
   if (provider.plan) {
@@ -1899,6 +1915,8 @@ function renderProviderDetails() {
     renderResearchDetails();
   }
   renderChatGPT();
+  renderClaude();
+  if (provider.id === "claude" && !state.settings.claude?.checked) checkClaude(false);
   renderKeyRow($("ai-key-row"), provider.key, $("ai-key-label").textContent);
   renderAiWebHint();
 }
@@ -1912,7 +1930,7 @@ function renderChatGPT() {
   for (const link of document.querySelectorAll("[data-chatgpt-help]")) {
     link.href = account.help_page;
   }
-  const plan = Boolean(currentProvider()?.plan);
+  const plan = currentProvider()?.id === "chatgpt";
   $("chatgpt-in-use").hidden = !(plan && account.plan_allowed);
   const who = account.email || "your ChatGPT account";
   $("chatgpt-account").textContent = account.signed_in
@@ -1964,6 +1982,49 @@ function showChatGPTReturn() {
       ? " Now load the model list, pick a model and press Save." : "";
     setStatus($("chatgpt-status"), result.ok ? "ok" : "problem", result.message + next);
   }
+}
+
+/** The Claude plan: the person's own Claude Code on this computer, signed in with their plan.
+    Jobcu keeps no Claude sign-in: installing and signing in happen in Claude Code itself. */
+function renderClaude() {
+  const status = state.settings.claude;
+  for (const [attribute, page] of [["data-claude-usage", status.usage_page],
+    ["data-claude-help", status.help_page], ["data-claude-install", status.install_page]]) {
+    for (const link of document.querySelectorAll(`[${attribute}]`)) link.href = page;
+  }
+  $("claude-sign-in-command").textContent = status.sign_in_command;
+  const shown = currentProvider()?.id === "claude";
+  $("claude-in-use").hidden = !(shown && status.ready);
+  const who = status.email ? `signed in as ${status.email}` : "signed in with your Claude account";
+  let line = !status.checked ? "Checking Claude Code on this computer…"
+    : status.ready ? `Claude Code ${status.version} is ready, ${who}`
+      + `${status.plan ? ` (${status.plan})` : ""}.` : status.problem;
+  if (status.paused) line += ` ${status.paused}`;
+  $("claude-account").textContent = line;
+  $("claude-steps").hidden = !status.checked || status.ready;
+  const meters = (status.usage || []).map((meter) => `${meter.label} ${meter.percent}% used`
+    + (meter.resets_at ? ` (resets ${new Date(meter.resets_at).toLocaleString([],
+      { weekday: "short", hour: "2-digit", minute: "2-digit" })})` : ""));
+  $("claude-usage").hidden = !(status.ready && meters.length);
+  $("claude-usage").textContent = `Your plan now: ${meters.join(" · ")}.`;
+  $("claude-extra-usage").hidden = !(status.ready && status.extra_usage);
+}
+
+/** Checks Claude Code again (`fresh`), or reads the last check when it is recent. */
+async function checkClaude(fresh, button) {
+  const check = async () => {
+    try {
+      state.settings.claude = await api(fresh ? "/api/claude/check" : "/api/claude",
+        fresh ? { method: "POST" } : {});
+      setStatus($("claude-status"), "", "");
+    } catch (error) {
+      setStatus($("claude-status"), "problem", error.message);
+    }
+    renderClaude();
+    renderChecklist();
+  };
+  if (button) await busy(button, check);
+  else await check();
 }
 
 function renderCustomReasoning() {
@@ -2245,6 +2306,7 @@ async function rateAd(ad, changes) {
 const PROVIDER_NAMES = {
   anthropic: "Anthropic",
   chatgpt: "ChatGPT plan",
+  claude: "Claude plan",
   gemini: "Google",
   openai: "OpenAI",
   openrouter: "OpenRouter",
@@ -2271,7 +2333,7 @@ function renderCostPreview(usage) {
   const last = typical.searches === 1 ? "your last search" : `your last ${typical.searches} searches`;
   if (isPlan(state.settings?.ai.provider)) {
     preview.textContent = `A search like ${last} with this AI uses about ${tokens(typical.tokens)}`
-      + " of your ChatGPT plan, at no API cost.";
+      + ` of your ${PROVIDER_NAMES[state.settings.ai.provider]}, at no API cost.`;
     return;
   }
   const amount = `${typical.token_cost.toFixed(2)} ${typical.currency || ""}`.trim();
@@ -2323,8 +2385,11 @@ function renderUsage() {
       ),
     ),
   );
-  $("usage-plan").hidden = !(isPlan(state.settings?.ai.provider)
-    || usage.this_month.by_model.some((row) => isPlan(row.provider)));
+  const plans = new Set([state.settings?.ai.provider,
+    ...usage.this_month.by_model.map((row) => row.provider)].filter(isPlan));
+  $("usage-plan").hidden = !plans.size;
+  $("usage-plan-chatgpt").hidden = !plans.has("chatgpt");
+  $("usage-plan-claude").hidden = !plans.has("claude");
   $("usage-last").textContent = usage.last_search
     ? `Last search: ${tokens(usage.last_search.tokens)}, ${money(usage.last_search)}.`
     : "No search yet.";
@@ -2355,7 +2420,8 @@ function priceRow(price = {}) {
   const field = (label, input, className = "") => el("label",
     { class: `price-field ${className}` }, el("span", { text: label }), input);
   const provider = el("select", { class: "price-provider" },
-    ...Object.entries(PROVIDER_NAMES).map(([id, name]) =>
+    ...Object.entries(PROVIDER_NAMES).filter(([id]) => !isPlan(id) || price.provider === id)
+      .map(([id, name]) =>
       el("option", { value: id, text: name, ...(price.provider === id ? { selected: "" } : {}) }),
     ),
   );
@@ -2518,6 +2584,7 @@ function setUpSettingsActions() {
       }
     }),
   );
+  $("claude-check").addEventListener("click", (event) => checkClaude(true, event.target));
   $("chatgpt-welcome-ok").addEventListener("click", async () => {
     $("chatgpt-welcome").close();
     try {

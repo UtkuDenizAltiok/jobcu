@@ -79,6 +79,36 @@ Jobcu in ChatGPT's settings. **Use another ChatGPT account** adds a second accou
 account list switches between them. OpenAI explains plan use in other apps in its
 [Help Center](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites).
 
+### Use your Claude plan instead of a key
+
+With a Claude Pro, Max or Ultra plan, Jobcu can use your plan's included usage instead of an API
+key. Jobcu does this through **Claude Code**, Anthropic's own program, running on your computer
+and signed in with your Claude account. Anthropic allows this; it doesn't allow other apps to
+sign in to Claude themselves, so Jobcu never asks for your Claude password and never sees your
+sign-in.
+
+1. Install Claude Code with [Anthropic's installer](https://code.claude.com/docs/en/setup).
+   On Windows, use the installer rather than npm.
+2. Open a terminal (Terminal on a Mac, PowerShell on Windows), type `claude auth login` and press
+   Enter. A Claude page opens in your browser: sign in with the Claude account that has your
+   plan.
+3. In Jobcu's **Settings**, under **AI provider**, choose **Claude plan (your subscription)** and
+   click **Check again** if it doesn't say "ready" yet.
+4. Click **Load model list**, choose a model, click **Save**, then **Test connection**.
+
+Every AI step then runs on your plan, web research included: Jobcu never mixes a plan with a
+paid API key. Jobcu uses only the models your plan includes (Opus, Sonnet and Haiku), never Fable
+models or fast mode, which can cost extra on a plan. Jobcu's own spending limits don't apply to
+plan use; your plan's usage limits do, and Jobcu shows how much of them is used. When a search
+reaches your plan's limit, Jobcu keeps everything it found and continues by itself once your
+plan allows requests again. To be sure plan use never costs money, keep **extra usage** off in
+[Claude's usage settings](https://claude.ai/settings/usage). If it is on, Jobcu stops when your
+plan is close to its limit, before Claude could charge you, and continues after the reset.
+
+Your plan's limits are shared with your own use of Claude and Claude Code. To stop Jobcu using
+your plan, choose another provider; signing out of Claude Code (`claude auth logout`) also stops
+it.
+
 ### If you choose OpenRouter
 
 **OpenRouter** gives one key and one balance for many AI companies' models. Jobcu already

@@ -798,7 +798,8 @@ class AIClient:
                 step=step, provider=provider, model=model, usage=usage, search_id=self.search_id,
                 **options,
             )
-            if usage.unreported_requests:
+            if usage.unreported_requests and provider not in PLAN_PROVIDERS:
+                # A plan's usage is never charged, so there is no bill to check.
                 self.notify("Some AI requests did not report complete usage. Jobcu's estimate "
                             "may omit charges; check the provider's billing page.")
 
