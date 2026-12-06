@@ -62,6 +62,10 @@ Keep the text window open while using Jobcu. You may minimize it, but closing it
 app. If the browser does not open, leave the text window running and type
 `http://127.0.0.1:8765` into your browser's address bar.
 
+On the first visit, Jobcu shows what it still needs: your AI and your two documents.
+
+![On the first start, Jobcu asks for your AI and your two documents](../images/first-start.png)
+
 Next, follow [Set up your keys](getting-your-keys.md), then [How to use Jobcu](first-search.md).
 
 ## Stop and reopen
@@ -87,9 +91,20 @@ the app folder keeps them. The ZIP version does not download app updates automat
 Each time you start it, the text window reminds you to download a new ZIP when you want to
 update and points to these steps. This reminder does not check whether a newer copy exists.
 
-If your copy is managed with Git, such as the owner's Mac development folder, the start file
-checks for updates when it is safe to do so. If it cannot update, it shows a warning and starts
-the version already installed.
+If you installed Jobcu with Git (below), the start file checks for updates each time it is
+safe to do so. If it cannot update, it shows a warning and starts the version already installed.
+
+### Install with Git instead (updates by itself)
+
+If you have [Git](https://git-scm.com/downloads) and are comfortable typing one command, a copy
+made with Git updates itself when you start Jobcu. In Terminal (Mac) or PowerShell (Windows):
+
+```bash
+git clone https://github.com/UtkuDenizAltiok/jobcu.git
+```
+
+This creates a `jobcu` folder. Start Jobcu from it with the same start file as above. The start
+file updates the copy when it has no changes of your own.
 
 ## Remove Jobcu
 

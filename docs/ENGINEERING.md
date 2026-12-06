@@ -686,6 +686,7 @@ Private-data boundaries are described in [CONTRIBUTING](../CONTRIBUTING.md#priva
 | `tools/coverage_test.py` | Trace a private independent benchmark through collection/filtering/scoring. |
 | `tools/universality_check.py` | Fictional professions through profile, words, relevance and scoring; ESCO vocabulary checks. |
 | `tools/made_up_search.py` | A full fictional search in its own data folder. Live/paid runs still need authorization. |
+| `tools/demo.py` | A demo Jobcu with made-up data and no requests: one complete search with a scripted AI and made-up job sites in a throwaway folder, then served on it. For trying the pages and the documentation's screenshots (`docs/images/`). |
 | `tools/check_employers.py` | Inspect directory entries and candidate career systems; live source checks need current terms. |
 | `tools/update_places.py` | Rebuild public GeoNames town/village/region/postcode assets. |
 | `tools/update_official_people.py` | Rebuild German towns' official populations (Destatis), which replace GeoNames' figures. |

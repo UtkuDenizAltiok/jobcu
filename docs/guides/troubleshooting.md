@@ -74,16 +74,18 @@ missing usage; its cost estimate stays incomplete rather than being shown as a k
 
 ## JSearch is off or stopped
 
-Saving its key does not enable it. Tick **Settings → Job sources → JSearch** when ready.
-Use a direct Free key; a paid or unrecognised plan is refused before vacancy requests.
-**Check JSearch account** reads only the account allowance and reserves one credit locally.
+Saving its key does not enable it. Tick **Settings → Job sources → JSearch** when ready. Use a
+key from the OpenWeb Ninja portal; keys from RapidAPI don't work. **Check JSearch account** reads
+your plan and allowance without searching for jobs.
 
-An allowance warning can mean the provider's Free quota, Jobcu's monthly reservations or its
-share for one search has been reached. Read **Search details** and the provider's reset date;
-the other job sources still run. **Credits reserved** includes interrupted attempts and can
-differ from the provider's meter. Jobcu does not upgrade the account or resend an ambiguous
-request automatically. A connection failure does not mean the jobs already received were lost.
-After correcting the account or connection, the next ordinary search can use the source again.
+On the Free account, an allowance note means this search's share, or the month's 200 requests,
+has been used; the requests renew on your account's own date, and the other job sources still
+run. On a paid plan, Jobcu uses up to 60 requests for each day a search covers. **Search details**
+shows what JSearch brought. The count beside JSearch in **Job sources** (**credits reserved**)
+includes interrupted attempts, so it can differ from the provider's meter. Jobcu never upgrades
+your account or resends a request JSearch may have charged: after a broken connection or an
+unreadable reply, JSearch stops for that search and the jobs already received are kept. The next
+search uses it again.
 
 ## My document will not upload
 

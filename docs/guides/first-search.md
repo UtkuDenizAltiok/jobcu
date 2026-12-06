@@ -3,10 +3,11 @@
 Jobcu looks for job advertisements and explains how well they appear to fit your background.
 You choose which jobs to read and apply for. Jobcu does not send applications for you.
 
-Known CV-Library application links are excluded. Jobcu uses another saved link for the same
-vacancy where available; otherwise it leaves the job out with a reason in Search details.
-Saved/applied history is kept with excluded links disabled. A redirect that conceals its
-destination cannot yet be checked, and another site may still have its own registration rules.
+**In short:** set up your AI once, add your CV and cover letter, write where you want to work,
+choose how recent the ads should be and which job types you want, and click **Find matching
+jobs**. Then read the matches, best first: each one shows its score, the reasons, and links to
+apply. Search again on another day and Jobcu shows only jobs you haven't seen. The sections below
+explain each step.
 
 This guide starts after you have [opened Jobcu](install-and-start.md#start-jobcu).
 Do everything below on the Jobcu page in your browser. Keep the separate text window open
@@ -68,6 +69,8 @@ how many of your free web searches are left this month. It is based on your last
 searches with that AI, so it appears after your first one.
 
 ## 3. Tell Jobcu what to search for
+
+<img src="../images/search-form.png" alt="The search form: the two documents, the place, the posting window and the job types" width="600">
 
 In **Where do you want to work?**, write the places and conditions you want in ordinary words.
 For example:
@@ -139,8 +142,11 @@ treated as remote.
 
 Click **Find matching jobs**. Jobcu shows **Searching…** and the steps it is working through.
 Keep the browser page and the text window open. The time needed depends on the places,
-sources, AI model and your account's limits. Wait until the heading says **Search finished**.
-That heading means the results have been saved on this computer.
+sources, AI model and your account's limits; a one-day search usually takes between half an
+hour and an hour. Wait until the heading says **Search finished**. That heading means the
+results have been saved on this computer.
+
+<img src="../images/search-steps.png" alt="A finished search: each step and what it found" width="520">
 
 Jobcu shows all steps even when some use saved answers. **Using saved document understanding**
 means it did not ask the AI to read the unchanged documents again. Successful location readings
@@ -376,6 +382,8 @@ and can use your provider allowance. It does not rewrite your CV or cover letter
 Each job appears in its own box, with its title, employer, available location/date information,
 a match score and reasons. The default order is **Best match**; choose **Newest** to sort by date.
 
+![Two jobs: their scores, the reasons, the points for each part, and the links to apply](../images/results.png)
+
 A score runs from **0 to 100**. A higher score means Jobcu judged the job a better fit from
 the information it could read. It is not the chance that an employer will hire you. Read the
 reasons as well as the number, including any **Maximum …** explanation. A maximum is a
@@ -398,12 +406,16 @@ not make different daily work a direct match. Lower applicable limits still win.
 When totals tie, **Best match** compares the weakest scoring part, then posting date.
 **Newest** continues to sort by date.
 
+![A job whose different daily work limits its score: the card names the limit and why](../images/job-limit.png)
+
 For mandatory requirements such as technical/domain knowledge, practical skills, current
 student enrolment or a professional licence, Jobcu compares the stated requirement with the
 facts in your profile. A supported mismatch limits the score and names the requirement. Missing
 information is shown as **could not be confirmed**; it does not prove that you are ineligible.
 A summary or excerpt may omit other requirements even when its visible duties match well. Open
 the original ad before applying.
+
+![A job with a requirement the CV doesn't show, under Needs checks](../images/job-checks.png)
 
 Work permission is read once from your documents for each country they mention: whether you
 can work there now without an employer sponsoring a visa, and whether that right lasts. An ad
@@ -445,6 +457,11 @@ Use these buttons to keep track of jobs:
 | **Not interested** | Hide a job you do not want. Tick **Show hidden**, then click **Undo Not interested** if you change your mind. |
 | **Application link problem** | If you tried an application link and cannot use that site, choose this button and exclude the link you tried. Jobcu remembers the exact link on this computer. |
 | **Excluded links** | View links you excluded and click **Undo exclusion** to allow one again. This button stays above the list even when an excluded job disappears. |
+
+Known CV-Library application links are excluded, because CV-Library accepts only UK residents.
+Jobcu uses another saved link for the same vacancy where available; otherwise it leaves the job
+out with a reason in Search details. A redirect that conceals its destination cannot yet be
+checked, and another site may still have its own registration rules.
 
 If you exclude a link, Jobcu offers another saved link only when it belongs to the same matched
 vacancy. If no usable alternative remains, the job is left out and counted in **Search details**.
