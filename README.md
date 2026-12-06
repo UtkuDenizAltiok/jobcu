@@ -1,110 +1,167 @@
 # Jobcu
 
-Jobcu finds fresh job ads, ranks their fit to your CV and cover letter, and explains each score.
-It runs on your Mac or Windows computer and connects to job sources and your chosen AI provider.
-Start with one provider and one model for all AI tasks. Settings keeps optional model/research
-overrides in one advanced section and shows which choices are active. Custom APIs can use Chat
-Completions, Responses or Messages; see [AI setup](docs/guides/getting-your-keys.md).
-This is an early test version; live coverage and scoring quality still need measured validation.
+**Your own job search assistant, running on your computer.** Jobcu collects fresh job ads from job
+boards, public employment services and employers' own career sites, removes duplicates, checks
+each job against the places and conditions you describe in your own words, and scores it against
+your CV and cover letter, with the reasons. You decide where to apply: Jobcu never applies for you.
 
-Everyday navigation is **Search** and **Settings**. Optional **Settings → Review results** helps
-compare scores with independent ratings; it is not required to use Jobcu. To start fresh, use
-the [confirmed reset controls](docs/guides/first-search.md#clear-data-and-start-fresh), which keep
-your settings, keys and real usage counters.
+![Jobcu's results: each job with its score, the reasons, the parts of the score and links to apply](docs/images/results.png)
 
-## Use Jobcu
+<sub>Every screenshot here shows a made-up person and made-up jobs (see [Try it without keys](#try-it-without-keys)).</sub>
 
-You do not need programming experience. You use Jobcu through a page in your web browser.
-You need an internet connection, your CV, a cover letter, and access to an AI service of your
-choice. An **API key** is a secret code from that service which lets Jobcu use your account.
-[The setup guide](docs/guides/getting-your-keys.md) explains how to get and enter one. With a
-ChatGPT Plus or Pro plan you can [sign in with ChatGPT](docs/guides/getting-your-keys.md#use-your-chatgpt-plan-instead-of-a-key)
-instead, and with a Claude Pro, Max or Ultra plan you can [use Claude Code](docs/guides/getting-your-keys.md#use-your-claude-plan-instead-of-a-key);
-Jobcu then uses your plan's included usage.
+## What Jobcu does
 
-1. **Open Jobcu.** Open your Jobcu folder and double-click **Start Jobcu.command** on Mac or
-   **Start Jobcu.bat** on Windows. A text window opens, followed by the Jobcu page in your
-   browser. Keep the text window open: it runs the app. If you do not have the folder yet,
-   follow [Install and start](docs/guides/install-and-start.md).
-2. **Connect your AI service.** Click **Settings** at the top of the Jobcu page. Choose your
-   provider, save its API key, choose a model, and click **Test connection**. A model is the
-   version of the AI you want to use. Follow [Set up your keys](docs/guides/getting-your-keys.md)
-   for the individual steps and cost controls.
-   Optional [job-site keys](docs/guides/getting-your-keys.md#optional-job-site-keys), including
-   JSearch's direct Free account, add sources. JSearch stays off until explicitly enabled.
-3. **Add your documents.** Click **Search** at the top. Click **Add CV**, choose your CV file,
-   then do the same with **Add Cover letter**. Your file names appear when they have been added.
-   Jobcu uses these documents to understand your experience and the work you want.
-4. **Say where you want to work.** In **Where do you want to work?**, write your preferred
-   places and conditions in ordinary words. For example: *Dublin or Cork* or *Germany, within
-   50 minutes of a city centre by public transport*.
-5. **Choose the age and types of jobs.** **Posted within: 24 hours** means ads posted in the
-   previous day and suits a daily search. Tick the job types you want, such as permanent work
-   or internships. Wider posting windows are available.
-6. **Start the search.** Click **Find matching jobs**. Keep Jobcu open and watch its progress.
-   If it asks whether to use more AI, read the question and choose whether to continue.
-7. **Read the matches.** Each job has a score and reasons. Click **Open job** to read the
-   original advertisement and apply on the employer's or job site's page. **Save** keeps a
-   job for later; **Applied** records an application you have already made.
-8. **Close Jobcu when finished.** Close the text window that opened in step 1. On Mac,
-   choose **Terminate** if asked. Close the browser tab too. Use the same start file next time;
-   your saved setup and jobs remain on your computer.
+- **Finds fresh jobs in 30 European countries.** It reads job boards, public employment services
+  and the career sites of hundreds of employers (on Workday, SuccessFactors, Greenhouse, Personio
+  and many more), and your AI names more employers for your kind of work.
+- **Understands where you want to work, in your own words.** *Hamburg or Berlin*, *within 50
+  minutes of a city centre by public transport*, *a university town*: Jobcu measures travel times
+  (with Google Maps), knows town sizes from its own data, and has your AI look other facts up
+  online, with the sources.
+- **Scores every job against your CV and cover letter.** Role and skills, seniority, languages,
+  requirements, place and wishes each get points and plain reasons, and Jobcu says when a
+  requirement couldn't be confirmed or a gap limits the score.
+- **Keeps the list clean.** One card for a job that ten sites list, only ads from the window you
+  chose (the last 24 hours, for example), nothing you have seen before, and the employer's own
+  link where it can find one.
+- **Keeps your data at home.** Your documents, keys and results stay on your computer. There is
+  no Jobcu account and no tracking.
 
-The [first-search guide](docs/guides/first-search.md) walks through these steps in more detail,
-including correcting a misunderstood condition and understanding warnings on a job.
-If something does not work, follow [Troubleshooting](docs/guides/troubleshooting.md).
+## How it works
 
-## Write your search in your own words
+```mermaid
+flowchart LR
+  A["Your CV and<br>cover letter"] --> B["AI reads your profile<br>and writes search words"]
+  B --> C["Job boards, public services<br>and employers' career sites"]
+  C --> D["Duplicates, dates<br>and job types sorted out"]
+  D --> E["Your place conditions:<br>towns, travel, facts"]
+  E --> F["AI scores each job<br>against your profile"]
+  F --> G["Your results,<br>best first"]
+```
 
-In **Where do you want to work?**, you can describe what matters to you about a place,
-including conditions Jobcu asks your AI to research online. For example:
+Each search shows these steps as it works, and keeps everything it found if you stop it.
+
+<img src="docs/images/search-steps.png" alt="A finished search, step by step" width="520">
+
+## What you need
+
+- A **Mac or Windows** computer and an internet connection. No programming experience.
+- Your **CV** (PDF or Word) and a **cover letter** (PDF, Word or text). The letter can describe
+  the work you want in general.
+- An **AI service**, which reads your documents and judges the jobs. Either a plan you already pay
+  for, **ChatGPT** (Plus or Pro) or **Claude** (Pro, Max or Ultra), which costs nothing extra, or a
+  pay-per-use key, for example **Google Gemini** at about $1–2 for a one-day search.
+- Optional: free keys for more job sites (**Adzuna**, **Reed**, **JSearch**) and a **Google Maps**
+  key for public-transport travel times.
+
+## Get started
+
+1. **Download and start Jobcu.** On this page, click the green **Code** button, then **Download
+   ZIP**. Unpack it and double-click **Start Jobcu.command** on a Mac or **Start Jobcu.bat** on
+   Windows. The first start installs what Jobcu needs and opens Jobcu in your browser.
+   → [Install and start](docs/guides/install-and-start.md)
+
+   ![On the first start, Jobcu asks for your AI and your two documents](docs/images/first-start.png)
+
+2. **Connect your AI.** In **Settings → AI provider**, choose your plan or provider, save its key
+   (a plan needs none), pick a model and click **Test connection**. **Use the recommended setup**
+   chooses the best-value pay-per-use option in one click.
+   → [Set up your keys](docs/guides/getting-your-keys.md)
+
+   <img src="docs/images/settings-ai.png" alt="Choosing the AI provider and model in Settings" width="600">
+
+3. **Add your documents and say where you want to work.** Write places and conditions in your
+   own words, choose how recent the ads should be and which job types you want.
+   → [How to use Jobcu](docs/guides/first-search.md)
+
+   <img src="docs/images/search-form.png" alt="The search form, with a CV, a cover letter and a place" width="600">
+
+4. **Click Find matching jobs.** A one-day search usually takes between half an hour and an hour;
+   you can keep using your computer.
+
+5. **Read your matches,** best first. **Open job** takes you to the ad; **Save** keeps a job,
+   **Applied** records your application and **Not interested** hides it. Search again tomorrow:
+   Jobcu shows only jobs you haven't seen.
+
+## Write what you want in your own words
+
+In **Where do you want to work?** you can write places and the kind of place you want:
 
 - *Dublin or Cork.*
-- *Germany or Ireland, within 50 minutes of a city centre by public transport.*
+- *Germany, Ireland or the UK.*
+- *Germany, within 50 minutes of a city centre by public transport.*
 - *Anywhere in Europe, in a city with at least 0.3% of that country's population.*
-- *Exclude cities where far-right parties received a higher share of votes than their
-  national share in that country's latest national parliamentary election.*
-- *Somewhere with several Turkish supermarkets and shops open on Sunday.*
 - *A university town where more than 20% of the population are students.*
-- *Within 30 minutes of Munich city centre by public transport.*
 
-You can combine these conditions in one request. For an exact shop count, write something
-like *at least three Turkish supermarkets*. The [usage guide](docs/guides/first-search.md#more-detailed-requests)
-explains the examples and gives a combined request.
-To exclude remote jobs, tick **Don't include remote jobs** on the Search page.
+Jobcu shows how it understood each condition, which sources it used, and whether a result is an
+estimate or couldn't be checked. A condition it couldn't check never removes a job. The
+[usage guide](docs/guides/first-search.md#more-detailed-requests) has more examples, and **Edit**
+corrects a misunderstanding for the jobs already found.
 
-Jobcu searches its supported countries, computes population limits from its included data,
-and asks your chosen AI to research facts such as election results and shops where web
-research is available. Read **Understood as**, the sources supplied and any **AI estimate**
-or **not checked** labels. Unchecked conditions do not exclude jobs. Use **Edit** to correct
-a misunderstanding and apply it to the jobs already found.
+## Every score explained
 
-## Privacy and cost
+Each job shows its score, the reasons, and the points for each part. When something needs your
+attention, the card says so: a requirement your CV doesn't show, a language level above yours, or
+a gap that limits the score.
 
-Your keys, documents, query and results stay outside the source folder and GitHub. A search
-sends the necessary text to the AI providers you chose and search words to job sources.
-Jobcu has no user accounts or telemetry and never logs in to job sites. Optional connection
-recovery temporarily stores necessary request text and answers at the supported AI provider.
-It is off by default and requires your permission in Settings. Jobcu deletes each temporary
-record after retrieving its answer and usage; if deletion fails, provider retention can apply
-for up to 55 days. Local recovery IDs allow cleanup after reopening.
+![A job whose required data warehouse couldn't be confirmed from the CV](docs/images/job-checks.png)
 
-Provider charges depend on your model, account and search. Prices and limits in Jobcu are
-optional controls; new installs have no per-search scoring or AI web-check cap. Jobcu's usage
-estimate may omit web fees and discounts; it is not an invoice.
-An explicitly prepared extra evaluation allowance is shown separately from ordinary monthly use.
-Its previous spending remains counted across restarts, month changes and deleted search history.
+![A job whose score is limited because its daily work differs from the person's](docs/images/job-limit.png)
 
-## Project documents
+## What it costs
 
-| You need | Open |
+Jobcu is free. The services you connect decide the rest:
+
+| | Free | Cheap |
+|---|---|---|
+| **AI** | Your ChatGPT or Claude plan; Gemini's free tier for a first try | Google Gemini pay-per-use: about $1–2 for a one-day search |
+| **Job sites** | Most sources need no key; Adzuna, Reed and JSearch Free keys are free | JSearch Pay As You Go: about $0.30 for a one-day search |
+| **Travel times** | Google Maps' 10,000 free route elements a month | $5 per 1,000 beyond them |
+
+Free monthly allowances are shared equally over your searches: a 24-hour search gets one day's
+share and a 72-hour search three, so the month never runs out early.
+→ [What Jobcu costs, and how to keep it free](docs/guides/costs.md)
+
+## Your privacy
+
+- Your documents, keys, searches and results are stored only on your computer, in Jobcu's data
+  folder, separate from the app.
+- A search sends the text it needs to the AI service you chose, and search words to job sites.
+  Jobcu never sends your CV to a job site, never logs in to one, and never applies for you.
+- There is no Jobcu account and no telemetry. Optional connection recovery, which keeps a request
+  at the AI provider for a short time, is off until you switch it on.
+
+## Try it without keys
+
+To see every page with made-up data, no keys and no requests to anyone, run the demo from a copy
+of the source (it needs [uv](https://docs.astral.sh/uv/)):
+
+```bash
+uv run python tools/demo.py ~/jobcu-demo
+```
+
+It creates a made-up person, runs one search with a scripted AI and made-up job sites, and serves
+Jobcu at `http://127.0.0.1:8799` until you stop it.
+
+## Documentation
+
+| Guide | What it covers |
 |---|---|
-| Develop and test Jobcu | [CONTRIBUTING](CONTRIBUTING.md) |
-| Understand the implementation and tools | [ENGINEERING](docs/ENGINEERING.md) |
-| Check source methods, restrictions and evidence | [SOURCES](docs/SOURCES.md) |
-| See what is planned next | [ROADMAP](docs/ROADMAP.md) |
+| [Install and start](docs/guides/install-and-start.md) | Download, start, update and remove Jobcu |
+| [Set up your keys](docs/guides/getting-your-keys.md) | Your AI (plan or key), job-site keys and Google Maps |
+| [What Jobcu costs](docs/guides/costs.md) | Free and cheap options, and how free allowances are shared |
+| [How to use Jobcu](docs/guides/first-search.md) | Your documents, your search, reading and keeping results |
+| [Troubleshooting](docs/guides/troubleshooting.md) | What to do when something doesn't work |
+| [Contributing](CONTRIBUTING.md) | Report a problem, suggest an idea, improve Jobcu |
+| [Engineering](docs/ENGINEERING.md) · [Sources](docs/SOURCES.md) · [Roadmap](docs/ROADMAP.md) | How Jobcu is built, each job source's rules, and what comes next |
 
-Completed changes and historical discussions are in Git commits and pull requests.
+Jobcu is young and changes often; finished changes are in the pull requests.
+
+## Contributing
+
+Help is welcome: tell us about a problem, suggest an idea, add a job source or an AI provider, or
+make a guide clearer. [CONTRIBUTING](CONTRIBUTING.md) explains how, and the demo above shows the
+app without any keys.
 
 ## License and data credits
 

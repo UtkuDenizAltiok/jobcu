@@ -1,8 +1,21 @@
 # Set up your keys
 
-Jobcu uses an AI service to understand your documents and compare them with job ads.
-Before searching, you choose that service and give Jobcu permission to use your account
-through an **API key**. A key is a secret code made on the service's website.
+Jobcu uses an AI service to understand your documents and compare them with job ads. Before
+searching, you choose that service and connect it: with an **API key**, a secret code made on the
+service's website, or by using a ChatGPT or Claude plan you already pay for.
+
+## Which AI to choose
+
+| If you | Choose | Cost |
+|---|---|---|
+| pay for ChatGPT Plus or Pro | **ChatGPT plan (your subscription)**: sign in, no key | Nothing extra |
+| pay for Claude Pro, Max or Ultra | **Claude plan (your subscription)**: through your own Claude Code | Nothing extra |
+| want the cheapest pay-per-use setup | **Google (Gemini)**, then **Use the recommended setup** | About $1–2 for a one-day search |
+| already use another AI service | **Anthropic (Claude)**, **OpenAI**, **OpenRouter**, **Xiaomi (MiMo)** or **Other API** | That service's prices |
+
+[What Jobcu costs](costs.md) compares them, with the free options.
+
+<img src="../images/settings-ai.png" alt="Choosing the AI provider and model in Settings" width="600">
 
 You do not need a Jobcu account. You do need access to your chosen AI provider, which may
 require an account, an allowance or billing setup with that company. Read its current prices
@@ -197,14 +210,14 @@ many searches to run inside one request, so that request can exceed the allowanc
 Jobcu can ask. It is not a guaranteed cap on provider search charges.
 
 **Free web searches a month at your research provider** keeps a free allowance free. Google
-gives 5,000 free web searches a month with Gemini 3 and newer, counted in Pacific time (they
-renew on the 1st at 10:00 in Turkey); later searches are charged per search. Enter 5000 to have
-each search use a fair share of what is left this month, spread over the remaining days at your
-usual number of searches a day. When a search's share is used, Jobcu asks before looking up
-more jobs online and says that further look-ups are charged. Conditions that needed a web check
-after the share was used stay **not checked** and can be retried later. Settings shows how many
-free searches are left. Jobcu counts only searches it made itself; other use of the same Google
-project also takes from the allowance.
+gives 5,000 free web searches a month with Gemini 3 and newer, counted in Pacific time; later
+searches cost $14 per 1,000. Enter 5000 and each search gets an equal share of what is left this
+month (a small part is kept back), looks up the most promising jobs first, and stops there: it
+never pays for a web search. **Searches you plan a month** tells Jobcu how many searches share
+the allowance; a 72-hour search counts as three ([how sharing works](costs.md#how-jobcu-makes-free-allowances-last-the-month)).
+Conditions that needed a web check after the share was used stay **not checked** and can be
+retried later. Settings shows how many free searches are left. Jobcu counts only searches it made
+itself; other use of the same Google project also takes from the allowance.
 
 Prices are optional for searching. For a money estimate, add your model's prices:
 
@@ -266,8 +279,11 @@ The extra keys below are optional and can be added later.
 
 ## Optional job-site keys
 
-Adzuna, Reed and optional JSearch keys let Jobcu include ads from those services. Other
-available sources need no user key, so you can use Jobcu before setting these up.
+Adzuna, Reed and JSearch keys let Jobcu include ads from those services. Every other source needs
+no key, so you can use Jobcu before setting these up. Adzuna's and Reed's keys are free; JSearch
+has a free account too ([what each costs](costs.md#job-sites)).
+
+<img src="../images/settings-sources.png" alt="The job sources in Settings: most need no key, and a few stay off until you choose them" width="600">
 
 1. For **Adzuna**, [register for API access](https://developer.adzuna.com/signup), then find
    **Application ID** and **Application Key** under **API Access Details**. Give truthful
@@ -280,42 +296,53 @@ available sources need no user key, so you can use Jobcu before setting these up
 
 Read the test message to confirm each connection worked. Keep these keys secret too.
 
+Adzuna's free key comes with limits shown in your Adzuna account. Jobcu assumes the standard 250
+requests a day and 2,500 a month, stays below them, and shares them over your searches: about 80
+requests for a one-day search if you search every day.
+
+Some sources' terms don't allow automated reading: the Bundesagentur für Arbeit, Gradcracker, and
+career sites on Avature, Jobvite, Phenom and SmartRecruiters. They stay off until you tick them
+under **Settings → Job sources**; each one's note says what its terms say, and ticking it means
+you accept that for your own job search.
+
 ### Optional JSearch
 
-JSearch adds another way to discover jobs, descriptions and application links. Existing
-sources keep running. Jobcu still checks dates, duplicates, your location conditions and fit;
-JSearch does not decide your scores or replace city and travel checks.
+JSearch reads Google for Jobs, which gathers ads from many job sites, so it adds jobs the other
+sources miss, with their application links. Jobcu still checks each job's date, duplicates, your
+place conditions and fit itself.
 
-1. If you want this source, use the direct **Free** account described on
-   [JSearch's page](https://www.openwebninja.com/api/jsearch). Check its current terms and Free
-   hard limit. Jobcu does not support paid plans or RapidAPI keys for this source.
-2. In **Settings → Job site keys (optional) → JSearch**, save the direct Free key. You can
-   click **Check JSearch account** to read its allowance. This sends an account check, with
-   one credit reserved locally; it does not search jobs or enable the source.
-3. Under **Settings → Job sources**, tick **JSearch** when you want future searches to use it.
-   Saving its key alone leaves it off. Untick it to stop future JSearch collection.
+1. Create an account on [JSearch's page at OpenWeb Ninja](https://www.openwebninja.com/api/jsearch)
+   and choose a plan. **Free** gives 200 requests a month with no card; **Pay As You Go** costs
+   $0.005 a request with no monthly fee; monthly plans give more requests for a fixed price. Use the
+   key from the OpenWeb Ninja portal: keys from RapidAPI don't work in Jobcu.
+2. In **Settings → Job site keys (optional) → JSearch**, save the key. **Check JSearch account**
+   reads your plan and allowance without searching for jobs; account checks cost no request.
+3. Under **Settings → Job sources**, tick **JSearch**. Saving the key alone leaves it off; untick
+   it to stop using it.
 
-Jobcu sends generated role/skill search words and the search country to JSearch. It does
-not send your CV, cover letter or full preference text to this source. Necessary ad text still
-goes to your chosen AI provider for Jobcu's ordinary matching.
+How much Jobcu uses:
 
-The dated Free offer is 200 credits a month. Jobcu reserves at most 200 per calendar month,
-including account checks, each requested page and each individual detail lookup. It spreads
-the remaining allowance across searches, with a ceiling of 40 per run; the provider's own
-remaining allowance can be lower. **Credits reserved** counts attempted requests conservatively,
-including interrupted ones, and is not an invoice. See **Search details** for partial coverage.
-JSearch failures stop that source without automatic retries; the other feeds continue. No
-live comparison has established how many useful extra jobs or net AI savings it will bring.
-When a promising job lacks its town or country, Jobcu can use a JSearch detail lookup within
-the same credit ceiling, even if its description was already supplied. It reuses recent
-matching evidence first. A shorter detail reply keeps the earlier richer complete description.
-The country used for a search is not proof of the job's actual country, and these details do
-not replace the city conditions or measured journeys.
+- **Free account:** Jobcu shares the 200 requests equally over your searches until they renew on
+  your account's own date. If you search every day, that is about 6 requests for a one-day search
+  and 20 for a three-day one (never more than 40 for each day a search covers). It never goes past
+  the free requests. [How allowances are shared](costs.md#how-jobcu-makes-free-allowances-last-the-month)
+- **Paid plan:** up to 60 requests for each day a search covers, about $0.30 for a one-day search
+  at Pay As You Go prices, billed by your plan. Fewer when Jobcu runs out of useful queries.
+
+Jobcu sends JSearch only search words and the search country, never your CV, cover letter or place
+text. When a promising job lacks its town or country, Jobcu can ask JSearch for the job's details
+within the same allowance. A request JSearch may have charged is never sent twice: after a broken
+connection or an unreadable reply, JSearch stops for that search and the other sources go on.
+**Search details** shows what JSearch brought.
 
 ## Optional Google Maps
 
 Google Maps can provide travel times when your search includes a travel-time condition.
 Without a Maps key, Jobcu uses labelled AI estimates. You can leave this setup until later.
+
+Google's price list gives 10,000 route-matrix elements a month free at its basic level, then $5 per
+1,000. Jobcu's own monthly limit starts at 9,000 and is shared over your searches: about 300
+elements for a one-day search if you search every day ([what it costs](costs.md#travel-times-optional)).
 
 If you want Maps, follow these steps on Google's website and in Jobcu:
 
