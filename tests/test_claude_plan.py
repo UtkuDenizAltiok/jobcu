@@ -148,6 +148,8 @@ def fake(tmp_path, monkeypatch) -> FakeClaude:
     claude = FakeClaude(folder)
     monkeypatch.setenv("JOBCU_FAKE_CLAUDE", str(folder))
     monkeypatch.setattr(claude_code, "find_claude", lambda: (claude.command, False))
+    # As if a terminal found it by its name, so messages say "claude ...".
+    monkeypatch.setattr(claude_code, "on_terminal_path", lambda command: True)
     return claude
 
 
@@ -602,3 +604,31 @@ def test_the_run_environment_drops_keys_gateways_and_providers(tmp_path):
     assert env["HTTPS_PROXY"] == "http://proxy.example:8080" and env["PATH"] == "/usr/bin"
     assert Path(env["ANTHROPIC_CONFIG_DIR"]).is_dir()
     assert not any(Path(env["ANTHROPIC_CONFIG_DIR"]).iterdir())
+
+
+def test_a_claude_code_the_terminal_cant_find_by_name_is_run_by_its_full_path(monkeypatch):
+    # Anthropic's installer puts Claude Code in ~/.local/bin, which a new Mac's terminal doesn't
+    # search: there "claude auth login" only answers "command not found".
+    monkeypatch.setattr(claude_code, "on_terminal_path", lambda command: False)
+    command = claude_code.terminal_command
+    home = "/home/robin"
+    assert command(["/home/robin/.local/bin/claude"], "auth login", home=home,
+                   windows=False) == "~/.local/bin/claude auth login"
+    assert command(["/opt/my tools/claude"], "update", home=home,
+                   windows=False) == "'/opt/my tools/claude' update"
+    assert command([r"C:\Users\Robin\.local\bin\claude.exe"], "auth login",
+                   windows=True) == r"C:\Users\Robin\.local\bin\claude.exe auth login"
+    assert command([r"C:\Users\Robin Lee\.local\bin\claude.exe"], "auth login",
+                   windows=True) == r'& "C:\Users\Robin Lee\.local\bin\claude.exe" auth login'
+    monkeypatch.setattr(claude_code, "on_terminal_path", lambda command: True)
+    assert command(["/home/robin/.local/bin/claude"], "auth login", home=home,
+                   windows=False) == "claude auth login"
+
+
+def test_settings_show_the_sign_in_command_a_terminal_here_can_run(fake, monkeypatch):
+    monkeypatch.setattr(claude_code, "on_terminal_path", lambda command: False)
+    fake.scenario(runs=[], auth={"loggedIn": False, "authMethod": "none"})
+    status = ClaudeCode().status()
+    assert status["sign_in_command"] != "claude auth login"
+    assert status["sign_in_command"].endswith(" auth login")
+    assert f'"{status["sign_in_command"]}"' in status["problem"]

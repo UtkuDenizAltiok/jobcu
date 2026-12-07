@@ -30,6 +30,7 @@ import logging
 import os
 import queue
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -38,7 +39,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from jobcu.ai.base import (
     AIAuthError,
@@ -201,6 +202,42 @@ def find_claude() -> tuple[list[str] | None, bool]:
     return None, shim
 
 
+def on_terminal_path(command: list[str]) -> bool:
+    """Whether a terminal runs this Claude Code when the person types "claude"."""
+    found = shutil.which("claude")
+    try:
+        return bool(found) and Path(found).resolve() == Path(command[0]).resolve()
+    except OSError:
+        return False
+
+
+def terminal_command(command: list[str] | None, args: str, *, home: str | None = None,
+                     windows: bool | None = None) -> str:
+    """What to type in a terminal to run this Claude Code with `args`: "claude <args>" when a
+    terminal finds it by its name, else its full path. Anthropic's installer puts Claude Code in
+    ~/.local/bin, which a Mac's terminal doesn't search until its PATH is set up, so the short
+    command only answers "command not found" there."""
+    if not command or on_terminal_path(command):
+        return f"claude {args}"
+    if windows is None:
+        windows = os.name == "nt"
+    if windows:  # PowerShell needs "&" to run a quoted path; cmd and PowerShell run a plain one
+        path = command[0]
+        return f'& "{path}" {args}' if " " in path else f"{path} {args}"
+    path, home_dir = PurePosixPath(command[0]), PurePosixPath(home or Path.home())
+    shown = f"~/{path.relative_to(home_dir)}" if path.is_relative_to(home_dir) else str(path)
+    if " " in shown:
+        shown = shlex.quote(str(path))  # "~" isn't expanded inside quotes
+    return f"{shown} {args}"
+
+
+def for_this_computer(message: str, command: list[str] | None) -> str:
+    """A message that names terminal commands, with the ones a terminal here can run."""
+    for args in ("auth login", "update", "--version"):
+        message = message.replace(f'"claude {args}"', f'"{terminal_command(command, args)}"')
+    return message
+
+
 def plan_environment(folder: Path, extra: Mapping[str, str] | None = None,
                      base: Mapping[str, str] | None = None) -> dict[str, str]:
     """The environment of a run: this computer's own, without anything that would make Claude
@@ -320,6 +357,7 @@ class ClaudeCode:
         if command is None:
             status["problem"] = MSG_SHIM if shim else MSG_NOT_FOUND
             return status
+        status["sign_in_command"] = terminal_command(command, "auth login")
         try:
             answer = self._ask(command, ["--version"])
             version = version_of(answer.stdout)
@@ -327,12 +365,13 @@ class ClaudeCode:
                 raise OSError(f"no version in {answer.stdout[:80]!r} {answer.stderr[:200]!r}")
             status.update(installed=True, version=".".join(map(str, version)))
             if version < MIN_VERSION:
-                status["problem"] = MSG_TOO_OLD.format(version=status["version"])
+                status["problem"] = for_this_computer(
+                    MSG_TOO_OLD.format(version=status["version"]), command)
                 return status
             sign_in = json.loads(self._ask(command, ["auth", "status"]).stdout or "{}")
         except (OSError, subprocess.SubprocessError, ValueError) as exc:
             log.warning("Claude Code check failed: %s", str(exc)[:300])
-            status["problem"] = MSG_WONT_RUN
+            status["problem"] = for_this_computer(MSG_WONT_RUN, command)
             return status
         method = str(sign_in.get("authMethod") or "none")
         status["signed_in"] = bool(sign_in.get("loggedIn")) and method != "none"
@@ -341,9 +380,10 @@ class ClaudeCode:
         plan = _text(sign_in.get("subscriptionType"))
         status["plan"] = f"Claude {plan[:1].upper()}{plan[1:]}" if plan else None
         if not status["signed_in"]:
-            status["problem"] = MSG_SIGN_IN
+            status["problem"] = for_this_computer(MSG_SIGN_IN, command)
         elif method not in PLAN_SIGN_INS:
-            status["problem"] = MSG_PAID_SIGN_IN.format(how=PAID_SIGN_INS.get(method, method))
+            status["problem"] = for_this_computer(
+                MSG_PAID_SIGN_IN.format(how=PAID_SIGN_INS.get(method, method)), command)
         else:
             status["ready"] = True
             status["usage"], status["extra_usage"] = self._plan_usage(command)
