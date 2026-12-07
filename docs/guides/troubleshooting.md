@@ -61,7 +61,8 @@ Open **Settings → AI provider** and read the message under **Test connection**
   search access remains a separate capability. Saving settings makes no provider request.
 - For **Claude plan**, the panel says what is missing. Install Claude Code with Anthropic's
   installer, or update it with `claude update` in a terminal; sign in with `claude auth login` (if the terminal says it can't find `claude`, type the
-  command the panel shows, on a Mac usually `~/.local/bin/claude auth login`);
+  command the panel shows: on a Mac usually `~/.local/bin/claude auth login`, in PowerShell
+  `& "$env:USERPROFILE\.local\bin\claude.exe" auth login`);
   then click **Check again**. If it says Claude Code is set up to pay per use, it is signed in
   to a Claude Console account: run `claude auth login` and sign in with your Claude account.
 
