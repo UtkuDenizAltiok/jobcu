@@ -4,20 +4,23 @@ It only ever listens on this computer (127.0.0.1). Extra checks stop other
 websites open in the same browser from using Jobcu behind the user's back.
 """
 
+import os
+import tempfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.background import BackgroundTask
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from jobcu import COPYRIGHT, __version__, search
+from jobcu import COPYRIGHT, __version__, helpcopy, search
 from jobcu.build import build_id
 from jobcu.chatgpt_api import router as chatgpt_router
 from jobcu.claude_api import router as claude_router
 from jobcu.documents_api import router as documents_router
-from jobcu.paths import data_dir
+from jobcu.paths import data_dir, ensure_data_dir
 from jobcu.quality_api import router as quality_router
 from jobcu.reset import Mutations, ResetBusy
 from jobcu.reset import router as reset_router
@@ -118,6 +121,20 @@ def create_app() -> FastAPI:
             "copyright": COPYRIGHT,
             "data_folder": str(data_dir()),
         }
+
+    @app.post("/api/help-copy")
+    def help_copy() -> FileResponse:
+        # Made in the system's temporary folder and removed once the browser has it.
+        handle, name = tempfile.mkstemp(prefix="jobcu-help-", suffix=".zip")
+        os.close(handle)
+        path = Path(name)
+        try:
+            helpcopy.write_copy(ensure_data_dir(), path)
+        except BaseException:
+            path.unlink(missing_ok=True)
+            raise
+        return FileResponse(path, media_type="application/zip", filename=helpcopy.file_name(),
+                            background=BackgroundTask(path.unlink, missing_ok=True))
 
     app.include_router(settings_router)
     app.include_router(chatgpt_router)

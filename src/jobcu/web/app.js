@@ -2770,6 +2770,36 @@ function setUpResetActions() {
   });
 }
 
+function setUpHelpCopy() {
+  const button = $("save-help-copy");
+  const status = $("help-copy-status");
+  button.addEventListener("click", () => busy(button, async () => {
+    setStatus(status, "", "Preparing the file. This can take a minute…");
+    let response;
+    try {
+      response = await fetch("/api/help-copy", { method: "POST", headers: { "X-Jobcu": "1" } });
+    } catch {
+      $("engine-problem").hidden = false;
+      setStatus(status, "problem", "Jobcu's engine isn't answering.");
+      return;
+    }
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      const message = typeof data.detail === "string" ? data.detail : "";
+      setStatus(status, "problem", message || "The copy couldn't be made. Please try again.");
+      return;
+    }
+    const disposition = response.headers.get("Content-Disposition") || "";
+    const name = /filename="([^"]+)"/.exec(disposition)?.[1] || "Jobcu-copy-for-help.zip";
+    const link = el("a", { href: URL.createObjectURL(await response.blob()), download: name, hidden: true });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+    setStatus(status, "ok", `Saved as "${name}", usually in your Downloads folder. Send that file to the person helping you.`);
+  }));
+}
+
 async function start() {
   window.addEventListener("hashchange", showView);
   setUpSettingsActions();
@@ -2777,6 +2807,7 @@ async function start() {
   setUpConditionActions();
   setUpSearchActions();
   setUpResetActions();
+  setUpHelpCopy();
   showView();
   try {
     const about = await api("/api/about");
