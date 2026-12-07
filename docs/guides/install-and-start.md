@@ -99,15 +99,24 @@ safe to do so. If it cannot update, it shows a warning and starts the version al
 
 ### Install with Git instead (updates by itself)
 
-If you have [Git](https://git-scm.com/downloads) and are comfortable typing one command, a copy
-made with Git updates itself when you start Jobcu. In Terminal (Mac) or PowerShell (Windows):
+A copy made with [Git](https://git-scm.com/downloads) updates itself each time you start Jobcu,
+so you get every fix without downloading again. You don't need a GitHub account.
 
-```bash
-git clone https://github.com/UtkuDenizAltiok/jobcu.git
-```
+1. Install Git once. On Windows, type this in PowerShell and accept what it asks:
+   `winget install --id Git.Git -e --source winget`. On a Mac, typing `git` in Terminal offers
+   to install it.
+2. In Terminal (Mac) or a new PowerShell window (Windows), type:
 
-This creates a `jobcu` folder. Start Jobcu from it with the same start file as above. The start
-file updates the copy when it has no changes of your own.
+   ```bash
+   git clone https://github.com/UtkuDenizAltiok/jobcu.git
+   ```
+
+   This creates a `jobcu` folder in your user folder.
+3. Start Jobcu from that folder with the same start file as above. Each start checks for a newer
+   Jobcu and updates the copy when it has no changes of your own.
+
+If you used a ZIP copy before, delete its folder so you don't open it by mistake. Your keys,
+documents and results are in the separate data folder and stay.
 
 ## Remove Jobcu
 

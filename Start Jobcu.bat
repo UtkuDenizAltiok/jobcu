@@ -4,7 +4,8 @@ rem Keep the window that opens while you use Jobcu. Close it to stop Jobcu.
 setlocal
 title Jobcu
 cd /d "%~dp0"
-set "PATH=%USERPROFILE%\.local\bin;%LOCALAPPDATA%\Microsoft\WinGet\Links;%PATH%"
+rem Git is looked for in its installer's usual folders too, in case it isn't on PATH.
+set "PATH=%USERPROFILE%\.local\bin;%LOCALAPPDATA%\Microsoft\WinGet\Links;%PATH%;%ProgramFiles%\Git\cmd;%LOCALAPPDATA%\Programs\Git\cmd"
 
 if "%JOBCU_TEST_PRETEND_NO_UV%"=="1" goto no_uv
 where uv >nul 2>nul
@@ -44,7 +45,7 @@ rem nothing is changed here and it's on main, never asking for a password.
 if "%JOBCU_SELFTEST%"=="1" goto run
 if not exist ".git" goto manual_update
 where git >nul 2>nul
-if errorlevel 1 goto run
+if errorlevel 1 goto no_git
 git diff --quiet HEAD >nul 2>nul
 if errorlevel 1 goto run
 set "JOBCU_BRANCH="
@@ -54,6 +55,12 @@ echo Checking for a newer Jobcu...
 set "GIT_TERMINAL_PROMPT=0"
 git pull --ff-only --quiet >nul 2>nul
 if errorlevel 1 echo Jobcu couldn't be updated right now, so it starts the version you have.
+goto run
+
+:no_git
+echo Jobcu couldn't check for a newer version, because Git isn't installed on this computer.
+echo It starts the version you have. Steps: docs\guides\install-and-start.md ^(Install with Git^).
+echo.
 goto run
 
 :manual_update

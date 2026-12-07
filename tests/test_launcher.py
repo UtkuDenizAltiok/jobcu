@@ -160,3 +160,31 @@ def test_closing_the_window_stops_jobcu_cleanly_and_says_so_in_the_log(tmp_path)
     log = (tmp_path / "logs" / "jobcu.log").read_text(encoding="utf-8")
     assert f"running on port {port}" in log
     assert "Jobcu stopped: its window was closed" in log
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the Windows start file runs only on Windows")
+def test_a_windows_git_copy_without_git_says_it_cant_update_and_still_starts(tmp_path):
+    # Before, it started the version it had without a word, so its person thought it was current.
+    root = Path(__file__).resolve().parents[1]
+    script = tmp_path / "Start Jobcu.bat"
+    script.write_bytes((root / "Start Jobcu.bat").read_bytes())
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "uv.cmd").write_text(
+        "@echo off\necho LOCAL_HELPER_STUB %*\nexit /b 0\n", encoding="utf-8",
+    )
+    system = os.environ["SystemRoot"]
+    # Git is nowhere: not on PATH, nor in the folders its installer uses.
+    env = {
+        "SystemRoot": system,
+        "PATH": f"{tmp_path};{system}\\System32",
+        "PATHEXT": os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD"),
+        "ProgramFiles": str(tmp_path),
+        "LOCALAPPDATA": str(tmp_path),
+        "USERPROFILE": str(tmp_path),
+        "JOBCU_SELFTEST": "0",
+    }
+    result = subprocess.run(["cmd", "/d", "/c", str(script)], env=env, capture_output=True,
+                            text=True, timeout=15)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Git isn't installed on this computer" in result.stdout
+    assert "LOCAL_HELPER_STUB run --frozen --no-dev --quiet jobcu" in result.stdout
