@@ -57,8 +57,9 @@ Each search shows these steps as it works, and keeps everything it found if you 
 ## Get started
 
 1. **Download and start Jobcu.** On this page, click the green **Code** button, then **Download
-   ZIP**. Unpack it and double-click **Start Jobcu.command** on a Mac or **Start Jobcu.bat** on
-   Windows. The first start installs what Jobcu needs and opens Jobcu in your browser.
+   ZIP**. Unpack it and double-click **Start Jobcu.command** on a Mac, or **Start Jobcu.bat** on
+   Windows, which shows it as **Start Jobcu** (the `.command` file is for Macs only). The first
+   start installs what Jobcu needs and opens Jobcu in your browser.
    → [Install and start](docs/guides/install-and-start.md)
 
    ![On the first start, Jobcu asks for your AI and your two documents](docs/images/first-start.png)
