@@ -104,7 +104,9 @@ sign-in.
    On Windows, use the installer rather than npm.
 2. Open a terminal (Terminal on a Mac, PowerShell on Windows), type `claude auth login` and press
    Enter. A Claude page opens in your browser: sign in with the Claude account that has your
-   plan.
+   plan. If the terminal answers that it can't find `claude`, type the command Jobcu's Settings
+   shows instead (on a Mac usually `~/.local/bin/claude auth login`): the installer puts Claude
+   Code in a folder a new terminal doesn't look in.
 3. In Jobcu's **Settings**, under **AI provider**, choose **Claude plan (your subscription)** and
    click **Check again** if it doesn't say "ready" yet.
 4. Click **Load model list**, choose a model, click **Save**, then **Test connection**.
