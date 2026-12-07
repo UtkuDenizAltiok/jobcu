@@ -304,6 +304,11 @@ Describe which step failed, the short error message, and whether you use Mac or 
 Contact the person who gave you Jobcu, or use the repository's **Issues** page for a public
 software problem.
 
+To let someone you trust see how a search went, open **Settings**, scroll to **Get help** and
+click **Save a copy for help**, then send them the file your browser saves. It holds your
+searches and results, settings, CV and cover letter and Jobcu's log, but never your keys or
+sign-ins. Never attach it to a GitHub issue: issues are public.
+
 GitHub issues are public. Use fictional examples and do not include API keys, account details,
 CVs, cover letters, search text, job results or raw logs. Crop screenshots to the error itself
 only when no private information is visible.
