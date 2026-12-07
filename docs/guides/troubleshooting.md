@@ -9,6 +9,10 @@ screenshots and public reports.
 Check that you unpacked the ZIP download and are opening the start file from the normal
 Jobcu folder. Use **Start Jobcu.command** on Mac or **Start Jobcu.bat** on Windows.
 
+If Windows asks which app should open the file, you opened **Start Jobcu.command**, the Mac
+start file. Close the question and double-click **Start Jobcu** instead: Windows shows
+**Start Jobcu.bat** under that name, without `.bat`.
+
 If your computer blocks the file, follow the Mac or Windows instructions in
 [Start Jobcu](install-and-start.md#start-jobcu). Only allow a copy you trust. Do not switch
 off your computer's security protections. If the suggested option is missing, report what

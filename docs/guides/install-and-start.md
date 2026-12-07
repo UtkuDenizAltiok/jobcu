@@ -38,7 +38,10 @@ Apple explains the security prompt in [Safely open apps on your Mac](https://sup
 
 ### On Windows
 
-1. Double-click **Start Jobcu.bat**. Windows may show it as **Start Jobcu** without `.bat`.
+1. Double-click **Start Jobcu.bat**. Windows usually shows it as **Start Jobcu**, without `.bat`,
+   and gives its type as **Windows Batch File**. Don't open **Start Jobcu.command** next to it:
+   that is the Mac start file, so Windows can't run it and asks which app should open it. If
+   that question appears, close it and double-click **Start Jobcu**.
 2. If Windows shows a protection warning and you trust this Jobcu download, choose **More info**,
    then **Run anyway**, if those options are offered. Otherwise see
    [Troubleshooting](troubleshooting.md#jobcu-will-not-open).

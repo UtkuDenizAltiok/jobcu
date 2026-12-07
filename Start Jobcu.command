@@ -1,5 +1,6 @@
 #!/bin/bash
 # Double-click this file to start Jobcu on a Mac.
+# On Windows, double-click Start Jobcu.bat instead (Windows shows it as Start Jobcu).
 # Keep the window that opens while you use Jobcu. Close it to stop Jobcu.
 
 cd "$(dirname "$0")" || exit 1
