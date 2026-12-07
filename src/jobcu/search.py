@@ -74,7 +74,7 @@ from jobcu.location import (
 )
 from jobcu.profile import Profile, documents_key, progress_detail, read_profile_reusing
 from jobcu.relevance import quick_pass, screen_titles
-from jobcu.settings import PLAN_PROVIDERS, SearchForm, load_settings, save_settings
+from jobcu.settings import PLAN_PROVIDERS, SearchForm, Settings, load_settings, save_settings
 from jobcu.sources import accepted_terms, career_sources, disabled_sources
 from jobcu.sources.base import JobQuery
 from jobcu.sources.budget import share
@@ -422,6 +422,8 @@ class SearchManager:
         status: RunStatus = "finished"
         error = None
         provider_stop = False
+        started = time.monotonic()
+        settings = log_search_start(run.id)
         try:
             runner(run)
             if run.stopped_with_results:
@@ -477,6 +479,8 @@ class SearchManager:
         with run._lock:
             run.error = error
             run.status = status
+        log.info("Search %s ended: %s after %.0f s", run.id, status, time.monotonic() - started)
+        log_plan_meters(run.id, "end", settings)
         if wait_until:
             self._wait_for_provider(run.id)
 
@@ -1955,3 +1959,48 @@ def _look_up_estimate(client: AIClient, settings, seconds: float, asked: int, le
         if cost and complete and len(currencies) == 1:
             text += f", about {cost / asked * left:.2f} {currencies.pop()}"
     return text
+
+
+# The log tells a search's story by itself, for whoever helps with it (Settings → Get help →
+# Save a copy for help carries the log): what ran the search, how it ended, and on a Claude plan
+# how much of the plan it used.
+def setup_summary(settings: Settings) -> str:
+    """A search's AI setup, sources and saved keys by name: never a key itself."""
+    ai = settings.ai
+    research = ai.research_provider or "same"
+    if ai.research_model:
+        research += f"/{ai.research_model}"
+    return (f"provider={ai.provider or '-'} model={ai.model or '-'} "
+            f"careful_model={ai.reasoning_model or 'same'} everyday={ai.scoring_effort or '-'} "
+            f"careful={ai.reasoning_effort or '-'} research={research} "
+            f"flex={'on' if ai.flex_processing else 'off'} "
+            f"sources_off={','.join(sorted(settings.sources_disabled)) or 'none'} "
+            f"opted_in={','.join(sorted(settings.source_opt_ins)) or 'none'} "
+            f"keys={','.join(KeyStore().names()) or 'none'}")
+
+
+def log_search_start(search_id: int) -> Settings | None:
+    try:
+        settings = load_settings()
+        log.info("Search %s started: %s", search_id, setup_summary(settings))
+    except Exception:  # writing the log never stops a search
+        log.exception("Search %s started; its setup couldn't be written here", search_id)
+        return None
+    log_plan_meters(search_id, "start", settings)
+    return settings
+
+
+def log_plan_meters(search_id: int, moment: str, settings: Settings | None) -> None:
+    """On a Claude plan: the plan's meters as the search starts and ends. Reading them makes no
+    AI request."""
+    if settings is None or settings.ai.provider != "claude":
+        return
+    try:
+        from jobcu.ai.claude_code import ClaudeCode
+
+        meters = ClaudeCode().status(refresh=True).get("usage") or []
+        shown = ", ".join(f"{row['label']} {row['percent']}%" for row in meters)
+    except Exception as exc:  # a meter reading never stops a search
+        shown = f"not read ({type(exc).__name__})"
+    log.info("Search %s: Claude plan at the %s: %s", search_id, moment,
+             shown or "no meters shown")
