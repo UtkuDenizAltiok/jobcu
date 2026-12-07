@@ -2414,3 +2414,40 @@ def test_a_fault_in_telling_recruiters_apart_never_costs_a_search_its_cards(read
     assert result["status"] == "finished", result["error"]
     cards = result["result"]["jobs"]["cards"]
     assert cards and all(card["same_vacancy_posters"] == [] for card in cards)
+
+
+def test_a_search_log_says_what_ran_it_and_how_it_ended_but_never_a_key(ready, caplog):
+    from jobcu.keystore import KeyStore
+
+    KeyStore().set("adzuna_app_key", "fictional-adzuna-key-0123456789")
+    manager = search.SearchManager()
+    with caplog.at_level("INFO", logger="jobcu.search"):
+        manager.start(SearchForm(location_text="Germany"))
+        result = wait_until_done(manager)
+    assert result["status"] == "finished", result["error"]
+    messages = [record.getMessage() for record in caplog.records]
+    started = next(m for m in messages if m.startswith(f"Search {result['id']} started:"))
+    assert "provider=gemini model=model-a" in started and "keys=adzuna_app_key" in started
+    assert any(m.startswith(f"Search {result['id']} ended: finished after") for m in messages)
+    assert not any("fictional-adzuna-key" in m for m in messages)
+    assert not any("Claude plan at the" in m for m in messages)  # only on a Claude plan
+
+
+def test_on_a_claude_plan_a_search_log_has_the_plan_meters(monkeypatch, caplog):
+    settings = Settings()
+    settings.ai.provider = "claude"
+    meters = [{"label": "this session", "percent": 12, "resets_at": None},
+              {"label": "this week", "percent": 40, "resets_at": None}]
+    monkeypatch.setattr("jobcu.ai.claude_code.ClaudeCode.status",
+                        lambda self, refresh=False: {"usage": meters})
+    with caplog.at_level("INFO", logger="jobcu.search"):
+        search.log_plan_meters(7, "start", settings)
+
+        def unreadable(self, refresh=False):
+            raise OSError("fictional: Claude Code didn't start")
+
+        monkeypatch.setattr("jobcu.ai.claude_code.ClaudeCode.status", unreadable)
+        search.log_plan_meters(7, "end", settings)
+    messages = [record.getMessage() for record in caplog.records]
+    assert "Search 7: Claude plan at the start: this session 12%, this week 40%" in messages
+    assert "Search 7: Claude plan at the end: not read (OSError)" in messages
