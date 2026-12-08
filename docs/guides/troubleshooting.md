@@ -306,8 +306,9 @@ software problem.
 
 To let someone you trust see how a search went, open **Settings**, scroll to **Get help** and
 click **Save a copy for help**, then send them the file your browser saves. It holds your
-searches and results, settings, CV and cover letter and Jobcu's log, but never your keys or
-sign-ins. Never attach it to a GitHub issue: issues are public.
+searches and results with the reasons behind every score, settings, CV and cover letter and
+Jobcu's log, but never your keys or sign-ins. If you noticed something, write it in the box above
+the button first; it goes into the copy too. Never attach it to a GitHub issue: issues are public.
 
 GitHub issues are public. Use fictional examples and do not include API keys, account details,
 CVs, cover letters, search text, job results or raw logs. Crop screenshots to the error itself

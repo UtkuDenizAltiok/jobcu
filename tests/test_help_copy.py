@@ -50,8 +50,8 @@ def test_a_copy_for_help_holds_searches_settings_documents_and_log_but_no_key_or
 
     with zipfile.ZipFile(destination) as archive:
         contents = {name: archive.read(name) for name in archive.namelist()}
-    assert set(contents) == {"README.txt", "jobcu.db", "settings.json", "documents/cv.pdf",
-                             "logs/jobcu.log"}
+    assert set(contents) == {"README.txt", "about.txt", "jobcu.db", "settings.json",
+                             "documents/cv.pdf", "logs/jobcu.log"}
     for content in contents.values():
         assert FAKE_KEY.encode() not in content
         assert FAKE_TOKEN.encode() not in content
@@ -70,7 +70,7 @@ def test_a_new_data_folder_still_gives_a_copy_for_help(tmp_path):
     destination = tmp_path / "copy.zip"
     helpcopy.write_copy(ensure_data_dir(), destination)
     with zipfile.ZipFile(destination) as archive:
-        assert archive.namelist() == ["README.txt"]
+        assert archive.namelist() == ["README.txt", "about.txt"]
 
 
 def test_the_copy_for_help_comes_only_from_jobcus_page_and_leaves_nothing_behind(
@@ -92,3 +92,27 @@ def test_the_copy_for_help_comes_only_from_jobcus_page_and_leaves_nothing_behind
         names = archive.namelist()
     assert "jobcu.db" in names and "keys.json" not in names and "chatgpt.json" not in names
     assert list(scratch.iterdir()) == []
+
+
+def test_one_click_brings_the_note_and_the_setup_and_page_errors_reach_the_log(caplog):
+    fill_data_folder()
+    client = TestClient(create_app(), base_url="http://127.0.0.1:8765")
+    headers = {"X-Jobcu": "1"}
+    response = client.post("/api/help-copy", headers=headers,
+                           json={"note": "Some jobs looked two days old"})
+    assert response.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        note = archive.read("note.txt").decode()
+        about = archive.read("about.txt").decode()
+    assert note == "Some jobs looked two days old\n"
+    assert "Keys saved (names only): gemini" in about and FAKE_KEY not in about
+    assert "time zone" in about and "build" in about
+    # Without a note, the one click still works and adds no empty note.
+    with zipfile.ZipFile(io.BytesIO(client.post("/api/help-copy", headers=headers).content)) as a:
+        assert "note.txt" not in a.namelist()
+
+    assert client.post("/api/browser-problem", json={"message": "x"}).status_code == 403
+    with caplog.at_level("WARNING", logger="jobcu.web"):
+        problem = {"message": "TypeError: card.parts is undefined", "where": "app.js:1290"}
+        assert client.post("/api/browser-problem", headers=headers, json=problem).status_code == 200
+    assert "Browser problem: TypeError: card.parts is undefined (app.js:1290)" in caplog.text

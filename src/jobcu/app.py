@@ -4,6 +4,7 @@ It only ever listens on this computer (127.0.0.1). Extra checks stop other
 websites open in the same browser from using Jobcu behind the user's back.
 """
 
+import logging
 import os
 import tempfile
 from contextlib import asynccontextmanager
@@ -12,6 +13,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -122,14 +124,29 @@ def create_app() -> FastAPI:
             "data_folder": str(data_dir()),
         }
 
+    class HelpCopyRequest(BaseModel):
+        note: str = Field(default="", max_length=10_000)
+
+    class BrowserProblem(BaseModel):
+        message: str = Field(default="", max_length=1000)
+        where: str = Field(default="", max_length=300)
+
+    @app.post("/api/browser-problem")
+    def browser_problem(problem: BrowserProblem) -> dict:
+        # An error in the page itself is otherwise seen by no one: in the log, a copy for help
+        # carries it to whoever helps the person.
+        logging.getLogger("jobcu.web").warning("Browser problem: %s (%s)", problem.message,
+                                               problem.where)
+        return {"logged": True}
+
     @app.post("/api/help-copy")
-    def help_copy() -> FileResponse:
+    def help_copy(request: HelpCopyRequest | None = None) -> FileResponse:
         # Made in the system's temporary folder and removed once the browser has it.
         handle, name = tempfile.mkstemp(prefix="jobcu-help-", suffix=".zip")
         os.close(handle)
         path = Path(name)
         try:
-            helpcopy.write_copy(ensure_data_dir(), path)
+            helpcopy.write_copy(ensure_data_dir(), path, note=request.note if request else "")
         except BaseException:
             path.unlink(missing_ok=True)
             raise

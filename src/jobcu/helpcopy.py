@@ -1,23 +1,27 @@
 """A copy of Jobcu's data that a person can send to someone helping them with their searches.
 
-Settings → Get help → Save a copy for help. The copy holds what that helper needs to see how a
-search went and judge its results: the database (searches, jobs, scores, places, usage), the
-settings, the CV and cover letter, and the log. It never holds keys or sign-ins: only these named
+Settings → Get help → Save a copy for help, one click. The copy holds what that helper needs to
+see how a search went and judge its results: the database (searches, jobs, scores and the
+evidence behind each, places, usage), the settings, the CV and cover letter, the log, the
+person's note if they wrote one, and what a log doesn't say about their Jobcu and computer
+(about.txt). It never holds keys or sign-ins: only these named
 parts go in, never keys.json or chatgpt.json, and any saved key or sign-in value that turns up
 inside them anyway is overwritten as a safety net.
 """
 
 import json
+import platform
 import sqlite3
 import tempfile
 import zipfile
 from collections.abc import Iterator
 from contextlib import closing
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 
-from jobcu import db
+from jobcu import __version__, db
 from jobcu.ai import chatgpt_account
+from jobcu.build import build_id
 from jobcu.keystore import KEYS_FILENAME
 from jobcu.settings import SETTINGS_FILENAME
 
@@ -35,6 +39,9 @@ It holds what someone helping you needs to see how your searches went:
 - settings.json: your settings and search conditions
 - documents: the CV and cover letter you gave Jobcu
 - logs: Jobcu's record of what it did and of any problems
+- note.txt: your note to the person helping you, if you wrote one
+- about.txt: your Jobcu's version, your computer and its time zone, and the names of the keys
+  you saved (never the keys themselves)
 
 It never holds your keys or sign-ins. It does hold your documents and results, so send it only
 to someone you trust, never to a public page.
@@ -46,7 +53,7 @@ def file_name(day: date | None = None) -> str:
     return f"Jobcu-copy-for-help-{(day or date.today()).isoformat()}.zip"
 
 
-def write_copy(folder: Path, destination: Path, day: date | None = None) -> None:
+def write_copy(folder: Path, destination: Path, day: date | None = None, note: str = "") -> None:
     """Write the copy for help of the data folder `folder` as a new ZIP file `destination`."""
     secrets = saved_secrets(folder)
 
@@ -58,11 +65,36 @@ def write_copy(folder: Path, destination: Path, day: date | None = None) -> None
 
     with zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("README.txt", README.format(day=(day or date.today()).isoformat()))
+        archive.writestr("about.txt", hidden(about(folder).encode()))
+        if note.strip():
+            archive.writestr("note.txt", hidden(note.strip().encode() + b"\n"))
         database = db.db_path(folder)
         if database.is_file():
             archive.writestr(db.DB_FILENAME, hidden(_snapshot(database)))
         for path in _copied_files(folder):
             archive.writestr(path.relative_to(folder).as_posix(), hidden(path.read_bytes()))
+
+
+def about(folder: Path, now: datetime | None = None) -> str:
+    """What the log doesn't say about the Jobcu and the computer that made the copy. The time
+    zone matters to "Posted within" questions; keys appear by name only."""
+    now = (now or datetime.now(UTC)).astimezone()
+    install = "with Git" if (Path(__file__).resolve().parents[2] / ".git").exists() else (
+        "from a ZIP file")
+    try:
+        keys = sorted(json.loads((folder / KEYS_FILENAME).read_text(encoding="utf-8")))
+    except (OSError, ValueError, TypeError):
+        keys = []
+    signed_in = (folder / chatgpt_account.FILENAME).is_file()
+    return "\n".join([
+        f"Jobcu {__version__}, build {build_id()}, installed {install}",
+        f"Computer: {platform.platform()} ({platform.machine()}), Python "
+        f"{platform.python_version()}",
+        f"Saved at {now.isoformat(timespec='seconds')} by this computer's clock, time zone "
+        f"{now.tzname()} (UTC{now.strftime('%z')})",
+        f"Keys saved (names only): {', '.join(keys) or 'none'}",
+        f"Signed in with ChatGPT: {'yes' if signed_in else 'no'}",
+    ]) + "\n"
 
 
 def saved_secrets(folder: Path) -> list[bytes]:
