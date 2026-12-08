@@ -40,7 +40,10 @@ exact short ad_words quote (at most 20 words) from the supplied evidence. profil
 word for word, the relevant fact in the profile or in the person's own documents (CV, cover \
 letter), not an invented explanation. status is met, not_met or unclear. A skill the documents \
 show the person using (in a job, internship, thesis or project) meets an ordinary requirement for \
-it. When a check is unclear or not_met, explanation says in a few words what the documents do \
+it. The recruiter's reading of this person's evidence, when given, says how it meets requirements \
+worded differently: judge with it, but quote only the profile's facts or the documents' own words. \
+When a check \
+is unclear or not_met, explanation says in a few words what the documents do \
 show and what is missing (e.g. "C++ is on the CV and used at work; the expert level asked isn't \
 shown"), so the person never reads a skill they have as missing. Use not_met only when the \
 requirement and a conflicting profile fact are explicit; missing information is unclear. A \

@@ -539,3 +539,42 @@ def test_a_document_quote_across_a_bullet_the_pdf_glued_to_a_word_is_the_persons
     assert grounded[0]["status"] == "met" and grounded[0]["grounding_issues"] == []
     refused = requirements.ground([invented], "A degree in engineering.", facts)
     assert refused[0]["status"] == "unclear"
+
+
+def test_recruiter_notes_guide_the_checks_but_never_confirm_one():
+    from jobcu import profile as profile_module
+
+    person = Profile.model_validate({
+        "summary": "Fictional nurse.", "current_or_last_role": None, "field": "Nursing",
+        "skills": ["Wound care"], "technical_areas": [], "years_full_time_experience": 0,
+        "years_student_or_part_time_experience": 1, "experience_note": "", "seniority": "junior",
+        "education": [], "languages": [], "target_roles": ["Staff Nurse"], "target_fields": [],
+        "preferences": [], "work_mode_preference": "not_stated", "dealbreakers": [],
+        "work_authorisation": None, "ignored_as_application_specific": [],
+        "recruiter_notes": ["Clinical placements on a surgical ward count as practical ward "
+                            "experience, not as full-time years"],
+    })
+    person.documents = profile_module.documents_text(
+        "Clinical placement: surgical ward, 6 months, wound care and patient assessment.", "")
+    plan = LocationPlan(text="Ireland", understood_as="Anywhere in Ireland", countries=["IE"],
+                        places=[], not_checked_yet=[], outside_supported_area=[], broad=False)
+    background = scoring._background(person, plan)
+    # Shown as guidance apart from the profile's facts, so it is never quoted as evidence.
+    assert "count as practical ward experience" in background
+    assert "recruiter_notes" not in background
+    facts = profile_module.comparison_facts(person)
+    assert "recruiter_notes" not in facts
+    ad = "Practical ward experience is essential."
+    from_note = requirements.RequirementCheck(
+        requirement="Ward experience", ad_words="Practical ward experience",
+        profile_words="count as practical ward experience", status="met")
+    from_cv = requirements.RequirementCheck(
+        requirement="Ward experience", ad_words="Practical ward experience",
+        profile_words="Clinical placement: surgical ward, 6 months", status="met")
+    assert requirements.ground([from_note], ad, facts)[0]["status"] == "unclear"
+    assert requirements.ground([from_cv], ad, facts)[0]["status"] == "met"
+
+
+def test_a_reading_saved_before_recruiter_notes_is_still_read():
+    saved = PROFILE.model_dump(exclude={"recruiter_notes"})
+    assert Profile.model_validate(saved).recruiter_notes == []
