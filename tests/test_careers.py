@@ -1027,10 +1027,27 @@ def test_a_successfactors_job_listed_since_before_the_window_is_an_older_copy(mo
     monkeypatch.setattr(careers, "load_directory", lambda: (fake,))
     listmemory.note("successfactors", "jobs.fake.example", ["jobs.fake.example/555"],
                     NOW - timedelta(days=5))
-    jobs = list(successfactors.SuccessFactorsSource().search(
-        query(["DE"], hours=24), context(sf_site({"555": undated}), "successfactors")))
-    assert [job.older_copy for job in jobs] == [True]
-    assert jobs[0].posted_at == (NOW - timedelta(days=5)).replace(microsecond=0)
+    found = successfactors.SuccessFactorsSource().search(
+        query(["DE"], hours=24), context(sf_site({"555": undated}), "successfactors"))
+    jobs = {job.source_job_id.rsplit("/", 1)[-1]: job for job in found}
+    assert jobs["555"].older_copy
+    assert jobs["555"].posted_at == (NOW - timedelta(days=5)).replace(microsecond=0)
+
+
+def test_a_successfactors_job_new_since_a_reading_days_ago_goes_to_the_title_check(monkeypatch):
+    # Searches four days apart: every job new on the list since the last reading was dropped,
+    # as its day wasn't known (932 on one system's lists in one search). New is new: its page
+    # or the window check after the full ads dates it.
+    fake = employer("successfactors", board="jobs.fake.example", countries=("DE",))
+    monkeypatch.setattr(careers, "load_directory", lambda: (fake,))
+    listmemory.note("successfactors", "jobs.fake.example", ["jobs.fake.example/555"],
+                    NOW - timedelta(days=4))
+    found = successfactors.SuccessFactorsSource().search(
+        query(["DE"], hours=24), context(sf_site({}), "successfactors"))
+    jobs = {job.source_job_id.rsplit("/", 1)[-1]: job for job in found}
+    assert jobs["777"].title == "Controller"
+    assert (jobs["777"].posted_at, jobs["777"].date_precision) == (None, "unknown")
+    assert "666" not in jobs  # not in a searched country
 
 
 def test_a_new_successfactors_title_the_search_words_miss_goes_to_the_title_check(monkeypatch):

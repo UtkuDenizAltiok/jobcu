@@ -32,7 +32,7 @@ from lxml import html as lxml_html
 from lxml.etree import ParserError
 
 from jobcu import listmemory
-from jobcu.freshness import freshness, window_start
+from jobcu.freshness import window_start
 from jobcu.placenames import OTHER, countries_in
 from jobcu.sources.base import FoundJob, JobQuery, JobSource, SourceContext, SourceError
 from jobcu.sources.budget import BudgetExhausted, Limits, RequestBudget
@@ -97,9 +97,9 @@ class GradcrackerSource(JobSource):
         languages = {"en"}
         for job_id, job in cards.items():
             posted, precision = listmemory.posted(first_sights.get(job_id), start)
-            # Only a job its first sight proves new: the lists give no dates, and every open
-            # job each search would be hundreds, nearly all old.
-            if precision != "day" or freshness(posted, precision, start) != "fresh":
+            # Only a job new on its list: the lists give no dates, and every open job each
+            # search would be hundreds, nearly all old.
+            if not listmemory.is_new(first_sights.get(job_id), start):
                 continue
             if job.country not in query.countries or not matches_places(
                     query.places, job.country, job.location_text):

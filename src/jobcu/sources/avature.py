@@ -34,7 +34,7 @@ from lxml.etree import ParserError
 from jobcu import listmemory
 from jobcu import places as place_list
 from jobcu.countries import COUNTRIES
-from jobcu.freshness import day_at_utc, freshness
+from jobcu.freshness import day_at_utc
 from jobcu.jobposting import find_job_posting
 from jobcu.placenames import OTHER, countries_in
 from jobcu.sources.base import FoundJob, SourceContext, SourceError
@@ -89,19 +89,21 @@ class AvatureSource(CareerSystemSource):
             languages = {"en", *COUNTRIES[code].ad_languages}
             sights = listmemory.note(self.id, f"{employer.board}#{code}",
                                      [job.source_job_id for job in listed], now=ctx.started_at)
-            matched, new_unmatched = [], []
+            matched, new_unmatched, new = [], [], set()
             for job in listed:
-                posted, precision = listmemory.posted(sights.get(job.source_job_id), start)
+                sight = sights.get(job.source_job_id)
+                posted, precision = listmemory.posted(sight, start)
                 job = dataclasses.replace(job, posted_at=posted, date_precision=precision)
+                if listmemory.is_new(sight, start):
+                    new.add(job.source_job_id)
                 if matches_terms(terms, languages, job.title):
                     matched.append(job)
-                elif precision == "day" and (
-                        start is None or freshness(posted, precision, start) == "fresh"):
+                elif job.source_job_id in new:
                     # Titles the search words miss go to the person's AI, only when new on the
                     # list: every open job's title each search would be hundreds, nearly all old.
                     new_unmatched.append(job)
             # Jobs new on the list first, then the rest in the list's order.
-            matched.sort(key=lambda job: job.date_precision != "day")
+            matched.sort(key=lambda job: job.source_job_id not in new)
             opened = 0
             for job in matched:
                 known = self._remembered(job)

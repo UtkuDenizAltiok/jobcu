@@ -7,6 +7,9 @@ done. Implementation details belong in pull requests; current behavior is descri
 
 ## Recently completed (October to December 2026)
 
+- Jobs new on an employer's list since its last reading count as new however long ago that
+  reading was: searches four days apart had sent none of 2,388 such jobs to the title check,
+  a channel that gave two of an earlier search's best cards.
 - A day given without a time by a country's job service counts as that day in the service's own
   time zone: a 24-hour search started just after midnight no longer shows the job agency's ads
   from the day before yesterday (three such ads had been shown in one search).

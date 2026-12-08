@@ -23,7 +23,7 @@ from collections.abc import Iterator
 
 from jobcu import listmemory
 from jobcu.countries import COUNTRIES
-from jobcu.freshness import freshness, parse_iso
+from jobcu.freshness import parse_iso
 from jobcu.sources.base import FoundJob, SourceContext, SourceError
 from jobcu.sources.budget import BudgetExhausted
 from jobcu.sources.careers import (
@@ -126,10 +126,10 @@ def _first_sight(job: FoundJob, sights: dict, start) -> FoundJob:
 def _new_on_list(job: FoundJob, sights: dict, countries, start) -> FoundJob | None:
     """A listed job new since the list's last reading, in a searched country or one its offices
     don't name, dated to its first sight; None for any other."""
-    posted, precision = listmemory.posted(sights.get(job.source_job_id), start)
-    if precision != "day" or (start is not None and freshness(posted, precision, start)
-                              != "fresh"):
+    sight = sights.get(job.source_job_id)
+    if not listmemory.is_new(sight, start):
         return None
+    posted, precision = listmemory.posted(sight, start)
     found = job_countries(job)
     if countries and found and not found & set(countries):
         return None

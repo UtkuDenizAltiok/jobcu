@@ -36,7 +36,7 @@ from lxml.etree import ParserError
 from jobcu import listmemory
 from jobcu import places as place_list
 from jobcu.countries import COUNTRIES
-from jobcu.freshness import day_at_utc, freshness, parse_iso
+from jobcu.freshness import day_at_utc, parse_iso
 from jobcu.jobposting import AD_SECTIONS, ad_sections, append_sections, find_job_posting
 from jobcu.placenames import OTHER
 from jobcu.sources.base import FoundJob, SourceContext, SourceError
@@ -553,10 +553,10 @@ def _new_in_searched_country(job: FoundJob, sights: dict, countries, start) -> F
     address spells after the town; None for any other."""
     if not countries or job.country not in countries:
         return None
-    posted, precision = listmemory.posted(sights.get(job.source_job_id), start)
-    if precision != "day" or (start is not None
-                              and freshness(posted, precision, start) != "fresh"):
+    sight = sights.get(job.source_job_id)
+    if not listmemory.is_new(sight, start):
         return None
+    posted, precision = listmemory.posted(sight, start)
     return dataclasses.replace(job, title=_title_after_town(job.title), posted_at=posted,
                                date_precision=precision)
 
