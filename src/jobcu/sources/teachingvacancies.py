@@ -16,11 +16,12 @@ import dataclasses
 import re
 from collections.abc import Iterator
 from datetime import date
+from zoneinfo import ZoneInfo
 
 import httpx
 import trafilatura
 
-from jobcu.freshness import day_at_utc, freshness, parse_closing, window_start
+from jobcu.freshness import day_at, freshness, parse_closing, window_start
 from jobcu.sources.base import FoundJob, JobQuery, JobSource, SourceContext, SourceError
 from jobcu.sources.budget import BudgetExhausted, Limits, RequestBudget
 from jobcu.sources.http import Blocked
@@ -30,6 +31,8 @@ from jobcu.text import html_to_text, tidy
 API = "https://teaching-vacancies.service.gov.uk/api/v1/jobs.json"
 # About 230 new jobs a weekday, 100 a page: a week is about 16 pages.
 LIMITS = Limits(per_search=30)
+# The service's publication days are days in England.
+UK_TIME = ZoneInfo("Europe/London")
 
 
 class TeachingVacanciesSource(JobSource):
@@ -133,7 +136,7 @@ def to_found_job(item: dict) -> FoundJob | None:
         return None
     location, country = _places(item.get("jobLocation"))
     try:
-        posted = day_at_utc(date.fromisoformat(str(item.get("datePosted") or "")[:10]))
+        posted = day_at(date.fromisoformat(str(item.get("datePosted") or "")[:10]), UK_TIME)
     except ValueError:
         posted = None
     organisation = item.get("hiringOrganization") or {}

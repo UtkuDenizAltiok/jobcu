@@ -21,7 +21,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from jobcu.freshness import day_at_utc, end_of_day, freshness, parse_iso, window_start
+from jobcu.freshness import day_at, end_of_day, freshness, parse_iso, window_start
 from jobcu.sources.base import FoundJob, JobQuery, JobSource, SourceContext, SourceError
 from jobcu.sources.budget import BudgetExhausted, Limits, RequestBudget
 from jobcu.sources.matching import matches_places, matches_terms
@@ -144,7 +144,7 @@ def _norwegian_day(text: str | None) -> tuple[datetime | None, str]:
         return None, "unknown"
     local = value.astimezone(NORWEGIAN_TIME)
     if (local.hour, local.minute, local.second) == (0, 0, 0):
-        return day_at_utc(local.date()), "day"
+        return day_at(local.date(), NORWEGIAN_TIME), "day"
     return value.astimezone(UTC), "exact"
 
 

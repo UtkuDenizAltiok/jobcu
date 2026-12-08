@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from jobcu.freshness import day_at_utc, freshness, window_start
+from jobcu.freshness import day_at, freshness, window_start
 from jobcu.sources.base import FoundJob, JobQuery, JobSource, SourceContext, SourceError
 from jobcu.sources.matching import matches_places, matches_terms
 from jobcu.text import tidy
@@ -134,7 +134,8 @@ def to_found_job(offer: dict) -> FoundJob | None:
     points = offer.get("lieuxtravailgeo") or []
     point = points[0] if isinstance(points, list) and points else {}
     try:
-        posted = day_at_utc(date.fromisoformat(str(offer.get("datedebutdiffusion"))[:10]))
+        posted = day_at(date.fromisoformat(str(offer.get("datedebutdiffusion"))[:10]),
+                        BELGIAN_TIME)
     except ValueError:
         posted = None
     latitude, longitude = point.get("lat"), point.get("lon")

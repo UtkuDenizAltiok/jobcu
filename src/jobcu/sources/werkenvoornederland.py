@@ -13,11 +13,12 @@ import re
 import xml.etree.ElementTree as ElementTree
 from collections.abc import Iterator
 from datetime import timedelta
+from zoneinfo import ZoneInfo
 
 import httpx
 import trafilatura
 
-from jobcu.freshness import day_at_utc, freshness, parse_iso, window_start
+from jobcu.freshness import day_at, freshness, parse_iso, window_start
 from jobcu.jobposting import find_job_posting
 from jobcu.sources.base import FoundJob, JobQuery, JobSource, SourceContext, SourceError
 from jobcu.sources.budget import BudgetExhausted, Limits, RequestBudget
@@ -28,6 +29,8 @@ from jobcu.text import tidy
 SITE = "https://www.werkenvoornederland.nl"
 SITEMAP = f"{SITE}/sitemap-vacatures.xml"
 LIMITS = Limits(per_search=80)
+# The government's publication days are Dutch days.
+DUTCH_TIME = ZoneInfo("Europe/Amsterdam")
 _NS = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
 # "…/vacatures/{title words}-{organisation}-{year}-{number}"
 _ADDRESS = re.compile(r"/vacatures/(?P<slug>.+?)-(?P<org>[A-Za-z]+)-(?P<year>\d{4})-(?P<num>\d+)$")
@@ -108,7 +111,7 @@ def from_page(url: str, title: str, page: str) -> FoundJob | None:
     description = text if len(text) > len(posting.description) else posting.description
     posted = posting.date_posted
     if posted is not None and not posting.date_has_time:
-        posted = day_at_utc(posted.date())
+        posted = day_at(posted.date(), DUTCH_TIME)
     number = _ADDRESS.search(url)
     return FoundJob(
         source="werkenvoornederland",

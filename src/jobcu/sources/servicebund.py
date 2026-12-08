@@ -26,7 +26,7 @@ from lxml import etree
 from lxml import html as lxml_html
 from lxml.etree import ParserError
 
-from jobcu.freshness import day_at_utc, end_of_day, freshness, window_start
+from jobcu.freshness import day_at, end_of_day, freshness, window_start
 from jobcu.placenames import OTHER, countries_in
 from jobcu.sources.base import FoundJob, JobQuery, JobSource, SourceContext, SourceError
 from jobcu.sources.http import Blocked
@@ -142,7 +142,7 @@ def _posted(text: str) -> tuple[datetime | None, str]:
         value = value.replace(tzinfo=GERMAN_TIME)
     local = value.astimezone(GERMAN_TIME)
     if (local.hour, local.minute, local.second) == (0, 0, 0):
-        return day_at_utc(local.date()), "day"
+        return day_at(local.date(), GERMAN_TIME), "day"
     return value.astimezone(UTC), "exact"
 
 

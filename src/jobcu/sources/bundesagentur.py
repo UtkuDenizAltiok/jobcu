@@ -13,11 +13,12 @@ import base64
 import logging
 from collections.abc import Iterator
 from datetime import date
+from zoneinfo import ZoneInfo
 
 import httpx
 
 from jobcu.countries import COUNTRIES
-from jobcu.freshness import day_at_utc, days_back, freshness, window_start
+from jobcu.freshness import day_at, days_back, freshness, window_start
 from jobcu.sources.base import FoundJob, JobQuery, JobSource, SourceContext, SourceError
 from jobcu.sources.budget import BudgetExhausted, Limits, RequestBudget
 from jobcu.sources.http import terms_denial
@@ -31,6 +32,8 @@ HEADERS = {"X-API-Key": "jobboerse-jobsuche"}  # jobcu-guard: allow
 PAGE_SIZE = 100
 MAX_PAGES_PER_WORD = 5
 DEFAULT_RADIUS_KM = 25
+# The agency's publication days are German days.
+GERMAN_TIME = ZoneInfo("Europe/Berlin")
 LIMITS = Limits(per_search=400)
 
 
@@ -126,7 +129,7 @@ _COUNTRY_NAMES = {
 
 def _parse_day(text: str | None):
     try:
-        return day_at_utc(date.fromisoformat(text or ""))
+        return day_at(date.fromisoformat(text or ""), GERMAN_TIME)
     except ValueError:
         return None
 

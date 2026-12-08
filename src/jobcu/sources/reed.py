@@ -8,10 +8,11 @@ request for the full ad. Reed gives posting dates by day.
 import logging
 from collections.abc import Iterator
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import httpx
 
-from jobcu.freshness import day_at_utc, freshness, window_start
+from jobcu.freshness import day_at, freshness, window_start
 from jobcu.keystore import KeyStore
 from jobcu.sources.base import FoundJob, JobQuery, JobSource, SourceContext, SourceError
 from jobcu.sources.budget import BudgetExhausted, Limits, RequestBudget
@@ -25,6 +26,8 @@ KEY_API_KEY = "reed_api_key"
 PAGE_SIZE = 100
 MAX_PAGES_PER_WORD = 5
 DEFAULT_RADIUS_MILES = 15
+# Its list dates are days in the UK.
+UK_TIME = ZoneInfo("Europe/London")
 LIMITS = Limits(per_search=400)
 
 
@@ -106,7 +109,7 @@ class ReedSource(JobSource):
 
 def _parse_day(text: str | None) -> datetime | None:
     try:
-        return day_at_utc(datetime.strptime(text or "", "%d/%m/%Y").date())
+        return day_at(datetime.strptime(text or "", "%d/%m/%Y").date(), UK_TIME)
     except ValueError:
         return None
 

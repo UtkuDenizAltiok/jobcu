@@ -7,6 +7,9 @@ done. Implementation details belong in pull requests; current behavior is descri
 
 ## Recently completed (October to December 2026)
 
+- A day given without a time by a country's job service counts as that day in the service's own
+  time zone: a 24-hour search started just after midnight no longer shows the job agency's ads
+  from the day before yesterday (three such ads had been shown in one search).
 - A Claude Pro, Max or Ultra plan can stand in for an API key, through the person's own Claude
   Code (the one route Anthropic allows another program): every AI step, web research included,
   runs on the plan, and nothing can cost money. Jobcu refuses a pay-per-use sign-in, any run that
