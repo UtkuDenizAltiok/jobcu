@@ -947,3 +947,11 @@ def test_a_job_with_an_unconfirmed_central_requirement_can_be_good_but_not_among
 def scoring_limits(role, *, held):
     from jobcu.scoring import fit_limits
     return fit_limits({"role_and_skills": role}, role_held=held)[0]["at"]
+
+
+def test_a_wish_about_language_level_or_requirements_takes_points_only_in_its_own_part():
+    # A non-German speaker who asks for English at work lost points twice for a German-speaking
+    # job: under languages and again under location & wishes. A plan of countries only also
+    # took wish points, although every job in those countries fits it.
+    assert "takes no points here" in scoring.SYSTEM_PROMPT
+    assert "A plan that names only countries is fitted by any job in them" in scoring.SYSTEM_PROMPT
