@@ -95,6 +95,9 @@ def _snapshot(database: Path) -> bytes:
         with (closing(sqlite3.connect(database, timeout=30)) as source,
               closing(sqlite3.connect(copy)) as target):
             source.backup(target)
+            # One file that opens anywhere, also read-only, without the -wal and -shm files
+            # Jobcu's own database keeps beside it.
+            target.execute("PRAGMA journal_mode = DELETE")
         return copy.read_bytes()
 
 

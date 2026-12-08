@@ -12,7 +12,9 @@ itself as a newly edited checkout. State-changing routes require `X-Jobcu: 1`; C
 binding constrain browser access.
 
 `paths.py` locates private data outside every checkout. SQLite migrations are additive and
-numbered; `db.py` currently includes migration 29. Keys, settings, uploaded documents, logs,
+numbered; `db.py` currently includes migration 29. The database runs in WAL mode, so the
+many parts of a search that write at once (every source counts its requests) never wait for a
+reader, and a commit doesn't wait for the disk. Keys, settings, uploaded documents, logs,
 reviews and capture files stay private. Reset actions are explicit, scoped and protect usage
 counters, settings and keys. Secure deletion/compaction is app-file behavior, not a promise
 about SSD snapshots or external backups.

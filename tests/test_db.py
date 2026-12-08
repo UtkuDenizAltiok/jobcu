@@ -1,3 +1,5 @@
+import sqlite3
+
 from jobcu import db
 
 
@@ -133,3 +135,23 @@ def test_incomplete_usage_migration_keeps_usage_searches_and_owner_ratings(tempo
         assert conn.execute("SELECT status FROM searches").fetchone()[0] == "finished"
         assert tuple(conn.execute("SELECT rating, rated_by FROM quality_ads").fetchone()) == (
             "okay", "owner")
+
+
+def test_a_writer_never_waits_for_a_list_still_being_read(temporary_data_dir):
+    with db.connect() as conn:
+        conn.execute("CREATE TABLE fictional_rows (n INTEGER)")
+        conn.executemany("INSERT INTO fictional_rows VALUES (?)", [(1,), (2,), (3,)])
+    with db.connect() as reader:
+        rows = reader.execute("SELECT n FROM fictional_rows ORDER BY n")
+        assert rows.fetchone()[0] == 1  # the read goes on, as when a list is read row by row
+        writer = sqlite3.connect(db.db_path(), timeout=0)
+        try:
+            writer.execute("INSERT INTO fictional_rows VALUES (4)")
+            writer.commit()  # in rollback mode: "database is locked" at once
+        finally:
+            writer.close()
+        assert [row[0] for row in rows] == [2, 3]  # the reader keeps the state it began with
+    with db.connect() as conn:
+        assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+        assert conn.execute("PRAGMA synchronous").fetchone()[0] == 1  # NORMAL
+        assert conn.execute("SELECT COUNT(*) FROM fictional_rows").fetchone()[0] == 4
