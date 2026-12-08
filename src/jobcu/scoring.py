@@ -386,7 +386,11 @@ start of the ad is available
   0-10 a requirement the person clearly doesn't meet
 
 location_and_preferences [10]: fit with where the person wants to work (the location plan) \
-and with their stated preferences (work mode, kind of work, industry, type of company).
+and with their stated preferences (work mode, kind of work, industry, type of company). A plan \
+that names only countries is fitted by any job in them. Score here only what no other part \
+scores: the languages a job needs, its level and years, and its hard requirements have their \
+own parts, so a preference or dealbreaker about one of those takes no points here (a person who \
+can't work in German and gets a German-speaking job loses the points under languages, once).
   9-10 fits, and the job matches the person's stated preferences
   6-8 fits, but the preferences are only partly met or can't be judged
   3-5 conflicts with a preference (e.g. a contract role for someone who wants full-time work, \
