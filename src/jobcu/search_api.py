@@ -20,7 +20,7 @@ from jobcu import (
 from jobcu import pool as search_pool
 from jobcu.ai.base import AIError
 from jobcu.location import ConditionEdit, EditProblem, LocationPlan
-from jobcu.profile import Profile
+from jobcu.profile import Profile, with_documents
 from jobcu.settings import SearchForm, load_settings, save_settings
 
 router = APIRouter(prefix="/api")
@@ -158,7 +158,7 @@ def retry_check_summary(search_id: int) -> dict:
     jobs = search_pool.load(search_id)
     if jobs is None:
         raise HTTPException(status_code=404, detail="The saved jobs are no longer available.")
-    profile = Profile.model_validate(jobs.profile)
+    profile = with_documents(Profile.model_validate(jobs.profile))
     for job in jobs.jobs:
         recheck.refresh_validation(job, profile)
     plan = LocationPlan.model_validate(snapshot["result"]["location"])

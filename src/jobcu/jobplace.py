@@ -35,7 +35,7 @@ from jobcu.ai.base import (
 from jobcu.ai.client import AIClient, in_parallel
 from jobcu.countries import WORLD_CODES
 from jobcu.dedupe import JobGroup
-from jobcu.profile import Profile
+from jobcu.profile import Profile, comparison_facts
 from jobcu.scoring import (
     CITIZENSHIP_RULES,
     DOCTORATE_RULES,
@@ -436,7 +436,7 @@ def _look_up(client: AIClient, lines: list[str], jobs: int,
     else:
         return {}
     # Ordinary eligibility comparisons also need stated study, qualifications and skills.
-    person = profile.model_dump(exclude={"ignored_as_application_specific"}) if profile else {}
+    person = comparison_facts(profile) if profile else {}
     answer = client.generate(
         OnlineAnswer,
         step="job_places",

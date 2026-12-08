@@ -8,7 +8,7 @@ from jobcu import requirements, scoring
 from jobcu.ai.base import AIError
 from jobcu.ai.client import AIClient
 from jobcu.pool import PoolJob
-from jobcu.profile import Profile
+from jobcu.profile import Profile, comparison_facts
 
 
 class Comparison(requirements.RequirementCheck):
@@ -59,7 +59,7 @@ def compare(client: AIClient, job: PoolJob, profile: Profile) -> bool:
         return True
     checks = job.scored["evidence"]["requirement_checks"]
     pending = {f"R{i}": c for i, c in enumerate(checks) if c["status"] == "unclear"}
-    person = profile.model_dump(exclude={"ignored_as_application_specific"})
+    person = comparison_facts(profile)
     text, _ = scoring._description(job.group)
     try:
         answer = client.generate(

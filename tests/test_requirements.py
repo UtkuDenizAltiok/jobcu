@@ -470,3 +470,43 @@ def test_another_jobs_research_clause_cannot_become_a_blocker():
     assert checks[0]["status"] == "unclear"
     assert requirements.judge({"requirements_complete": False,
                                "requirement_checks": checks}, 0).limits == []
+
+
+
+def test_a_check_may_quote_the_persons_own_cv_and_an_invented_quote_still_counts_for_nothing():
+    from jobcu import profile as profile_module
+    from jobcu.ai.schema import strict_json_schema
+
+    person = Profile.model_validate({
+        "summary": "Fictional embedded engineer.", "current_or_last_role": None,
+        "field": "Electronics", "skills": ["C++", "Python"], "technical_areas": [],
+        "years_full_time_experience": 2, "years_student_or_part_time_experience": 0,
+        "experience_note": "One full-time job.", "seniority": "junior", "education": [],
+        "languages": [], "target_roles": ["Embedded Engineer"], "target_fields": [],
+        "preferences": [], "work_mode_preference": "not_stated", "dealbreakers": [],
+        "work_authorisation": None, "ignored_as_application_specific": [],
+    })
+    person.documents = profile_module.documents_text(
+        "Working languages: VHDL, C/C++,\nPython.\nBuilt C++ test tools for a fictional lab.",
+        "I enjoy hardware-near software.")
+    # The documents are never asked of the AI, and never saved with the profile.
+    assert "documents" not in strict_json_schema(Profile)["properties"]
+    assert "documents" not in person.model_dump()
+    plan = LocationPlan(text="Germany", understood_as="Anywhere in Germany", countries=["DE"],
+                        places=[], not_checked_yet=[], outside_supported_area=[], broad=False)
+    background = scoring._background(person, plan)
+    assert "Built C++ test tools for a fictional lab." in background
+    assert "I enjoy hardware-near software." in background
+
+    ad = "We ask for very good C++ skills and Rust."
+    from_cv = requirements.RequirementCheck(
+        requirement="C++", ad_words="very good C++ skills",
+        profile_words="Working languages: VHDL, C/C++, Python.", status="met")
+    invented = requirements.RequirementCheck(
+        requirement="Rust", ad_words="Rust", profile_words="Five years of Rust at a bank",
+        status="met")
+    facts = profile_module.comparison_facts(person)
+    grounded = requirements.ground([from_cv, invented], ad, facts)
+    assert grounded[0]["status"] == "met" and grounded[0]["grounding_issues"] == []
+    assert grounded[1]["status"] == "unclear"
+    assert "profile_quote_unverified" in grounded[1]["grounding_issues"]

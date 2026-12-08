@@ -25,7 +25,7 @@ from jobcu.ai.client import AIClient, in_parallel
 from jobcu.countries import COUNTRIES, language_code
 from jobcu.dedupe import JobGroup
 from jobcu.location import LocationPlan
-from jobcu.profile import Profile
+from jobcu.profile import Profile, comparison_facts
 from jobcu.settings import JOB_TYPES
 
 log = logging.getLogger(__name__)
@@ -510,8 +510,7 @@ def finish(score: JobScore, profile: Profile, *, ad_text: str | None = None,
     if ad_text is not None:
         result["evidence"].update({
             "requirement_checks": requirements.ground(
-                score.requirement_checks, ad_text, profile.model_dump(
-                    exclude={"ignored_as_application_specific"})),
+                score.requirement_checks, ad_text, comparison_facts(profile)),
             "requirements_complete": complete and bool(ad_text.strip()),
             "requirement_points_proposed": parts["hard_requirements"],
         })
@@ -1011,7 +1010,12 @@ def _background(profile: Profile, plan: LocationPlan) -> str:
             )
         ],
     }
-    return f"THE PERSON'S PROFILE:\n{person}\n\nWHERE THE PERSON WANTS TO WORK:\n{location}"
+    documents = (
+        "\n\nTHE PERSON'S OWN DOCUMENTS, the evidence behind the profile (a cover letter written "
+        "for one application sets no wishes for other jobs):\n" + profile.documents
+    ) if profile.documents else ""
+    return (f"THE PERSON'S PROFILE:\n{person}{documents}\n\n"
+            f"WHERE THE PERSON WANTS TO WORK:\n{location}")
 
 
 def _job_block(job_id: str, group: JobGroup) -> str:
