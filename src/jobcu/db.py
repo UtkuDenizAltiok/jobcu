@@ -5,6 +5,7 @@ Jobcu never loses saved data.
 """
 
 import sqlite3
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -398,10 +399,12 @@ def db_path(folder: Path | None = None) -> Path:
 @contextmanager
 def connect(folder: Path | None = None) -> Iterator[sqlite3.Connection]:
     """Open the database, bring its tables up to date, and commit on success."""
-    conn = sqlite3.connect(db_path(folder), timeout=30)
+    path = db_path(folder)
+    conn = sqlite3.connect(path, timeout=30)
     try:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
+        _use_write_ahead_log(conn, path)
         _migrate(conn)
         yield conn
         conn.commit()
@@ -410,6 +413,34 @@ def connect(folder: Path | None = None) -> Iterator[sqlite3.Connection]:
         raise
     finally:
         conn.close()
+
+
+_switched: set[Path] = set()
+_switching = threading.Lock()
+
+
+def _use_write_ahead_log(conn: sqlite3.Connection, path: Path) -> None:
+    """Many parts of a search write at once: every source counts each request it sends. In
+    SQLite's default rollback mode a reader holds writers back, and every commit creates,
+    flushes and deletes a journal file. On Windows that was slow enough that sources waited
+    over 30 seconds for their turn and failed, and a search lost three of its sources. In WAL
+    mode a reader and a writer never wait for each other, and with synchronous NORMAL a commit
+    doesn't wait for the disk: a power cut can lose the last commits, never the database.
+
+    The switch is made once per process. A data reset turns WAL off for its secure deletion,
+    and nothing may turn it back on while the reset works."""
+    mode = None
+    with _switching:
+        if path not in _switched:
+            try:
+                mode = conn.execute("PRAGMA journal_mode = WAL").fetchone()[0]
+                _switched.add(path)
+            except sqlite3.OperationalError:
+                pass  # busy, e.g. another program has it open: the next connection tries again
+    if mode is None:
+        mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
+    if mode == "wal":
+        conn.execute("PRAGMA synchronous = NORMAL")
 
 
 def _migrate(conn: sqlite3.Connection) -> None:

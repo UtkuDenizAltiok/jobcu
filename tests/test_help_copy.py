@@ -61,6 +61,7 @@ def test_a_copy_for_help_holds_searches_settings_documents_and_log_but_no_key_or
     (tmp_path / "jobcu.db").write_bytes(contents["jobcu.db"])
     with closing(sqlite3.connect(tmp_path / "jobcu.db")) as conn:
         assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "delete"
         rows = [row[0] for row in conn.execute("SELECT text FROM help_probe ORDER BY rowid")]
     assert rows == ["Electrical engineer, Erlangen", "key=" + "*" * len(FAKE_KEY)]
 
