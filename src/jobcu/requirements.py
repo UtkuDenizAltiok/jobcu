@@ -189,8 +189,11 @@ def _bracket_items(value: str) -> set[str]:
 
 def _profile_quote(words: str, profile: str | dict) -> bool:
     if isinstance(profile, dict):
-        # The person's own words in their CV or cover letter, as written.
-        if _plain(words) and _plain(words) in _plain(profile.get("documents") or ""):
+        # The person's own words in their CV or cover letter, as written. Punctuation between
+        # the words doesn't count, as in an ad (`_stated_in`): a PDF's text can glue a list's
+        # bullet to the next word ("(TUM) •Study focus on ..."), and a faithful quote across
+        # two lines was refused, leaving a degree the person holds "not confirmed".
+        if _plain(words) and _stated_in(words, profile.get("documents") or ""):
             return True
         profile = {key: value for key, value in profile.items() if key != "documents"}
     if _plain(words) in _plain(str(profile)):

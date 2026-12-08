@@ -510,3 +510,32 @@ def test_a_check_may_quote_the_persons_own_cv_and_an_invented_quote_still_counts
     assert grounded[0]["status"] == "met" and grounded[0]["grounding_issues"] == []
     assert grounded[1]["status"] == "unclear"
     assert "profile_quote_unverified" in grounded[1]["grounding_issues"]
+
+
+def test_a_document_quote_across_a_bullet_the_pdf_glued_to_a_word_is_the_persons_own_words():
+    from jobcu import profile as profile_module
+
+    person = Profile.model_validate({
+        "summary": "Fictional engineer.", "current_or_last_role": None, "field": "Mechanics",
+        "skills": [], "technical_areas": [], "years_full_time_experience": 0,
+        "years_student_or_part_time_experience": 1, "experience_note": "", "seniority": "junior",
+        "education": [], "languages": [], "target_roles": ["Design Engineer"],
+        "target_fields": [], "preferences": [], "work_mode_preference": "not_stated",
+        "dealbreakers": [], "work_authorisation": None, "ignored_as_application_specific": [],
+    })
+    # PDF text often glues a list's bullet to the next word, or uses a symbol font's bullet.
+    person.documents = profile_module.documents_text(
+        "Education 10/2023 – 07/2026\nMSc in Mechanical Engineering, Example University (EU)"
+        " •Thesis on gearbox vibration \uf0b7Lab work on test rigs", "")
+    facts = profile_module.comparison_facts(person)
+    quoted = requirements.RequirementCheck(
+        requirement="Engineering degree", ad_words="degree in engineering",
+        profile_words="MSc in Mechanical Engineering, Example University (EU) Thesis on gearbox"
+                      " vibration Lab work on test rigs", status="met")
+    invented = requirements.RequirementCheck(
+        requirement="Engineering degree", ad_words="degree in engineering",
+        profile_words="PhD in Mechanical Engineering, Example University", status="met")
+    grounded = requirements.ground([quoted], "A degree in engineering.", facts)
+    assert grounded[0]["status"] == "met" and grounded[0]["grounding_issues"] == []
+    refused = requirements.ground([invented], "A degree in engineering.", facts)
+    assert refused[0]["status"] == "unclear"
