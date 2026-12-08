@@ -19,32 +19,41 @@ BLOCKER_LIMIT = 55
 class RequirementCheck(BaseModel):
     requirement: str = Field(description="Short English name of the mandatory requirement")
     ad_words: str = Field(description="Exact short quote stating the requirement")
-    profile_words: str = Field(description="Exact relevant profile quote, or empty if unknown")
+    profile_words: str = Field(description=(
+        "Exact relevant quote from the profile or the person's own documents, or empty if unknown"))
     status: Literal["met", "not_met", "unclear"]
+    explanation: str = Field(default="", description=(
+        "For unclear or not_met: what the profile and documents do show about it and what is "
+        "missing, in a few words. Empty when met"))
     central_to_role: bool = Field(default=False,
         description="Required specialist/practical expertise central to the daily work")
 
 
 RULES = """\
-requirement_checks: list every mandatory requirement except language level, overall seniority \
-and number of years, which have separate fields. Include specific technical/domain knowledge \
-and practical skill prerequisites, also when written as "experience with" a technology, plus \
-current student enrolment, qualifications and professional registration/licences. Doctorates, \
+requirement_checks: list every mandatory requirement except language level, overall seniority and \
+number of years, which have separate fields. Include specific technical/domain knowledge and \
+practical skill prerequisites, also when written as "experience with" a technology, plus current \
+student enrolment, qualifications and professional registration/licences. Doctorates, \
 citizenship/security clearance and the right to work or visa sponsorship use their separate \
 evidence fields: don't repeat them here. Each check has a short English requirement name and an \
-exact short ad_words quote (at most 20 words) from the supplied evidence. profile_words quotes \
-the relevant fact in the profile, not an invented explanation. status is met, not_met or \
-unclear. Use not_met only when the requirement and a conflicting profile fact are explicit; \
-missing information is unclear. A completed qualification is not current student enrolment. A \
-desirable qualification is not mandatory; either/or qualifications need only one qualifying \
-alternative. Empty list only when no ordinary mandatory \
-requirements are stated. If the ad is incomplete, unseen requirements remain unknown.\
- Do not reduce a required-skills section to its degree alone. A matching tool name or basic \
-familiarity does not establish the required depth; use unclear unless the profile supports it.\
- Mark central_to_role true for mandatory specialist/domain/practical expertise central to the \
-main work, not for a degree, years, generic soft skills or an incidental tool. Shared PCB tools \
-do not establish high-speed/RF computing expertise; general ward work does not establish \
-specialist clinical practice; lesson planning does not establish a different teaching subject.\
+exact short ad_words quote (at most 20 words) from the supplied evidence. profile_words quotes, \
+word for word, the relevant fact in the profile or in the person's own documents (CV, cover \
+letter), not an invented explanation. status is met, not_met or unclear. A skill the documents \
+show the person using (in a job, internship, thesis or project) meets an ordinary requirement for \
+it. When a check is unclear or not_met, explanation says in a few words what the documents do \
+show and what is missing (e.g. "C++ is on the CV and used at work; the expert level asked isn't \
+shown"), so the person never reads a skill they have as missing. Use not_met only when the \
+requirement and a conflicting profile fact are explicit; missing information is unclear. A \
+completed qualification is not current student enrolment. A desirable qualification is not \
+mandatory; either/or qualifications need only one qualifying alternative. Empty list only when no \
+ordinary mandatory requirements are stated. If the ad is incomplete, unseen requirements remain \
+unknown. Do not reduce a required-skills section to its degree alone. A matching tool name or \
+basic familiarity does not establish the required depth; use unclear unless the profile or the \
+documents support it. Mark central_to_role true for mandatory specialist/domain/practical \
+expertise central to the main work, not for a degree, years, generic soft skills or an incidental \
+tool. Shared PCB tools do not establish high-speed/RF computing expertise; general ward work does \
+not establish specialist clinical practice; lesson planning does not establish a different \
+teaching subject.\
 """
 
 
@@ -179,6 +188,11 @@ def _bracket_items(value: str) -> set[str]:
 
 
 def _profile_quote(words: str, profile: str | dict) -> bool:
+    if isinstance(profile, dict):
+        # The person's own words in their CV or cover letter, as written.
+        if _plain(words) and _plain(words) in _plain(profile.get("documents") or ""):
+            return True
+        profile = {key: value for key, value in profile.items() if key != "documents"}
     if _plain(words) in _plain(str(profile)):
         return True
     if not isinstance(profile, dict):

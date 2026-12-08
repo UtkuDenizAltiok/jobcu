@@ -72,7 +72,13 @@ from jobcu.location import (
     interpret_location_reusing,
     needs_checking,
 )
-from jobcu.profile import Profile, documents_key, progress_detail, read_profile_reusing
+from jobcu.profile import (
+    Profile,
+    documents_key,
+    progress_detail,
+    read_profile_reusing,
+    with_documents,
+)
 from jobcu.relevance import quick_pass, screen_titles
 from jobcu.settings import PLAN_PROVIDERS, SearchForm, Settings, load_settings, save_settings
 from jobcu.sources import accepted_terms, career_sources, disabled_sources
@@ -1034,7 +1040,7 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
     """
     form = run.form
     started_at = datetime.fromisoformat(run.started_at)
-    profile = Profile.model_validate(job_pool.profile)
+    profile = with_documents(Profile.model_validate(job_pool.profile))
     groups = [job.group for job in job_pool.jobs]
     deferred_references = any(c.anchor is not None and c.anchor.reference_deferred
                               and not c.switched_off for c in plan.conditions)
@@ -1723,7 +1729,7 @@ def _retry_requirements(run, client, job_pool, settings, *, indexes=None) -> Non
     from jobcu import recheck
 
     run.update("requirements", "running", "Checking retained evidence")
-    profile = Profile.model_validate(job_pool.profile)
+    profile = with_documents(Profile.model_validate(job_pool.profile))
     for job in job_pool.jobs:
         _checkpoint(run)
         recheck.refresh_validation(job, profile)

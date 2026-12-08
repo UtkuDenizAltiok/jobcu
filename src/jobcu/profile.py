@@ -14,8 +14,10 @@ from collections.abc import Callable
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from jobcu import db, preparation
+from jobcu import documents as stored_documents
 from jobcu.ai.base import (
     AIAuthError,
     AIError,
@@ -127,6 +129,49 @@ class Profile(BaseModel):
     ignored_as_application_specific: list[str] = Field(
         description="Things left out because they only concern one specific application"
     )
+    # The person's own CV and cover letter. Jobs are compared with them as well as with the
+    # facts above, because a summary always loses evidence: a CV naming C++ as a working
+    # language and in two jobs read as one entry of a 50-item skill list, and 24 jobs said "C++
+    # could not be confirmed". Never asked of the AI, and never saved with the profile.
+    documents: SkipJsonSchema[str] = Field(default="", exclude=True)
+
+
+# A CV or cover letter longer than this is cut for the comparisons (about 5,000 words each).
+MAX_DOCUMENT_CHARS = 30_000
+
+
+def documents_text(cv_text: str, cover_letter_text: str) -> str:
+    parts = []
+    for name, text in (("CV", cv_text), ("Cover letter", cover_letter_text)):
+        text = (text or "").strip()
+        if len(text) > MAX_DOCUMENT_CHARS:
+            text = text[:MAX_DOCUMENT_CHARS] + " […]"
+        if text:
+            parts.append(f"{name}:\n{text}")
+    return "\n\n".join(parts)
+
+
+def with_documents(profile: Profile) -> Profile:
+    """A profile rebuilt from a saved search gets the person's documents again, from the data
+    folder, so later checks compare jobs with the same evidence as the search did."""
+    if not profile.documents:
+        texts = []
+        for kind in ("cv", "cover_letter"):
+            try:
+                texts.append(stored_documents.read_text(kind))
+            except (OSError, ValueError, stored_documents.DocumentError):
+                texts.append("")
+        profile.documents = documents_text(*texts)
+    return profile
+
+
+def comparison_facts(profile: Profile) -> dict:
+    """What a job's requirements are checked against: the profile's facts and the person's own
+    documents, whose words a requirement check may quote (requirements.ground)."""
+    facts = profile.model_dump(exclude={"ignored_as_application_specific"})
+    if profile.documents:
+        facts["documents"] = profile.documents
+    return facts
 
 
 SYSTEM_PROMPT = """\
@@ -293,6 +338,15 @@ def progress_detail(profile: Profile, reused: bool) -> str:
 
 
 def read_profile_reusing(
+    client: AIClient, cv_text: str, cover_letter_text: str, about_you: str = "",
+    notify: Callable[[str], None] | None = None,
+) -> tuple[Profile, bool]:
+    profile, reused = _read_profile_reusing(client, cv_text, cover_letter_text, about_you, notify)
+    profile.documents = documents_text(cv_text, cover_letter_text)
+    return profile, reused
+
+
+def _read_profile_reusing(
     client: AIClient, cv_text: str, cover_letter_text: str, about_you: str = "",
     notify: Callable[[str], None] | None = None,
 ) -> tuple[Profile, bool]:
