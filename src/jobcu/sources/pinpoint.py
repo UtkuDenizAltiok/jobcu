@@ -20,7 +20,7 @@ from datetime import datetime
 from jobcu import listmemory
 from jobcu import places as place_list
 from jobcu.countries import COUNTRIES
-from jobcu.freshness import freshness, parse_iso
+from jobcu.freshness import parse_iso
 from jobcu.placenames import OTHER, countries_in
 from jobcu.sources.base import FoundJob, SourceContext, SourceError
 from jobcu.sources.budget import BudgetExhausted
@@ -60,19 +60,21 @@ class PinpointSource(CareerSystemSource):
             return
         sights = listmemory.note(self.id, employer.board, [job.source_job_id for job in listed],
                                  now=ctx.started_at)
-        matched, new_unmatched = [], []
+        matched, new_unmatched, new = [], [], set()
         for job in listed:
             if countries and job.country and job.country not in countries:
                 continue
             languages = {"en", *(COUNTRIES[job.country].ad_languages if job.country else ())}
-            posted, precision = listmemory.posted(sights.get(job.source_job_id), start)
+            sight = sights.get(job.source_job_id)
+            posted, precision = listmemory.posted(sight, start)
             job = dataclasses.replace(job, posted_at=posted, date_precision=precision)
+            if listmemory.is_new(sight, start):
+                new.add(job.source_job_id)
             if matches_terms(terms, languages, job.title):
                 matched.append(job)
-            elif precision == "day" and (
-                    start is None or freshness(posted, precision, start) == "fresh"):
+            elif job.source_job_id in new:
                 new_unmatched.append(job)  # its ad is there: the AI's title check decides
-        matched.sort(key=lambda job: job.date_precision != "day")  # new on the list first
+        matched.sort(key=lambda job: job.source_job_id not in new)  # new on the list first
         opened = 0
         for job in matched:
             known = self._remembered(job)

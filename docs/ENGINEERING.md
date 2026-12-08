@@ -230,7 +230,10 @@ cover that continuation, while usage is cumulative.
   was first seen (day precision); one listed since before the window began is older than the
   window, so it is an older copy that can show a job site's fresh copy to be a repost; a list's
   first reading, a first sight after a longer pause and a list that is mostly new at once
-  (renumbered) date nothing, and those jobs stay "Posting date unknown".
+  (renumbered) date nothing, and those jobs stay "Posting date unknown". A job first seen after a
+  longer pause is still new on its list (`listmemory.is_new`): career sites send the titles their
+  search words miss to the person's AI only for new jobs, and searches days apart must not make
+  every new job look old; its page, or the window check after the full ads, dates it.
 - Full-ad facts replace unsupported summary assumptions. Grounded mandatory requirements and
   known blockers constrain scores; unknowns remain explicit. A years-of-experience limit needs
   the ad's own words stating an amount (`scoring.years_stated`): "strong experience" is none;

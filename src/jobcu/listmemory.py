@@ -14,6 +14,9 @@ date from that (`posted`):
   much isn't known. That is all the "Posted within" rule and the repost check need;
 - otherwise (a list's first reading, or a first sight after a longer pause): unknown, as before.
 
+A job first seen after a longer pause is still new on the list (`is_new`): only its day isn't
+known. Its page, or the window check after the full ads, dates it.
+
 Only a list's public job numbers and the reading times are kept, in the person's data folder;
 a full reset removes them.
 """
@@ -23,7 +26,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from jobcu import db
-from jobcu.freshness import day_at_utc, parse_iso
+from jobcu.freshness import day_at_utc, freshness, parse_iso
 
 # A job that appeared between two readings this far apart was posted "on the day it was first
 # seen", give or take a day: the precision of a site that gives only days. Searches a day apart
@@ -92,3 +95,18 @@ def posted(sight: Sight | None, start: datetime | None) -> tuple[datetime | None
     if start is not None and sight.first_seen_at < start:
         return sight.first_seen_at, "exact"
     return None, "unknown"
+
+
+def is_new(sight: Sight | None, start: datetime | None) -> bool:
+    """Whether a job appeared on its list since the reading before, inside the search's window:
+    dated to its day after a short pause (`posted`), or first seen in the window after a longer
+    one, when its day isn't known but it is new all the same. Career sites send the titles their
+    search words miss to the person's AI only for such jobs: every open job's title each search
+    would be thousands, nearly all old. Dated only to the day, searches four days apart made
+    every new job of those lists look old: one search looked at none of the 932 jobs new on one
+    system's lists (2026-12-08)."""
+    posted_at, precision = posted(sight, start)
+    if precision == "day":
+        return start is None or freshness(posted_at, precision, start) == "fresh"
+    return (sight is not None and sight.absent_at is not None
+            and (start is None or sight.first_seen_at >= start))

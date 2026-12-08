@@ -28,7 +28,7 @@ from urllib.parse import unquote, urljoin, urlsplit
 from jobcu import jobpage, listmemory
 from jobcu import places as place_list
 from jobcu.countries import ALPHA3, COUNTRIES, WORLD_CODES
-from jobcu.freshness import freshness, parse_iso
+from jobcu.freshness import parse_iso
 from jobcu.jobposting import JobPosting, find_job_posting
 from jobcu.placenames import OTHER, countries_in
 from jobcu.sources.base import FoundJob, SourceContext, SourceError
@@ -187,7 +187,7 @@ class SitemapSource(CareerSystemSource):
             return None
         posted, precision = sight
         if entry.posted is not None:
-            posted = entry.posted  # the employer's own day beats Jobcu's first sight
+            posted, precision = entry.posted, "day"  # the employer's own day beats a first sight
         if not self.allowed(entry.address, ctx):
             return None
         return FoundJob(source=self.id, source_job_id=entry.address, url=entry.address,
@@ -198,13 +198,13 @@ class SitemapSource(CareerSystemSource):
     @staticmethod
     def _fresh_sight(entry: "Listed", sights: dict, start: datetime | None
                      ) -> tuple[datetime, str] | None:
-        """The day a job new on the list since its last reading was posted, as its first sight
-        proves it (`listmemory.posted`), when that is inside the window; else None."""
-        posted, precision = listmemory.posted(sights.get(entry.key), start)
-        if precision != "day" or (start is not None
-                                  and freshness(posted, precision, start) != "fresh"):
+        """The date of a job new on the list since its last reading (`listmemory.is_new`), as
+        its first sight proves it: the day after a short pause, none after a longer one; None
+        for a job that isn't new."""
+        sight = sights.get(entry.key)
+        if not listmemory.is_new(sight, start):
             return None
-        return posted, precision
+        return listmemory.posted(sight, start)
 
     def load_details(self, job: FoundJob, ctx: SourceContext) -> FoundJob:
         """A job listed by its address only (a title the search words missed): its page's

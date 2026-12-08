@@ -110,3 +110,28 @@ def test_every_source_of_a_search_reads_its_lists_as_of_the_search_start(monkeyp
     finally:
         http.close()
     assert seen == [started]
+
+
+def test_a_job_new_since_the_last_reading_is_new_however_long_ago_that_was():
+    read(["1"], NOW - 4 * DAY)
+    sights = read(["1", "2"], NOW)
+    window = NOW - DAY
+    # Its day isn't known after four days, but it wasn't there then and is now.
+    assert listmemory.posted(sights["2"], window) == (None, "unknown")
+    assert listmemory.is_new(sights["2"], window)
+    # A job on the list at the last reading isn't new; nor is one at a list's first reading.
+    assert not listmemory.is_new(sights["1"], window)
+    first = listmemory.note("fictional-system", "other.fake.example", ["9"], NOW)
+    assert not listmemory.is_new(first["9"], window)
+    # Searches a day apart: new as before, dated to its day.
+    later = read(["1", "2", "3"], NOW + DAY)
+    assert listmemory.is_new(later["3"], NOW)
+    # The next search's window began after its first sight: no longer new.
+    assert not listmemory.is_new(later["2"], NOW + 2 * DAY)
+
+
+def test_a_list_that_is_mostly_new_after_a_pause_has_no_new_jobs():
+    # A renumbered list isn't hundreds of new jobs, however long the pause.
+    read([f"old-{n}" for n in range(30)], NOW - 4 * DAY)
+    sights = read([f"new-{n}" for n in range(30)], NOW)
+    assert not any(listmemory.is_new(sight, NOW - DAY) for sight in sights.values())
