@@ -2777,7 +2777,11 @@ function setUpHelpCopy() {
     setStatus(status, "", "Preparing the file. This can take a minute…");
     let response;
     try {
-      response = await fetch("/api/help-copy", { method: "POST", headers: { "X-Jobcu": "1" } });
+      response = await fetch("/api/help-copy", {
+        method: "POST",
+        headers: { "X-Jobcu": "1", "Content-Type": "application/json" },
+        body: JSON.stringify({ note: $("help-copy-note").value }),
+      });
     } catch {
       $("engine-problem").hidden = false;
       setStatus(status, "problem", "Jobcu's engine isn't answering.");
@@ -2800,7 +2804,24 @@ function setUpHelpCopy() {
   }));
 }
 
+/** The page's own errors go to Jobcu's log, so a copy for help shows them too. */
+function reportBrowserProblems() {
+  let left = 5;
+  const send = (message, where) => {
+    if (left-- <= 0) return;
+    fetch("/api/browser-problem", {
+      method: "POST",
+      headers: { "X-Jobcu": "1", "Content-Type": "application/json" },
+      body: JSON.stringify({ message: String(message).slice(0, 1000), where: String(where).slice(0, 300) }),
+    }).catch(() => {});
+  };
+  window.addEventListener("error", (event) => send(event.message, `${event.filename}:${event.lineno}`));
+  window.addEventListener("unhandledrejection", (event) =>
+    send(event.reason?.stack || event.reason, "a promise nobody waited for"));
+}
+
 async function start() {
+  reportBrowserProblems();
   window.addEventListener("hashchange", showView);
   setUpSettingsActions();
   setUpDocumentActions();

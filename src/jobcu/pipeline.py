@@ -7,6 +7,7 @@ import logging
 import math
 import re
 import threading
+import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
@@ -88,6 +89,7 @@ def collect(query: JobQuery, http: PoliteClient, keys, disabled: list[str], run)
     def run_one(source: JobSource, report: SourceReport) -> None:
         ctx = SourceContext(http, keys, report, lambda: run.stop_requested, run.note,
                             started_at=query.started_at)
+        began = time.monotonic()
         jobs: list[FoundJob] = []
         try:
             for job in source.search(query, ctx):
@@ -108,6 +110,10 @@ def collect(query: JobQuery, http: PoliteClient, keys, disabled: list[str], run)
             log.exception("Source %s failed", source.id)
             report.status, report.message = "failed", "Had an unexpected problem."
         report.jobs_found = sum(1 for job in jobs if not job.older_copy)
+        # Which source made a search slow, and how each one ended.
+        log.info("Source %s %s after %.0f s: %d jobs, %d requests%s", source.id, report.status,
+                 time.monotonic() - began, report.jobs_found, report.requests,
+                 f" ({report.message})" if report.message else "")
         try:
             wordyield.attach(jobs, ctx.words_found, query.terms)
         except Exception:  # a measurement only: it never costs a source its jobs
