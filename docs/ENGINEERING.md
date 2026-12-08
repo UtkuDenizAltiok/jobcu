@@ -215,6 +215,14 @@ cover that continuation, while usage is cumulative.
   (`filters.first_posted_by_employer`). A job site's older copy alone still proves a job old:
   sites list ads late and date them again. Saved results follow the same rules when opened.
   Modification timestamps and sitemap lastmod do not establish an original posting date.
+  A date given only as a day is the whole day where it was written. A country's job service
+  writes days in its own time zone (the Bundesagentur, service.bund.de, NAV, Le Forem, Werken
+  voor Nederland, Reed, jobs.ac.uk, Teaching Vacancies): such a day is stored at that zone's
+  noon with its offset (`freshness.day_at`), and the day's own bounds decide, so a 24-hour
+  search started just after midnight doesn't show the day before yesterday's ads. A day whose
+  zone is unknown (an employer's career site may run on another continent's clock) is stored
+  at noon UTC and gets three hours either side, enough for every European zone; so does a day
+  in a zone at UTC+0 (the UK and Ireland in winter), which can't be told from it.
   A career site whose job pages give no date is dated by its own list (`listmemory.py`): Jobcu
   remembers when it first saw each job of a list it reads whole, and the reading before, each
   as of the search's start (`SourceContext.started_at`), not the minute the list came. A job

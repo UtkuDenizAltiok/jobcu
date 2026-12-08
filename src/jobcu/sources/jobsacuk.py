@@ -15,12 +15,13 @@ import logging
 import re
 from collections.abc import Iterator
 from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import httpx
 from lxml import html as lxml_html
 from lxml.etree import ParserError
 
-from jobcu.freshness import day_at_utc, freshness, window_start
+from jobcu.freshness import day_at, freshness, window_start
 from jobcu.jobposting import find_job_posting
 from jobcu.placenames import countries_in
 from jobcu.sources.base import FoundJob, JobQuery, JobSource, SourceContext, SourceError
@@ -37,6 +38,8 @@ SITE = "https://www.jobs.ac.uk"
 PAGE_SIZE = 25
 MAX_PAGES_PER_WORD = 4
 LIMITS = Limits(per_search=120)
+# "Date Placed" is a day in the UK.
+UK_TIME = ZoneInfo("Europe/London")
 _DATE = re.compile(r"(\d{1,2})\s+([A-Za-z]{3})")
 
 
@@ -169,7 +172,7 @@ def parse_results(markup: str, today: date) -> list[FoundJob]:
             title=title,
             company=tidy(employer[0].text_content()) if employer else None,
             location_text=location_text or None,
-            posted_at=day_at_utc(day) if day else None,
+            posted_at=day_at(day, UK_TIME) if day else None,
             date_precision="day" if day else "unknown",
             salary_text=_one_line(salary[0].text_content()) if salary else None,
         ))
