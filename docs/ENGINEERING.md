@@ -238,6 +238,9 @@ cover that continuation, while usage is cumulative.
   known blockers constrain scores; unknowns remain explicit. A years-of-experience limit needs
   the ad's own words stating an amount (`scoring.years_stated`): "strong experience" is none;
   a number from an online look-up needs such words in its own notes (`scoring.years_grounded`). Low-scoring jobs are retained.
+  A requirement check counts as met or not met only with the ad's words and the person's own
+  words, both found as written (`requirements.ground`); punctuation between words doesn't count
+  on either side, as a PDF's text glues list bullets to words.
   Scores express fit under the rubric, not hiring probability.
 - The role points also bound the total (`scoring.LIMITS_ROLE`): 30 and 45 for the two lowest
   bands, 51 rising to 60 inside the "related job" band (18-27 points), none from 36. Below 28
