@@ -452,3 +452,27 @@ def test_a_level_estimated_from_the_same_words_keeps_the_earlier_reading_s_estim
     profile, _ = read_profile_reusing(AIClient(settings, adapter=SequenceAdapter([stated])),
                                       "CV TEXT", "LETTER TEXT")
     assert profile.languages[1].cefr == "B1"
+
+
+def test_scoring_sees_what_the_person_did_in_each_role_not_only_a_skill_list():
+    from jobcu import requirements, scoring
+    from jobcu.location import LocationPlan
+
+    person = Profile.model_validate({
+        "summary": "Fictional embedded engineer.", "current_or_last_role": None,
+        "field": "Electronics", "skills": ["C++", "Python"], "technical_areas": [],
+        "years_full_time_experience": 2, "years_student_or_part_time_experience": 0,
+        "experience_note": "One full-time job.", "seniority": "junior", "education": [],
+        "languages": [], "target_roles": ["Embedded Engineer"], "target_fields": [],
+        "preferences": [], "work_mode_preference": "not_stated", "dealbreakers": [],
+        "work_authorisation": None, "ignored_as_application_specific": [],
+        "experience": [{"role": "Engineer at a fictional radar lab", "kind": "full_time_job",
+                        "period": "2024-2026",
+                        "work_done": ["Wrote C++ test tools for antenna measurements"]}],
+    })
+    plan = LocationPlan(text="Germany", understood_as="Anywhere in Germany", countries=["DE"],
+                        places=[], not_checked_yet=[], outside_supported_area=[], broad=False)
+    assert "Wrote C++ test tools for antenna measurements" in scoring._background(person, plan)
+    # A requirement check may quote the line as its evidence, and the quote is verified.
+    assert requirements._profile_quote("Wrote C++ test tools", person.model_dump())
+    assert "as well as in skills" in profile_module.SYSTEM_PROMPT

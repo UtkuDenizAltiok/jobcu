@@ -42,6 +42,19 @@ Seniority = Literal[
 WorkMode = Literal["remote", "hybrid", "on_site", "flexible", "not_stated"]
 
 
+ExperienceKind = Literal["full_time_job", "part_time_job", "internship", "student_job", "thesis",
+                         "project", "other"]
+
+
+class Experience(BaseModel):
+    role: str = Field(description="The role and where, e.g. 'Ward nurse at a city hospital'")
+    kind: ExperienceKind
+    period: str | None = Field(description="When, as the documents give it")
+    work_done: list[str] = Field(description=(
+        "At most four short lines on what the person did, close to the documents' own words, "
+        "naming the tools, languages and methods used"))
+
+
 class Education(BaseModel):
     degree: str = Field(
         description="Degree or qualification and subject, e.g. 'BSc Nursing', 'MSc Power "
@@ -99,6 +112,11 @@ class Profile(BaseModel):
         description="Internships, working-student and part-time jobs, and thesis work in a company"
     )
     experience_note: str = Field(description="How the years of experience were counted")
+    # The evidence behind the skills. Scoring checks a job's requirements against the profile
+    # alone, so a skill only listed reads as unproven even when the CV shows it used in a job.
+    experience: list[Experience] = Field(default_factory=list, description=(
+        "Every job, internship, student job, thesis and substantial project in the documents, "
+        "newest first, at most ten"))
     seniority: Seniority
     education: list[Education]
     languages: list[LanguageSkill]
@@ -172,7 +190,11 @@ with these languages.
 full-time work. years_full_time_experience counts full-time jobs only. \
 years_student_or_part_time_experience counts internships, working-student jobs, part-time jobs \
 and thesis work done inside a company. Don't count time spent studying. Use 0 when there is \
-none, and explain how you counted in experience_note.
+none, and explain how you counted in experience_note. Under experience, list every job, \
+internship, student job, thesis and substantial project, newest first, each with up to four short \
+lines on what the person did, close to the documents' own words and naming the tools, languages \
+and methods used. Job requirements are checked against these lines, so a skill used in a role \
+belongs in that role's lines as well as in skills.
 7. seniority: judge it from the experience and the roles held.
 Preserve stated skill proficiency in skills/technical_areas (for example "basic digital logic" \
 or "introductory wound care"); never turn basic familiarity into unqualified expertise.

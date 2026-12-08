@@ -310,6 +310,8 @@ function renderProfile(profile) {
       text(`Level: ${SENIORITY[profile.seniority]}`),
       bullets(years),
       el("p", { class: "muted", text: profile.experience_note }),
+      bullets((profile.experience || []).map((item) =>
+        `${[item.role, item.period].filter(Boolean).join(", ")}: ${item.work_done.join("; ")}`)),
     ),
     section("Skills", chips(profile.skills)),
     section("Technical areas", chips(profile.technical_areas)),
