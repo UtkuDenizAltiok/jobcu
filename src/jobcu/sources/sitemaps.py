@@ -23,6 +23,7 @@ import re
 from collections import Counter
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from itertools import pairwise
 from urllib.parse import unquote, urljoin, urlsplit
 
 from jobcu import jobpage, listmemory
@@ -170,12 +171,27 @@ class SitemapSource(CareerSystemSource):
         one, names the job in every language and is no part of its title."""
         pattern = re.compile(employer.jobs) if employer.jobs else None
         titled = pattern is None or employer.titles
-        return [Listed(address, changed, key=job_key(address, pattern),
-                       title=(title_of(address, pattern) or None) if pattern and titled else None,
-                       job=pattern is not None or bool(_JOB_PAGE.search(urlsplit(address).path)),
-                       titled=titled)
-                for address, changed in one_address_per_job(
-                    self._entries(employer.board, ctx, pattern), languages, pattern)]
+        listed: list[Listed] = []
+        for address, changed in one_address_per_job(
+                self._entries(employer.board, ctx, pattern), languages, pattern):
+            is_job = pattern is not None or bool(_JOB_PAGE.search(urlsplit(address).path))
+            inferred = title_of(address, pattern) if titled else ""
+            has_id = _has_id_part(address)
+            # A job URL with only generic section words and an opaque/numeric ID (e.g.
+            # "/jobposting/<hex>" or "/stellenangebote/209156") carries no title in its address:
+            # treat it as untitled so new listings are opened for their real title instead of
+            # sending raw IDs or "jobposting" to title screening. Bare index pages without an ID
+            # ("/jobs", "/career/vacancies") are not individual job pages.
+            if pattern is None and is_job and not inferred and not has_id:
+                is_job = False
+            entry_titled = titled and (bool(inferred) or not (is_job and has_id))
+            listed.append(Listed(
+                address, changed, key=job_key(address, pattern),
+                title=(inferred or None) if pattern and titled else None,
+                job=is_job,
+                titled=entry_titled,
+            ))
+        return listed
 
     def _new_title(self, entry: "Listed", sights: dict, start: datetime | None,
                    ctx: SourceContext) -> FoundJob | None:
@@ -547,16 +563,70 @@ def job_key(address: str, pattern: re.Pattern | None = None) -> str:
 
 # A gender note in a title's address ("m_w_d", "m-f-d", "w-m-d", "all-genders").
 _GENDER = re.compile(r"\b(?:[mwfdx] ){1,3}[mwfdx]\b|\ball genders?\b", re.IGNORECASE)
+_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
+_HEX_ID = re.compile(r"^[0-9a-f]{12,}$", re.I)
+_REQ_CODE = re.compile(r"^[a-z]{1,3}[-_]?\d{4,}$", re.I)
+# Generic URL path containers that name the job section rather than a specific vacancy title.
+_GENERIC_PARTS = frozenset({
+    "job", "jobs", "jobposting", "jobpostings", "posting", "postings",
+    "jobboerse", "job-details", "jobdetails", "job_details", "job-detail", "jobdetail",
+    "vacancy", "vacancies", "vacature", "vacatures", "position", "positions",
+    "career", "careers", "karriere", "stelle", "stellen", "stellenangebote", "stellenangebot",
+    "offre", "offres", "opening", "openings", "detail", "details", "apply", "view", "show",
+    "search",
+})
+
+
+def _is_opaque_id(part: str) -> bool:
+    """True for URL path segments that are machine IDs rather than human-readable titles:
+    pure numbers, requisition codes ("R0029850"), UUIDs, long hex hashes, and base64/nanoid
+    tokens ("axevr3CEsRXIJZ32te3n3wAAAIc"). Preserves readable titles with numbers or CamelCase
+    ("Senior-2D-CAD-Engineer", "EmbeddedSoftwareEngineer")."""
+    if part.isdigit() or _UUID.match(part) or _REQ_CODE.match(part):
+        return True
+    if _HEX_ID.match(part) and any(c.isdigit() for c in part):
+        return True
+    if len(part) >= 12 and not any(c in part for c in " .+%()[],"):
+        has_digit = any(c.isdigit() for c in part)
+        has_letter = any(c.isalpha() for c in part)
+        if has_digit and has_letter:
+            transitions = sum(
+                1 for a, b in pairwise(part)
+                if (a.isdigit() != b.isdigit() and a.isalnum() and b.isalnum())
+                or (a.islower() and b.isupper())
+            )
+            tokens = [t for t in re.split(r"[-_]+", part) if t]
+            long_words = [t for t in tokens
+                          if len(t) >= 5 and t.isalpha() and (t.islower() or t.istitle())]
+            if transitions >= 3 and not long_words:
+                return True
+    return False
+
+
+def _has_id_part(address: str) -> bool:
+    parts = [part for part in unquote(urlsplit(address).path).split("/") if part]
+    return any(_is_opaque_id(part) for part in parts)
 
 
 def title_of(address: str, pattern: re.Pattern | None = None) -> str:
-    """The title a job page's address spells, from its longest wordy part
-    ("/de/job/elektrischer_entwickler__m_w_d_/1191311" -> "elektrischer entwickler"), without
-    the job's code where the directory's pattern names it ("-248186-mer000469f")."""
+    """The title a job page's address spells, from its longest readable part
+    ("/de/job/elektrischer_entwickler__m_w_d_/1191311" -> "elektrischer entwickler"), skipping
+    leading language codes, generic container segments ("jobboerse", "jobposting"), opaque IDs
+    (UUIDs, hex hashes, base64 tokens), and the job's code where the directory's pattern names
+    it ("-248186-mer000469f"). Returns "" when the address carries no readable title."""
     if (named := _named(address, pattern)) is not None:
         address = address[:named.start(1)] + address[named.end(1):]
-    parts = [part for part in unquote(urlsplit(address).path).split("/") if part]
-    wordy = max(parts, key=lambda part: len(re.findall(r"[^\W\d_]", part)), default="")
+    path = unquote(urlsplit(address).path)
+    if (language := _LANGUAGE_PART.match(path)) is not None:
+        path = path[language.end():]
+    parts = [part for part in path.split("/") if part]
+    meaningful = [
+        part for part in parts
+        if not _is_opaque_id(part) and part.lower() not in _GENERIC_PARTS
+    ]
+    if not meaningful:
+        return ""
+    wordy = max(meaningful, key=lambda part: len(re.findall(r"[^\W\d_]", part)), default="")
     words = " ".join(word for word in re.split(r"[_\-.+%\s()\[\],]+", wordy)
                      if word and not word.isdigit())
     return " ".join(_GENDER.sub(" ", words).split())
