@@ -20,8 +20,8 @@ from dataclasses import asdict, dataclass, field
 
 from pydantic import BaseModel, PrivateAttr
 
+from jobcu import livepostings, requirements
 from jobcu import places as place_list
-from jobcu import requirements
 from jobcu.ai.base import (
     ONE_ANSWER_PROBLEMS,
     AIError,
@@ -83,14 +83,18 @@ RESEARCH_SYSTEM = """\
 You look job ads up on the web for a personal job search app. For EACH job below (ID | title | \
 company | country | original URL | start of the ad), use the original URL to identify the exact \
 vacancy. Search once for its title together with its company (add a requisition number when one \
-is given) and read the best matching result. Only open a full page when the search snippets do \
-not already state the needed workplace, requirements, and main tasks. Search again only when that \
+is given) and read the best matching result, preferring the employer's own careers page (or the \
+agency's own page for a staffing agency ad) when it appears in the results. Only open a full page \
+when the search snippets do not already state the needed workplace, requirements, and main tasks. \
+Search again only when that \
 result is not the same \
 requisition, for example on the employer's career site; two searches per job are normally \
 enough, and facts the found ad already states need no further search. Never substitute a \
 different vacancy with the same title. Respect blocked pages and do not log in or bypass \
 restrictions. Search for every job before answering: an answer from memory is a guess. Then, \
 for each job, write down what the ad itself says about:
+- the full web address (URL) of that open vacancy page on the employer's own careers site (or \
+the agency's own page for a staffing agency ad) when found in the results;
 - the town or city where the work is. For a staffing agency or recruiter, that is the client's \
 site the ad names, never the agency's own office;
 - the languages it asks for, in the ad's own words, and whether each is required or a plus;
@@ -116,6 +120,8 @@ STRUCTURE_SYSTEM = f"""\
 Turn the research notes about job ads into the app's format, one entry per job ID. Use only \
 what the notes say about that job's ad.
 - found: false when the notes say the ad wasn't found; then leave everything else empty.
+- posting_url: the full web address (URL) of that open vacancy page if the notes give one for \
+this job, copied exactly; empty when none is given, the ad is closed, or the ad wasn't found.
 - towns: where the work is, as the notes write it. Empty when the ad names no town, when it is \
 fully remote, or when only a country or region is known.
 - country: the country where the work is, as a two-letter ISO 3166-1 code (GB, DE, US), when the \
@@ -161,8 +167,10 @@ class OnlineJob(BaseModel):
     right_to_work_required: RightToWork = "not_stated"
     right_to_work_words: str = ""
     versions_differ: str = ""
+    posting_url: str = ""
     _grounded_checks: list[dict] | None = PrivateAttr(default=None)
     _sponsorship_confirmed: bool = PrivateAttr(default=False)
+    _grounded_posting_url: str = PrivateAttr(default="")
     role_and_skills: int | None = None
     role_words: str = ""
 
@@ -252,12 +260,16 @@ def find_online(client: AIClient, groups: list[JobGroup], indexes: list[int],
 
     def ask(batch: list[int]) -> dict[str, OnlineJob]:
         lines = []
+        groups_by_id = {}
         for index in batch:
             job = groups[index].best_description_copy
             text = " ".join(job.description.split())[:TEXT_CHARS]
-            lines.append(f"J{index} | {job.title} | {job.company or 'company unknown'} | "
+            job_id = f"J{index}"
+            groups_by_id[job_id] = groups[index]
+            lines.append(f"{job_id} | {job.title} | {job.company or 'company unknown'} | "
                          f"{job_country(groups[index])} | {groups[index].main.url} | {text}")
-        answers = _look_up(client, lines, len(batch), profile, research_cache=research_cache)
+        answers = _look_up(client, lines, len(batch), profile, research_cache=research_cache,
+                           groups_by_id=groups_by_id)
         answered.set()
         return answers
 
@@ -342,6 +354,7 @@ def find_online(client: AIClient, groups: list[JobGroup], indexes: list[int],
                         "answer": answer.model_dump() if answer else None,
                         "grounded_checks": answer._grounded_checks if answer else None,
                         "sponsorship_confirmed": bool(answer and answer._sponsorship_confirmed),
+                        "posting_url": answer._grounded_posting_url if answer else "",
                     })
         done += len(batch)
         on_progress(done, len(indexes))
@@ -361,6 +374,10 @@ def _keep_answer(group, index: int, answer: OnlineJob | None, looked_up: LookedU
         looked_up.towns_found += bool(towns)
         if found and not towns:
             group.found_elsewhere = found_elsewhere(group, answer)
+    if found and answer._grounded_posting_url and group.link_from_web is None:
+        # Reuse a confirmed open posting URL found during full-ad research so livepostings.py
+        # does not run a second web search for the exact same vacancy.
+        group.link_from_web = answer._grounded_posting_url
     if found:
         looked_up.requirements[index] = Requirements(
             answer.languages_asked, answer.years_required, blockers={
@@ -395,13 +412,15 @@ def saved_lookups(groups: list[JobGroup], evidence: dict[int, dict]) -> LookedUp
                 continue
             answer._sponsorship_confirmed = stored.get("sponsorship_confirmed") is True
             answer._grounded_checks = stored.get("grounded_checks")
+            answer._grounded_posting_url = str(stored.get("posting_url") or "")
         _keep_answer(groups[index], index, answer, looked_up)
     return looked_up
 
 
 def _look_up(client: AIClient, lines: list[str], jobs: int,
              profile: Profile | None = None, *,
-             research_cache: dict[str, dict] | None = None) -> dict[str, OnlineJob]:
+             research_cache: dict[str, dict] | None = None,
+             groups_by_id: dict[str, JobGroup] | None = None) -> dict[str, OnlineJob]:
     """What the ads found online say, by job ID. Nothing when the model answered twice without
     searching the web: an answer from memory is a guess (0 searches for 5 jobs, 2026-09-23)."""
     settings = getattr(client, "settings", None)
@@ -421,6 +440,7 @@ def _look_up(client: AIClient, lines: list[str], jobs: int,
                                                   stored.get("search_results") or []])
         except (KeyError, TypeError):
             research_cache.pop(cache_key)
+    effort = settings.ai.scoring_effort if settings is not None else None
     for _ in range(2):
         if reply is not None and reply.usage.web_searches:
             break
@@ -430,6 +450,7 @@ def _look_up(client: AIClient, lines: list[str], jobs: int,
             prompt="Jobs:\n" + "\n".join(lines),
             max_searches=SEARCHES_PER_JOB * jobs,
             max_output_tokens=6000,
+            effort=effort,
         )
         if reply.usage.web_searches:
             if research_cache is not None:
@@ -466,6 +487,16 @@ def _look_up(client: AIClient, lines: list[str], jobs: int,
         job._grounded_checks = grounded
         job.requirement_checks = ([requirements.RequirementCheck.model_validate(c)
                                   for c in grounded] if grounded is not None else None)
+        group = groups_by_id.get(job.id) if groups_by_id else None
+        url = job.posting_url.strip()
+        if (job.found and group is not None and url
+                and livepostings.wants_posting_url(group)
+                and livepostings.usable(url, reply, group)):
+            job._grounded_posting_url = url
+            job.posting_url = url
+        else:
+            job._grounded_posting_url = ""
+            job.posting_url = ""
     if research_cache is not None:
         research_cache.pop(cache_key, None)
     return {job.id: job for job in answer.jobs}

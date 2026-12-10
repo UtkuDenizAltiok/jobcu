@@ -314,7 +314,10 @@ cover that continuation, while usage is cumulative.
   (`WorkdaySource._from_freehire`, `freehire.same_ad`).
 - Direct links: the employer's own page (an employer source's page, a supplied employer address, a
   page of an employer's application system, or the employer's posting found online) is marked
-  `direct` and opens as it is. A good job (60 or more) whose links all lead through job sites gets
+  `direct` and opens as it is. When full-ad research (`jobplace.py`, using `scoring_effort`) already
+  finds a confirmed employer posting URL in the provider's web sources (passing `livepostings.usable`),
+  it records `JobGroup.link_from_web` immediately so `livepostings.py` skips re-searching that
+  vacancy. Any remaining good job (60 or more) whose links all lead through job sites gets
   the employer's page of that vacancy looked up online during the search (`livepostings.py`;
   never another job site or a careers index; no job link is visited). An address is kept only
   when one of the provider's sources names that page, or the provider's web searches returned it

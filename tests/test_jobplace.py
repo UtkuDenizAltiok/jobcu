@@ -405,3 +405,106 @@ def test_a_job_counts_as_found_abroad_only_with_a_country_and_towns_outside_its_
     assert (found is not None) == abroad
     if abroad:
         assert found == {"country": country, "towns": towns}
+
+
+def test_jobplace_reuses_confirmed_employer_posting_url_and_skips_livepostings():
+    from jobcu import db, livepostings, pool
+
+    adzuna_url = "https://www.adzuna.de/details/12345"
+    direct_url = "https://careers.acme-fictional.example/jobs/hardware-42"
+    groups = group_duplicates(
+        [FoundJob(source="adzuna", source_job_id="12345", url=adzuna_url,
+                  title="Hardware Engineer", company="Acme Fictional",
+                  location_text="Deutschland", country="DE", posted_at=NOW,
+                  description="Short summary.")],
+        {"adzuna": "aggregator"},
+    )
+
+    class SourcingResearcher(Researcher):
+        def research(self, **request):
+            self.prompts.append(request["prompt"])
+            return ResearchReply(
+                f"JOB J0\nMunich. {direct_url}",
+                [Source(direct_url, "Acme Fictional Careers")],
+                Usage(10, 5, web_searches=1),
+            )
+
+    researcher = SourcingResearcher(
+        [], [[{**online("J0", ["Munich"]), "posting_url": direct_url}]])
+    saved = {}
+    jobplace.find_online(researcher, groups, [0],
+                         on_evidence=lambda i, value: saved.__setitem__(i, value))
+    assert groups[0].link_from_web == direct_url
+    # Because jobplace already confirmed the employer URL, livepostings skips re-searching it.
+    assert not livepostings.needs_posting(groups[0], {"score": 82})
+
+    # The confirmed posting URL also survives pool save/load and saved_lookups.
+    with db.connect() as conn:
+        conn.execute("INSERT INTO searches (id,status,form_json) VALUES(2,'stopped','{}')")
+    groups[0].link_from_web = None
+    pool.save(pool.Pool(2, [pool.PoolJob(groups[0], online_evidence=saved[0])], {}))
+    loaded = pool.load(2)
+    jobplace.saved_lookups([loaded.jobs[0].group], {0: loaded.jobs[0].online_evidence})
+    assert loaded.jobs[0].group.link_from_web == direct_url
+
+
+@pytest.mark.parametrize(("url", "source_list", "source_kind"), [
+    # Model-invented URL not in provider sources.
+    ("https://careers.acme.example/jobs/1", [Source("https://other.example/x", "Other")],
+     "aggregator"),
+    # Job board middleman URL when employer's own page is wanted.
+    ("https://www.stepstone.de/stellenangebote--Hardware--123.html",
+     [Source("https://www.stepstone.de/stellenangebote--Hardware--123.html", "StepStone")],
+     "aggregator"),
+    # Careers index page, not a single vacancy.
+    ("https://careers.acme.example/jobs/",
+     [Source("https://careers.acme.example/jobs/", "Acme")], "aggregator"),
+    # Redirect link that names no page (Gemini style).
+    ("https://redirect.search.example/r/1",
+     [Source("https://redirect.search.example/r/1", "acme.example")], "aggregator"),
+    # Job already on an employer source: never overwrite link_from_web.
+    ("https://careers.acme.example/jobs/2",
+     [Source("https://careers.acme.example/jobs/2", "Acme")], "employer"),
+])
+def test_jobplace_rejects_unusable_or_unneeded_posting_urls(url, source_list, source_kind):
+    from jobcu import livepostings
+
+    orig = ("https://www.adzuna.de/details/99" if source_kind == "aggregator"
+            else "https://careers.acme.example/jobs/original")
+    groups = group_duplicates(
+        [FoundJob(source="src", source_job_id="99", url=orig,
+                  title="Hardware Engineer", company="Acme Fictional",
+                  location_text="Deutschland", country="DE", posted_at=NOW,
+                  description="Short summary.")],
+        {"src": source_kind},
+    )
+
+    class CustomResearcher(Researcher):
+        def research(self, **request):
+            return ResearchReply(f"JOB J0\nMunich. {url}", source_list,
+                                 Usage(10, 5, web_searches=1))
+
+    researcher = CustomResearcher([], [[{**online("J0", ["Munich"]), "posting_url": url}]])
+    jobplace.find_online(researcher, groups, [0])
+    assert groups[0].link_from_web is None
+    if source_kind == "aggregator":
+        assert livepostings.needs_posting(groups[0], {"score": 82})
+
+
+def test_jobplace_research_uses_scoring_effort():
+    from jobcu.settings import Settings
+
+    efforts = []
+
+    class EffortResearcher(Researcher):
+        settings = Settings()
+
+        def research(self, **request):
+            efforts.append(request.get("effort"))
+            return super().research(**request)
+
+    researcher = EffortResearcher(["JOB J0\nMunich."], [[online("J0", ["Munich"])]])
+    researcher.settings.ai.scoring_effort = "low"
+    researcher.settings.ai.reasoning_effort = "high"
+    jobplace.find_online(researcher, jobs(("Deutschland", "DE")), [0])
+    assert efforts == ["low"]

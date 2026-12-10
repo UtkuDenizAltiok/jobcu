@@ -135,6 +135,12 @@ def _employer_page_wanted(group: JobGroup) -> bool:
     return only_through_job_sites(group) and not _uk_visitors_only(group)
 
 
+def wants_posting_url(group: JobGroup) -> bool:
+    """Whether this job benefits from an open posting URL found online (its links either take
+    only UK visitors or all lead through job sites)."""
+    return _uk_visitors_only(group) or only_through_job_sites(group)
+
+
 def only_through_job_sites(group: JobGroup) -> bool:
     """Every link of the job is a job site's page: no employer source, employer address or page of
     an employer's application system."""
