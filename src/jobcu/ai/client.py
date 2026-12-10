@@ -72,6 +72,11 @@ PARALLEL_REQUESTS = 4
 # refused): one batch job gathers those waiting, so a step's requests share a few jobs instead
 # of waiting one job each. They hold no place among the PARALLEL_REQUESTS.
 WAITING_AT_ONCE = 100
+# Bulk structured steps that run many requests together (`in_parallel(..., can_wait=True)`),
+# so they share a Batch job at half price when Flex is busy. Serial single-request steps
+# (profile, location, search words, structuring after staggered web lookups, travel estimates)
+# would otherwise wait minutes each in 1-request Batch jobs for a few cents saved.
+BATCHABLE_STEPS = frozenset({"scoring", "quick_pass", "requirements"})
 
 
 # Thinking counts towards the output limit with every provider, but only what is used is paid
@@ -439,10 +444,18 @@ class AIClient:
         rate_waits = outage_retries = 0
         effort_dropped = truncation_retried = repair_used = False
 
+        can_batch = step in BATCHABLE_STEPS
         while True:
-            # While the provider takes structured requests in batches, this one waits with the
+            # While the provider takes structured requests in batches, bulk requests wait with the
             # others for a batch job (half price) instead of taking a place among those sent now.
-            waits = bool(getattr(adapter, "batching", lambda model: False)(model))
+            waits = bool(can_batch and getattr(adapter, "batching", lambda model: False)(model))
+            extra = {}
+            if uses_prefix:
+                extra["prompt_prefix"] = prompt_prefix
+            if waits:
+                extra["batch"] = True
+            if not can_batch and _accepts_argument(adapter.complete_json, "allow_batch"):
+                extra["allow_batch"] = False
             try:
                 with self._request(step, provider, model, waits=waits):
                     reply = self._call_adapter(adapter.complete_json, step, provider,
@@ -453,8 +466,7 @@ class AIClient:
                         schema_name=output.__name__,
                         effort=effort,
                         max_output_tokens=with_thinking_room(max_output_tokens, effort),
-                        **({"prompt_prefix": prompt_prefix} if uses_prefix else {}),
-                        **({"batch": True} if waits else {}),
+                        **extra,
                     )
                     self._record(step, provider, model, reply.usage,
                                  recovery_id=reply.recovery_id)

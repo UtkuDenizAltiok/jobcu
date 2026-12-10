@@ -459,3 +459,46 @@ def test_a_job_google_refused_entirely_is_sent_again_once_then_batch_rests(servi
     assert ask(client).ok
     assert len(fake.created) == 4 and [post.get("service_tier") for post in posts] == [None]
     assert gemini_batch.UNAVAILABLE_NOTICE in notices and not client.batching()
+
+
+def test_single_request_steps_skip_batch_queues_when_flex_is_refused_while_bulk_steps_batch(
+        service):
+    client, fake, posts, notices = service()
+    # Profile is a single serial request: Flex refusal pauses Flex and falls back directly to
+    # normal processing (no 1-request Batch wait, no misleading Batch notice yet).
+    for step in ("profile", "location", "search_words", "job_places"):
+        reply = client.generate(Answered, step=step, system="Use only fictional evidence",
+                                prompt=f"Fictional {step}")
+        assert reply.ok
+    assert [post.get("service_tier") for post in posts] == ["flex", None, None, None, None]
+    assert fake.created == []
+    assert gemini_batch.NOTICE not in notices and FLEX_NOTICE not in notices
+
+    # Bulk steps still gather into half-price Batch jobs and emit the Batch notice once.
+    assert client.generate(Answered, step="quick_pass", system="Use only fictional evidence",
+                           prompt="Fictional batch").ok
+    assert ask(client).ok
+    assert len(fake.created) == 2
+    assert notices.count(gemini_batch.NOTICE) == 1 and FLEX_NOTICE not in notices
+
+
+def test_single_request_step_still_uses_flex_when_flex_is_available(service):
+    client, fake, posts, notices = service(flex_answers=("accepted",))
+    reply = client.generate(Answered, step="profile", system="Use only fictional evidence",
+                            prompt="Fictional CV")
+    assert reply.ok
+    assert [post.get("service_tier") for post in posts] == ["flex"]
+    assert fake.created == [] and gemini_batch.NOTICE not in notices
+
+
+def test_single_request_step_retrying_flex_after_ten_minutes_stays_out_of_batch(service):
+    client, fake, posts, notices = service(batching=True)
+    adapter = client.adapter()
+    now = [5000.0]
+    adapter._clock = lambda: now[0]
+    adapter._flex_paused_at = now[0] - 600
+    reply = client.generate(Answered, step="search_words", system="Use only fictional evidence",
+                            prompt="Fictional words")
+    assert reply.ok
+    assert [post.get("service_tier") for post in posts] == ["flex", None]
+    assert fake.created == [] and gemini_batch.NOTICE not in notices

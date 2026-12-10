@@ -170,10 +170,11 @@ class GeminiAdapter(ProviderAdapter):
         effort: Effort | None,
         max_output_tokens: int,
         batch: bool = False,
+        allow_batch: bool = True,
     ) -> RawReply:
         if model.removeprefix("models/") in EVENT_MODELS:
             reply = self._event_stream(model, system, prompt, effort, max_output_tokens, schema,
-                                       batch=batch)
+                                       batch=batch, allow_batch=allow_batch)
             return RawReply(reply.text, reply.usage, reply.recovery_id)
         config = types.GenerateContentConfig(
             system_instruction=system,
@@ -214,7 +215,7 @@ class GeminiAdapter(ProviderAdapter):
         return self._interactions
 
     def _event_stream(self, model, system, prompt, effort, max_tokens, schema=None,
-                      *, web_search=False, batch=False):
+                      *, web_search=False, batch=False, allow_batch=True):
         model = model.removeprefix("models/")
         generation = {"max_output_tokens": max_tokens, "thinking_summaries": "auto"}
         if effort:
@@ -241,10 +242,11 @@ class GeminiAdapter(ProviderAdapter):
             if again:
                 self._flex_trying_again = True
             flex = usable and (self._flex_failures < FLEX_FAILURES or again)
-        # Batch (half price, minutes) takes structured requests while Flex is refused; web
-        # look-ups keep the Flex rules below.
-        batchable = (usable and self.batch and schema is not None and not web_search
-                     and not self._batches.unavailable)
+        # Batch (half price, minutes) takes bulk structured requests while Flex is refused;
+        # single-request serial steps (allow_batch=False) and web look-ups skip Batch queues.
+        batch_available = (usable and self.batch and schema is not None and not web_search
+                           and not self._batches.unavailable)
+        batchable = batch_available and allow_batch
         if batch and batchable and not again:
             # Sent to wait with many others (AIClient): it goes into the batch even if Flex was
             # just served again, so those waiting never become a burst of Flex requests.
@@ -267,6 +269,14 @@ class GeminiAdapter(ProviderAdapter):
                     # search moves to Batch, and Flex is tried again in ten minutes.
                     self._flex_rests(context)
                     return self._batched(request, context)
+                if batch_available and not allow_batch:
+                    # Single-request step while Batch handles bulk work: pause Flex for ten
+                    # minutes so prep calls don't each retry refused Flex, and send this small
+                    # request at normal price instead of stalling minutes in a 1-item Batch job.
+                    log.info("Flex refused for single-request step; sending at the normal price "
+                             "instead of a single-request Batch job")
+                    self._flex_rests(context, notify=False)
+                    return self._send_events(request, web_search, context)
                 if attempt < FLEX_ATTEMPTS:
                     delay = FLEX_RETRY_SECONDS * 2 ** (attempt - 1)
                     (context.wait(delay, retry=True) if context is not None
@@ -281,6 +291,9 @@ class GeminiAdapter(ProviderAdapter):
                 if batchable:
                     self._flex_rests(context)
                     return self._batched(request, context)
+                if batch_available and not allow_batch:
+                    self._flex_rests(context, notify=False)
+                    return self._send_events(request, web_search, context)
                 break
             except (AIUnavailable, AIRateLimited) as error:
                 # Other failures around accepted Flex work (a lost connection while waiting, a
@@ -322,20 +335,27 @@ class GeminiAdapter(ProviderAdapter):
             return self._batched(request, context)
         return self._send_events(request, web_search, context)
 
-    def _flex_rests(self, context) -> None:
+    def _flex_rests(self, context, *, notify: bool = True) -> None:
         """Flex refused while Batch takes the work: the search uses Batch until Flex is tried
         again (FLEX_RETRY_AFTER_SECONDS)."""
         with self._client_lock:
             self._flex_failures = max(self._flex_failures, FLEX_FAILURES)
             self._flex_paused_at = self._clock()
-            first = not self._batch_told
-            self._batch_told = True
-        if first:
+            first = notify and not self._batch_told
+            if first:
+                self._batch_told = True
+        if first and context is not None:
             context.notify(gemini_batch.NOTICE)
 
     def _batched(self, request, context):
         """The request's answer from a batch job, or, when the job gave none, sent the normal
         way at the normal price."""
+        with self._client_lock:
+            first = not self._batch_told
+            if first:
+                self._batch_told = True
+        if first and context is not None:
+            context.notify(gemini_batch.NOTICE)
         generation = request["generation_config"]
         try:
             return self._batches.ask(
