@@ -7,6 +7,10 @@ done. Implementation details belong in pull requests; current behavior is descri
 
 ## Recently completed (October to December 2026)
 
+- Employer discovery (`employers.py`) uses search-only web research (`fetch_pages=False`)
+  without fetching full HTML pages inside the AI session, since Jobcu's own polite HTTP client
+  opens and verifies every candidate careers page directly, cutting plan-route token burn on
+  initial country look-ups.
 - Ambiguous two-letter codes shared by US states/Canadian provinces and European countries
   (`DE`, `NL`, `MT`, `SK`) are disambiguated by the town or region before the comma so US/Canada
   postings like "Wilmington, DE", "Bozeman, MT", "St. John's, NL", and "Saskatoon, SK" are no

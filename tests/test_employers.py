@@ -746,3 +746,20 @@ def test_a_failed_second_ask_keeps_the_first_answer(monkeypatch):
     assert found.new == ["Beacon Hospital"]
     assert len(ai.asked) >= 2 and all("Already named" in asked for asked in ai.asked[1:])
     assert not found.failed_countries  # the look-up counts as done
+
+
+def test_employer_look_ups_use_search_only_without_fetching_full_pages(monkeypatch):
+    monkeypatch.setattr(employers, "career_sources", lambda: [FakeTeamtailor()])
+    seen_fetch = []
+
+    class RecordingAI(SeveralAnswersAI):
+        def research(self, **request):
+            seen_fetch.append(request.get("fetch_pages"))
+            return super().research(**request)
+
+    ai = RecordingAI(
+        "Old Clinic | IE | https://gone.teamtailor.com\n",
+        "Beacon Hospital | IE | https://beacon.teamtailor.com\n",
+    )
+    employers.find(ai_client(ai), web({}), NURSE, ["IE"], [], now=NOW)
+    assert seen_fetch == [False, False]
