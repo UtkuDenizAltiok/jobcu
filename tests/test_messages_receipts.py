@@ -243,6 +243,15 @@ def test_refused_fetch_tool_falls_back_to_basic_search_before_any_paid_work():
     assert requests[1]["tools"][0]["max_uses"] == 3
 
 
+def test_search_only_research_omits_web_fetch_tool():
+    adapter, requests = sequence([response(searches=1)])
+    reply = adapter.research(model="claude-sonnet-5-5", system="Find URL.", prompt="Jobs",
+                             max_searches=4, max_output_tokens=1000, effort="low",
+                             fetch_pages=False)
+    assert reply.usage.web_searches == 1
+    assert [t["name"] for t in requests[0]["tools"]] == ["web_search"]
+
+
 @pytest.mark.parametrize("research", [False, True])
 def test_an_unreadable_stream_is_not_a_bad_request_and_its_bill_stays_unknown(service, research):
     value = response(searches=int(research))

@@ -7,6 +7,10 @@ done. Implementation details belong in pull requests; current behavior is descri
 
 ## Recently completed (October to December 2026)
 
+- Employer-posting URL look-ups (`livepostings.py`) use web search without fetching full HTML
+  pages (`fetch_pages=False` on Claude plans and Anthropic API), run at everyday effort, order
+  verified high-scoring jobs first, and run remaining batches in parallel once the provider is
+  confirmed to name real pages, cutting plan token burn and wall-clock time dramatically.
 - Jobs new on an employer's list since its last reading count as new however long ago that
   reading was: searches four days apart had sent none of 2,388 such jobs to the title check,
   a channel that gave two of an earlier search's best cards.
