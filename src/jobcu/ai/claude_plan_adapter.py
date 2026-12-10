@@ -56,6 +56,7 @@ from jobcu.settings import Effort
 # doesn't fit the format. Research is a few searches and page reads, then the answer.
 STRUCTURED_TURNS = 4
 RESEARCH_TOOLS = "WebSearch,WebFetch"
+SEARCH_ONLY_TOOLS = "WebSearch"
 
 MSG_FORMAT = "Claude Code didn't give an answer in the format Jobcu needs."
 MSG_NOT_IN_PLAN = ("This model can't be used with your Claude plan. Please pick another one "
@@ -106,11 +107,14 @@ class ClaudePlanAdapter(ProviderAdapter):
         return RawReply(text=json.dumps(answer, ensure_ascii=False), usage=usage)
 
     def research(self, *, model: str, system: str, prompt: str, max_searches: int,
-                 max_output_tokens: int, effort: Effort | None = None) -> ResearchReply:
+                 max_output_tokens: int, effort: Effort | None = None,
+                 fetch_pages: bool = True) -> ResearchReply:
         allowed = max(1, max_searches)
+        tools = RESEARCH_TOOLS if fetch_pages else SEARCH_ONLY_TOOLS
+        max_turns = 4 * allowed + 6 if fetch_pages else 2 * allowed + 4
         report = self._run(model, effort, system, prompt, [
-            "--tools", RESEARCH_TOOLS, "--allowedTools", RESEARCH_TOOLS,
-            "--max-turns", str(4 * allowed + 6)],
+            "--tools", tools, "--allowedTools", tools,
+            "--max-turns", str(max_turns)],
             env={"CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION": str(allowed)})
         usage = report_usage(report)
         found = [Source(url, title) for call in report.searches for url, title in call.pages]

@@ -367,3 +367,37 @@ def test_a_cached_look_up_keeps_the_pages_its_searches_found():
     cached, answer = livepostings._look_up(again, ["J0 | Hardware Engineer"], 1, cache)
     assert again.prompts == [] and cached.search_results == [Source(CAREERS.format(0))]
     assert answer.jobs[0].url == CAREERS.format(0)
+
+
+def test_posting_look_ups_use_search_only_everyday_effort_and_parallel_batches_after_probe():
+    import re
+
+    from jobcu.settings import AISettings, Settings
+
+    requests = []
+
+    class ParallelResearcher:
+        parallel_requests = 3
+        settings = Settings(ai=AISettings(scoring_effort="low", reasoning_effort="medium"))
+
+        def research(self, **request):
+            requests.append(request)
+            first_id = re.search(r"J(\d+)", request["prompt"]).group(1)
+            url = CAREERS.format(first_id)
+            return ResearchReply(f"JOB J{first_id} {url}", [Source(url)],
+                                 Usage(10, 5, web_searches=2))
+
+        def generate(self, output, **request):
+            first_id = re.search(r"JOB J(\d+)", request["prompt"]).group(1)
+            return output.model_validate({"jobs": [{"id": f"J{first_id}",
+                                                    "url": CAREERS.format(first_id)}]})
+
+    groups = [group(n) for n in range(12)]
+    client = ParallelResearcher()
+    assert livepostings.find_postings(client, groups, list(range(12))) == 3
+    assert len(requests) == 3
+    assert all(req["fetch_pages"] is False for req in requests)
+    assert all(req["effort"] == "low" for req in requests)
+    assert groups[0].link_from_web == CAREERS.format(0)
+    assert groups[5].link_from_web == CAREERS.format(5)
+    assert groups[10].link_from_web == CAREERS.format(10)

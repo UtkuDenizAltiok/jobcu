@@ -12,6 +12,7 @@ Every AI request in Jobcu goes through `AIClient.generate`, which:
 """
 
 import hashlib
+import inspect
 import json
 import logging
 import random
@@ -552,6 +553,7 @@ class AIClient:
         max_searches: int = 4,
         max_output_tokens: int = 3000,
         effort: Effort | None = None,
+        fetch_pages: bool = True,
     ) -> ResearchReply:
         """Ask the AI to look something up on the web and say which pages it used. The
         reasoning effort is the person's setting for reasoning steps unless `effort` says.
@@ -588,7 +590,7 @@ class AIClient:
 
         try:
             reply = self._research(adapter, provider, model, step, system, prompt, allowed,
-                                   max_output_tokens, effort, completed)
+                                   max_output_tokens, effort, completed, fetch_pages=fetch_pages)
         finally:
             with self._gate:
                 self._web_searches_reserved -= held
@@ -639,13 +641,14 @@ class AIClient:
 
     def _research(self, adapter: ProviderAdapter, provider: str, model: str, step: str, system: str,
                   prompt: str, max_searches: int, max_output_tokens: int,
-                  effort: Effort | None, completed: Callable[[Usage], None]) -> ResearchReply:
+                  effort: Effort | None, completed: Callable[[Usage], None], *,
+                  fetch_pages: bool = True) -> ResearchReply:
         effort = effort or self.settings.ai.reasoning_effort
         if not getattr(adapter, "strict_reasoning", False) and (
                 (provider, model) in self._effort_unsupported):
             effort = None
         request_key = hashlib.sha256(json.dumps([
-            provider, model, system, prompt, max_searches, max_output_tokens, effort,
+            provider, model, system, prompt, max_searches, max_output_tokens, effort, fetch_pages,
         ], ensure_ascii=False).encode("utf-8")).hexdigest()
         with self._gate:
             failed = request_key in self._failed_research
@@ -667,6 +670,9 @@ class AIClient:
                     if allowed <= 0:
                         raise AILimitReached("Jobcu has used this search's allowance of web "
                                              "look-ups, including failed attempts.")
+                    extra = {}
+                    if not fetch_pages and _accepts_argument(adapter.research, "fetch_pages"):
+                        extra["fetch_pages"] = False
                     reply = self._call_adapter(adapter.research, step, provider,
                         model=model,
                         system=with_search_budget(system, allowed),
@@ -674,6 +680,7 @@ class AIClient:
                         max_searches=allowed,
                         max_output_tokens=with_thinking_room(max_output_tokens, effort),
                         effort=effort,
+                        **extra,
                     )
                     if reply.usage.web_searches > allowed:
                         # search_steps says whether the model counted steps instead of
@@ -1034,6 +1041,14 @@ def check_setup(settings: Settings, keys: KeyStore | None = None, **client_args)
     if len(models) == 2:
         return CheckResult(True, "Connection works. Both models answer in the format Jobcu needs.")
     return CheckResult(True, "Connection works. The model answers in the format Jobcu needs.")
+
+
+def _accepts_argument(method, name: str) -> bool:
+    try:
+        params = inspect.signature(method).parameters
+    except (TypeError, ValueError):
+        return False
+    return name in params or any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
 
 
 def check_research_setup(settings: Settings, keys: KeyStore | None = None,

@@ -1372,8 +1372,11 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
         found_online.append(f"the requirements of {read} of {len(need_requirements)} jobs")
     # Good jobs whose links take applications only from visitors in the UK stay; the employer's
     # own posting is looked for online (livepostings.py).
-    need_posting = [i for i in candidates
-                    if livepostings.needs_posting(groups[i], job_pool.jobs[i].scored)]
+    need_posting = sorted(
+        (i for i in candidates
+         if livepostings.needs_posting(groups[i], job_pool.jobs[i].scored)),
+        key=lambda i: (i in location_pending, -_score(job_pool.jobs[i])),
+    )
     if need_posting and not stopped and not client.web_research_unavailable_reason():
         run.update("places", "running",
                    f"Looking for the employers' own postings of {len(need_posting)} jobs")

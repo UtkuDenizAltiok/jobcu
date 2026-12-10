@@ -147,12 +147,12 @@ class AnthropicAdapter(ProviderAdapter):
 
     def research(
         self, *, model: str, system: str, prompt: str, max_searches: int, max_output_tokens: int,
-        effort: Effort | None = None,
+        effort: Effort | None = None, fetch_pages: bool = True,
     ) -> ResearchReply:
         extra: dict = {}
         if effort:
             extra["output_config"] = {"effort": "low" if effort == "minimal" else effort}
-        tools = web_tools(model, max_searches)
+        tools = web_tools(model, max_searches, fetch=fetch_pages)
         blocks: list = []
         usage = Usage()
         for _ in range(MAX_CONTINUATIONS + 1):

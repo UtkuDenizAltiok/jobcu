@@ -296,6 +296,33 @@ def test_research_has_only_web_search_and_fetch_and_their_pages_are_its_sources(
     assert seen["env"]["CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION"] == "3"
 
 
+def test_search_only_research_disables_webfetch_and_tightens_turns_on_the_plan(fake):
+    fake.answers([
+        init(),
+        {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "toolu_1", "name": "WebSearch",
+             "input": {"query": "FictionalCo Nurse Munich"}}]}},
+        {"type": "user", "message": {"content": [{"type": "tool_result",
+                                                  "tool_use_id": "toolu_1"}]},
+         "tool_use_result": {"query": "FictionalCo Nurse Munich", "searchCount": 1, "results": [
+             {"tool_use_id": "srvtoolu_1", "content": [
+                 {"title": "Nurse - FictionalCo", "url": "https://careers.fictional.example/1"}]}]}},
+        answered(text="JOB J0 https://careers.fictional.example/1", modelUsage={
+            "claude-sonnet-5-5": {"inputTokens": 4000, "outputTokens": 120,
+                                  "cacheReadInputTokens": 0, "cacheCreationInputTokens": 0,
+                                  "webSearchRequests": 1}}),
+    ])
+    reply = adapter().research(model="claude-sonnet-5-5", system="Find posting URL.",
+                               prompt="Jobs: J0", max_searches=4, max_output_tokens=2000,
+                               effort="low", fetch_pages=False)
+    assert [s.url for s in reply.search_results] == ["https://careers.fictional.example/1"]
+    args = fake.seen()["args"]
+    assert args[args.index("--tools") + 1] == "WebSearch"
+    assert args[args.index("--allowedTools") + 1] == "WebSearch"
+    assert args[args.index("--max-turns") + 1] == "12"
+    assert args[args.index("--effort") + 1] == "low"
+
+
 @pytest.mark.parametrize("source", ["ANTHROPIC_API_KEY", "apiKeyHelper", "/login managed key",
                                     None])
 def test_a_run_that_would_use_an_api_key_is_stopped_before_its_answer_is_used(fake, source):

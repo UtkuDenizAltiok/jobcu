@@ -25,6 +25,10 @@ done. Implementation details belong in pull requests; current behavior is descri
   covers one worded another way, what student or thesis work counts as, what a citizenship
   means for nationality or vetting requirements), and every job's requirements are judged
   with them: the first part of a per-person hiring brief, for anyone's field.
+- Employer-posting URL look-ups (`livepostings.py`) use web search without fetching full HTML
+  pages (`fetch_pages=False` on Claude plans and Anthropic API), run at everyday effort, order
+  verified high-scoring jobs first, and run remaining batches in parallel once the provider is
+  confirmed to name real pages, cutting plan token burn and wall-clock time dramatically.
 - A day given without a time by a country's job service counts as that day in the service's own
   time zone: a 24-hour search started just after midnight no longer shows the job agency's ads
   from the day before yesterday (three such ads had been shown in one search).
