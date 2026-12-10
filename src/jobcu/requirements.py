@@ -129,26 +129,30 @@ _JOINED_AFTER_WORD = re.compile(rf"([{_LOWER}])([{_UPPER}])")
 _JOINED_AFTER_CAPITALS = re.compile(rf"([{_UPPER}])([{_UPPER}][{_LOWER}])")
 
 
+_SURROUNDING_QUOTES = "'\"`“”‘’"
+
+
 def _named_facts(words: str, keys: frozenset[str] = frozenset(),
                  values: frozenset[str] = frozenset()) -> list[tuple[str, bool]]:
     """The facts one quote names, and whether each stood in brackets: "MSc Physics (FUT); PCB
     layout" names MSc Physics, FUT and PCB layout. Models join and shorten profile facts so, join
-    them with "...", and put a profile field's name in front ("technical_areas: Optics", "finished
-    2026"): the name is left out, the value must still be stated."""
+    them with "...", wrap items in quotes ("'SPI', 'I2C'"), and put a profile field's name in
+    front ("technical_areas: Optics", "finished 2026"): the name is left out, the value must
+    still be stated."""
     def split(text: str) -> list[str]:
         facts = []
         for fact in re.split(r"[;,]|\.{3,}|…", text):
-            fact = fact.strip()
+            fact = fact.strip().strip(_SURROUNDING_QUOTES).strip()
             label = re.match(r"([\w ]+?)\s*:\s*(.+)", fact)
             if label and _plain(label.group(1)) in keys:
-                fact = label.group(2).strip()
+                fact = label.group(2).strip().strip(_SURROUNDING_QUOTES).strip()
             elif label and _plain(label.group(1)) in values:
                 # "Spanish: Basic": a stated value, then what the profile says about it.
                 facts.append(label.group(1).strip())
-                fact = label.group(2).strip()
+                fact = label.group(2).strip().strip(_SURROUNDING_QUOTES).strip()
             first, _, rest = fact.partition(" ")
             if rest and _plain(first) in keys:
-                fact = rest.strip()
+                fact = rest.strip().strip(_SURROUNDING_QUOTES).strip()
             if fact:
                 facts.append(fact)
         return facts
@@ -170,11 +174,14 @@ def _named_facts(words: str, keys: frozenset[str] = frozenset(),
     return [(fact, False) for fact in outside] + [(fact, True) for fact in inside]
 
 
-def _fact_stated(fact: str, in_brackets: bool, values: set[str]) -> bool:
+def _fact_stated(fact: str, in_brackets: bool, values: set[str], documents: str = "") -> bool:
     """A named fact stands in the profile word for word. One word alone needs more: "Ward, care"
     takes "Ward care" apart, while "Debugging" as a skill and "FUT" as a university's short name
-    are stated facts."""
-    if len(fact.split()) > 1 or in_brackets:
+    are stated facts. Multi-word quotes may also come word for word from the person's documents."""
+    if len(fact.split()) > 1:
+        return (any(_stated_in(fact, value) for value in values)
+                or (bool(documents) and _stated_in(fact, documents)))
+    if in_brackets:
         return any(_stated_in(fact, value) for value in values)
     plain = _plain(fact)
     # A value with a detail in brackets states its first word too: "Basic (actively improving)",
@@ -191,12 +198,14 @@ def _bracket_items(value: str) -> set[str]:
 
 
 def _profile_quote(words: str, profile: str | dict) -> bool:
+    documents = ""
     if isinstance(profile, dict):
         # The person's own words in their CV or cover letter, as written. Punctuation between
         # the words doesn't count, as in an ad (`_stated_in`): a PDF's text can glue a list's
         # bullet to the next word ("(TUM) •Study focus on ..."), and a faithful quote across
         # two lines was refused, leaving a degree the person holds "not confirmed".
-        if _plain(words) and _stated_in(words, profile.get("documents") or ""):
+        documents = profile.get("documents") or ""
+        if _plain(words) and _stated_in(words, documents):
             return True
         profile = {key: value for key, value in profile.items() if key != "documents"}
     if _plain(words) in _plain(str(profile)):
@@ -204,10 +213,23 @@ def _profile_quote(words: str, profile: str | dict) -> bool:
     if not isinstance(profile, dict):
         return False
     # A bag of matching words doesn't count, so changed negation or an invented skill stays
-    # unsupported.
+    # unsupported. Multiple verbatim passages from the profile and documents may be joined with
+    # ";" or "...".
     values = _profile_values(profile)
-    facts = _named_facts(words, frozenset(_profile_keys(profile)), frozenset(values))
-    return bool(facts) and all(_fact_stated(fact, inside, values) for fact, inside in facts)
+    keys = frozenset(_profile_keys(profile))
+    value_set = frozenset(values)
+    clauses = [clause.strip() for clause in re.split(r";|\.{3,}|…", words) if clause.strip()]
+    if not clauses:
+        return False
+    for clause in clauses:
+        cleaned = clause.strip(_SURROUNDING_QUOTES).strip()
+        if documents and len(cleaned.split()) > 1 and _stated_in(cleaned, documents):
+            continue
+        facts = _named_facts(clause, keys, value_set)
+        if not facts or not all(_fact_stated(fact, inside, values, documents)
+                                for fact, inside in facts):
+            return False
+    return True
 
 
 def ground(checks: list[RequirementCheck] | None, ad_text: str, profile_text: str | dict
