@@ -111,6 +111,16 @@ def test_one_reading_preserves_countries_and_computable_conditions(text, countri
             assert checked.min_people == 50_000 and checked.status == "applied"
         else:
             assert checked.kind == "about_job" and checked.status == "not_checked"
+    # Non-location wishes about the job stay in conditions for scoring, never in not_checked_yet.
+    assert plan.not_checked_yet == []
+
+
+def test_job_preferences_written_in_the_location_box_do_not_leave_places_unchecked():
+    plan = plan_from(
+        "anywhere, no night shifts",
+        understanding(limits_countries=False, conditions_about_the_job=["no night shifts"]),
+    )
+    assert plan.broad and plan.not_checked_yet == []
 
 
 @pytest.mark.parametrize("failure", [AIInvalidOutput("Invalid format"),

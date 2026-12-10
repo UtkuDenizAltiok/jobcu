@@ -7,10 +7,13 @@ done. Implementation details belong in pull requests; current behavior is descri
 
 ## Recently completed (October to December 2026)
 
-- Employer-posting URL look-ups (`livepostings.py`) use web search without fetching full HTML
-  pages (`fetch_pages=False` on Claude plans and Anthropic API), run at everyday effort, order
-  verified high-scoring jobs first, and run remaining batches in parallel once the provider is
-  confirmed to name real pages, cutting plan token burn and wall-clock time dramatically.
+- Requirement grounding accepts single/double-quoted skill items copied from profile lists
+  (`'SPI', 'I2C'`) and multiple verbatim CV/document passages joined with `;` or `...` while
+  still rejecting single prose words, paraphrases, and negated facts.
+- Non-location preferences written in the location box ("no senior roles", "no agencies") are
+  passed to scoring as intended instead of marking every job "Location not verified yet" and
+  skipping online requirement look-ups; saved searches affected by the earlier bug show their
+  qualifying cards back in Results on view.
 - Jobs new on an employer's list since its last reading count as new however long ago that
   reading was: searches four days apart had sent none of 2,388 such jobs to the title check,
   a channel that gave two of an earlier search's best cards.
@@ -18,6 +21,10 @@ done. Implementation details belong in pull requests; current behavior is descri
   covers one worded another way, what student or thesis work counts as, what a citizenship
   means for nationality or vetting requirements), and every job's requirements are judged
   with them: the first part of a per-person hiring brief, for anyone's field.
+- Employer-posting URL look-ups (`livepostings.py`) use web search without fetching full HTML
+  pages (`fetch_pages=False` on Claude plans and Anthropic API), run at everyday effort, order
+  verified high-scoring jobs first, and run remaining batches in parallel once the provider is
+  confirmed to name real pages, cutting plan token burn and wall-clock time dramatically.
 - A day given without a time by a country's job service counts as that day in the service's own
   time zone: a 24-hour search started just after midnight no longer shows the job agency's ads
   from the day before yesterday (three such ads had been shown in one search).

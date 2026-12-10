@@ -260,6 +260,47 @@ def test_field_names_and_numbers_cannot_carry_an_invented_fact(quote):
     assert not requirements._profile_quote(quote, person)
 
 
+@pytest.mark.parametrize("quote", [
+    "'Ward care', 'SPI', 'I2C'",  # quoted skill items copied from profile lists
+    '"Altium Designer"; "SPI"',
+    "Designed ward handover sheets; Led patient safety audits",  # two CV snippets joined with ;
+    "Altium Designer; Led patient safety audits",  # profile skill plus multi-word CV phrase
+    "Ward care... Led patient safety audits",  # joined with an ellipsis
+])
+def test_quoted_skill_items_and_joined_document_passages_are_verified(quote):
+    person = {
+        **SPECIALIST.model_dump(),
+        "skills": [*SPECIALIST.skills, "SPI", "I2C"],
+        "documents": (
+            "Experience:\n"
+            "- Designed ward handover sheets for night shifts.\n"
+            "- Led patient safety audits across three clinics.\n"
+            "- Registration is not active in Scotland.\n"
+        ),
+    }
+    assert requirements._profile_quote(quote, person)
+
+
+@pytest.mark.parametrize("quote", [
+    "clinics; Ward care",  # single prose word from documents is not a stated fact
+    "Registration is active in Scotland",  # negation removed from documents
+    "Altium Designer; Built high-frequency radar systems",  # invented CV claim
+    "'SPI', 'Verilog'",  # invented quoted skill
+])
+def test_joined_document_passages_still_reject_single_prose_words_and_inventions(quote):
+    person = {
+        **SPECIALIST.model_dump(),
+        "skills": [*SPECIALIST.skills, "SPI", "I2C"],
+        "documents": (
+            "Experience:\n"
+            "- Designed ward handover sheets for night shifts.\n"
+            "- Led patient safety audits across three clinics.\n"
+            "- Registration is not active in Scotland.\n"
+        ),
+    }
+    assert not requirements._profile_quote(quote, person)
+
+
 def test_part_of_a_word_is_not_a_quote():
     person = SPECIALIST.model_dump()
     assert not requirements._profile_quote("Alti; Ward care", person)
