@@ -623,9 +623,12 @@ def run_search(run: SearchRun) -> None:
     run.set_result("location", plan.model_dump())
     names = [COUNTRIES[code].name for code in plan.countries]
     detail = f"{len(names)} countries" if plan.broad else ", ".join(names)
-    count = sum(1 for c in plan.conditions if not c.switched_off)
-    if count:
-        detail += f" · {count} condition{'s' if count > 1 else ''}"
+    place_count = sum(1 for c in plan.conditions if not c.switched_off and c.kind != "about_job")
+    pref_count = sum(1 for c in plan.conditions if not c.switched_off and c.kind == "about_job")
+    if place_count:
+        detail += f" · {place_count} location condition{'s' if place_count > 1 else ''}"
+    if pref_count:
+        detail += f" · {pref_count} job preference{'s' if pref_count > 1 else ''}"
     if reused:
         detail += " · Using saved location understanding"
     warnings = condition_warnings(plan)
@@ -1286,9 +1289,14 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
     eligible = [i for i in candidates
                 if _ad_exclusion(groups[i], job_pool.jobs[i].scored, form) is None]
     research_candidates = [i for i in eligible if i not in location_pending]
-    # The town of every job worth it, also of one waiting for its town to meet a condition about
-    # places: the look-up finds its full ad too, so it isn't asked again for requirements.
+    # The town of every job worth it when a place condition or named place needs it, or when the
+    # ad is only a summary (which also looks up the full ad's requirements). When a search has no
+    # location conditions and already has the full ad, looking up a missing town online would burn
+    # searches without affecting eligibility.
+    needs_town_for_filter = bool(hard_conditions or plan.places)
     later_towns = [i for i in eligible if jobplace.needs_looking_up(groups[i])
+                   and (needs_town_for_filter
+                        or not groups[i].best_description_copy.description_is_complete)
                    and not travel.workplace_conflict(groups[i])
                    and (i not in location_pending or reference_ready)
                    and scoring.evidence_priority(job_pool.jobs[i].scored) >= jobplace.MIN_SCORE]

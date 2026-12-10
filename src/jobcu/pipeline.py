@@ -441,7 +441,7 @@ def location_gate_view(snapshot: dict) -> None:
         for card in pending:
             checks = [c for c in card.get("location_checks", [])
                       if not (c.get("status") == "unclear" and c.get("label") in about_job_texts)]
-            if any(c.get("status") == "unclear" for c in checks):
+            if hard and any(c.get("status") == "unclear" for c in checks):
                 still_pending.append({**card, "location_checks": checks})
             else:
                 restored = {**card, "location_pending": False, "location_checks": checks}

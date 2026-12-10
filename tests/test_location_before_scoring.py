@@ -280,9 +280,64 @@ def test_saved_cards_trapped_only_by_about_job_notes_return_to_results_on_view()
     pipeline.location_gate_view(shown)  # polling must remain idempotent
     assert shown == after_first
     assert shown["result"]["location"]["not_checked_yet"] == []
-    assert [c["job_id"] for c in shown["result"]["jobs"]["cards"]] == [1]
-    assert not shown["result"]["jobs"]["cards"][0]["location_pending"]
+    # Without any active place conditions, even a card with missing country returns to Results.
+    assert [c["job_id"] for c in shown["result"]["jobs"]["cards"]] == [1, 3]
+    assert all(not c["location_pending"] for c in shown["result"]["jobs"]["cards"])
     assert [c["job_id"] for c in shown["result"]["jobs"]["date_unknown"]] == [2]
-    assert [c["job_id"] for c in shown["result"]["jobs"]["location_unchecked"]] == [3]
-    assert shown["result"]["jobs"]["counts"]["location_unchecked"] == 1
+    assert shown["result"]["jobs"]["location_unchecked"] == []
+    assert shown["result"]["jobs"]["counts"]["location_unchecked"] == 0
     assert saved["result"]["jobs"]["counts"]["location_unchecked"] == 3  # original untouched
+
+    # When a real place condition IS active, a card with an unclear place check stays pending.
+    with_hard = deepcopy(saved)
+    with_hard["result"]["location"]["conditions"].append(
+        {"text": "big cities", "understood_as": "Towns with at least 100,000 people",
+         "kind": "town_size", "status": "applied", "switched_off": False}
+    )
+    pipeline.location_gate_view(with_hard)
+    assert [c["job_id"] for c in with_hard["result"]["jobs"]["cards"]] == [1]
+    assert [c["job_id"] for c in with_hard["result"]["jobs"]["location_unchecked"]] == [3]
+
+
+def test_explicit_no_location_preference_phrases_are_ignored_not_treated_as_errors():
+    from jobcu.location import (
+        check_conditions,
+        interpret_location,
+        is_no_location_preference,
+    )
+
+    for phrase in (
+        "no preference",
+        "No location preference",
+        "no specific city preferences",
+        "anywhere in Germany",
+        "any city in the Netherlands",
+        "doesn't matter where",
+        "open to any location",
+        "egal wo",
+    ):
+        assert is_no_location_preference(phrase), phrase
+
+    for real_condition in (
+        "anywhere within 50 km of Munich",
+        "any city with at least 100,000 people",
+        "no cities with far-right above average",
+        "no agencies",
+        "avoid small towns under 20,000 inhabitants",
+        "not near London",
+    ):
+        assert not is_no_location_preference(real_condition), real_condition
+
+    # Checking a pure no-preference phrase makes no AI call and creates no unchecked blocker.
+    class NoAICall:
+        def generate(self, *args, **kwargs):
+            raise AssertionError("No AI call should run for a no-preference phrase")
+
+    assert check_conditions(NoAICall(), ["no city preference", "anywhere in Germany"], ["DE"]) == []
+
+    # An empty location box produces zero conditions and never traps cards.
+    empty = interpret_location(NoAICall(), "")
+    assert empty.conditions == [] and empty.not_checked_yet == []
+    job = JobGroup([FoundJob("fictional", "9", "https://jobs.example.test/9", "Technician",
+                             location_text=None, country=None)])
+    assert pipeline.unchecked_location_conditions(job, empty) == []

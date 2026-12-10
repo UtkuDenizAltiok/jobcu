@@ -388,7 +388,25 @@ function renderLocation(location) {
       ),
     );
   }
-  const open = (location.conditions || []).filter((c) => c.status === "not_checked");
+  const aboutJob = (location.conditions || []).filter(
+    (c) => !c.switched_off && c.kind === "about_job",
+  );
+  if (aboutJob.length) {
+    items.push(
+      section(
+        "Job preferences",
+        el("p", { class: "muted", text: "Used when scoring, not as a location filter:" }),
+        el(
+          "ul",
+          { class: "conditions" },
+          ...aboutJob.map((c) => el("li", {}, el("strong", { text: `"${c.text}"` }))),
+        ),
+      ),
+    );
+  }
+  const open = (location.conditions || []).filter(
+    (c) => c.status === "not_checked" && c.kind !== "about_job",
+  );
   if (open.length || location.not_checked_yet.length) {
     const lines = open.length
       ? open.map((c) => el("li", {}, el("strong", { text: `"${c.text}"` }),
