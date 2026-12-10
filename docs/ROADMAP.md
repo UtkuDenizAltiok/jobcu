@@ -7,6 +7,11 @@ done. Implementation details belong in pull requests; current behavior is descri
 
 ## Recently completed (October to December 2026)
 
+- Ambiguous two-letter codes shared by US states/Canadian provinces and European countries
+  (`DE`, `NL`, `MT`, `SK`) are disambiguated by the town or region before the comma so US/Canada
+  postings like "Wilmington, DE", "Bozeman, MT", "St. John's, NL", and "Saskatoon, SK" are no
+  longer read as European jobs while European towns ("Berlin, DE", "Valletta, MT", "Bratislava, SK")
+  continue to match.
 - Requirement grounding accepts single/double-quoted skill items copied from profile lists
   (`'SPI', 'I2C'`) and multiple verbatim CV/document passages joined with `;` or `...` while
   still rejecting single prose words, paraphrases, and negated facts.

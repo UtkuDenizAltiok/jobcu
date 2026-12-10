@@ -190,15 +190,20 @@ _NAMES: dict[str, str] = {
 
 # "Dublin, CA" or "Cambridge, MA": a US state or Canadian province code after a comma.
 _REGION_CODES = set(
-    "AL AK AZ AR CA CO CT FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM "
-    "NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC ON QC BC AB MB SK NS NB NL PE"
+    "AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ "
+    "NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC ON QC BC AB MB SK NS NB NL PE"
     .split()
 )
-# Two-letter country codes after a comma ("Berlin, DE"). "DE" means Germany here, not Delaware.
+# Two-letter country codes after a comma ("Berlin, DE").
 _COUNTRY_CODES = {"UK": "GB", "GB": "GB", "IE": "IE", "DE": "DE", "AT": "AT", "CH": "CH",
                   "FR": "FR", "NL": "NL", "BE": "BE", "ES": "ES", "IT": "IT", "PL": "PL",
                   "PT": "PT", "SE": "SE", "DK": "DK", "NO": "NO", "FI": "FI", "CZ": "CZ",
-                  "US": OTHER, "USA": OTHER, "IN": OTHER}
+                  "MT": "MT", "SK": "SK", "US": OTHER, "USA": OTHER, "IN": OTHER}
+# Codes shared by a US state or Canadian province and a supported European country:
+# DE (Delaware / Germany), NL (Newfoundland / Netherlands), MT (Montana / Malta),
+# SK (Saskatchewan / Slovakia). Disambiguated by the town/region before the comma.
+_AMBIGUOUS_CODES = frozenset({"DE", "NL", "MT", "SK"})
+_NORTH_AMERICAN_WORDS = re.compile(r"\b(united states|usa|u\.s\.a\.|u\.s\.|canada)\b", re.I)
 _SEGMENTS = re.compile(r"\s*(?:;|\||\n| / | or | oder | und )\s*")
 _CODE_AFTER_COMMA = re.compile(r",\s*([A-Z]{2,3})\b")
 _REGIONAL = re.compile(r"\b(emea|europe|european union|eu|dach)\b")
@@ -217,11 +222,45 @@ def _patterns() -> list[tuple[re.Pattern, str]]:
     return [(re.compile(rf"\b{re.escape(name)}\b"), code) for name, code in entries]
 
 
-def _segment_countries(segment: str) -> set[str]:
+def _code_belongs_to_country(before: str, code: str, *, north_american: bool) -> bool:
+    """Whether an ambiguous ', DE' / ', NL' / ', MT' / ', SK' refers to the European country
+    rather than the US state or Canadian province (e.g. 'Wilmington, DE' is Delaware, while
+    'Berlin, DE' and 'Remote, DE' are Germany)."""
+    from jobcu import places as place_list
+
+    if not before:
+        return not north_american
+    if place_list.locate(before, code) is not None:
+        return True
+    if place_list.find_region(before, code) is not None:
+        return True
+    plain = normalise(before)
+    if _REMOTE.search(plain) and not north_american:
+        return True
+    return any(pattern.search(plain) for pattern, owner in _patterns() if owner == code)
+
+
+def _has_north_american_context(segments: list[str]) -> bool:
+    unambiguous = _REGION_CODES - _AMBIGUOUS_CODES
+    for segment in segments:
+        if _NORTH_AMERICAN_WORDS.search(segment):
+            return True
+        for match in _CODE_AFTER_COMMA.finditer(segment):
+            code = match.group(1)
+            if code in unambiguous or code in {"US", "USA"}:
+                return True
+    return False
+
+
+def _segment_countries(segment: str, *, north_american: bool = False) -> set[str]:
     found: set[str] = set()
     for match in _CODE_AFTER_COMMA.finditer(segment):
         code = match.group(1)
-        if code in _COUNTRY_CODES:
+        if code in _AMBIGUOUS_CODES:
+            before = segment[:match.start()].strip()
+            found.add(code if _code_belongs_to_country(
+                before, code, north_american=north_american) else OTHER)
+        elif code in _COUNTRY_CODES:
             found.add(_COUNTRY_CODES[code])
         elif code in _REGION_CODES:
             found.add(OTHER)
@@ -239,10 +278,11 @@ def _segment_countries(segment: str) -> set[str]:
 
 def countries_in(location_text: str | None) -> set[str]:
     """The supported country codes a location names; OTHER marks places outside them."""
+    segments = [s for s in _SEGMENTS.split(location_text or "") if s.strip()]
+    north_american = _has_north_american_context(segments)
     found: set[str] = set()
-    for segment in _SEGMENTS.split(location_text or ""):
-        if segment.strip():
-            found |= _segment_countries(segment)
+    for segment in segments:
+        found |= _segment_countries(segment, north_american=north_american)
     return found
 
 
