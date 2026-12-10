@@ -60,7 +60,7 @@ Countries below describe the adapter's scope, not complete market coverage.
 
 | Source | Scope and method | Evidence and caveats |
 |---|---|---|
-| Adzuna | Ten supported countries; official API, app ID/key | No Ireland; descriptions are summaries. Blocked ad pages are not fetched. Its UK list carries jobs abroad placed only as "UK" (search 22, 27 Nov 2026: 28 of 37 such ads looked up were in the US, Canada or Australia); the online look-up's country decides. |
+| Adzuna | Ten supported countries; official API, app ID/key | No Ireland; descriptions are summaries (bare angle-bracket-stripped HTML tag runs emitted by some feeds such as NL are cleaned in `adzuna.clean_description`). Blocked ad pages are not fetched. Its UK list carries jobs abroad placed only as "UK" (search 22, 27 Nov 2026: 28 of 37 such ads looked up were in the US, Canada or Australia); the online look-up's country decides. |
 | Reed | UK; official API/key, job details | List dates have day precision; full details are separate. |
 | Bundesagentur | Opt-in: off unless the person accepts its terms | [Access hold](#bundesagentur-access-hold--2026-10-17) and [owner's decision](#bundesagentur-opt-in--2026-10-30). |
 | JobsIreland | Ireland; public list and job pages | Match titles locally; an empty first page may be a service failure. Since at least 2 Nov 2026 the site is a new web app: every address, robots.txt included, answers its one page (checked 3 Dec 2026), so the old list is gone; the search's notes say the site changed, not "try again later". A reader for the new site needs its public search address and terms checked first. |

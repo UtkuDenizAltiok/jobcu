@@ -18,6 +18,7 @@ worth it, from the person's AI reading it online (jobplace.py).
 """
 
 import logging
+import re
 from collections.abc import Iterator
 
 import httpx
@@ -51,6 +52,54 @@ LIMITS = Limits(per_day=240, per_month=2400)
 MOST_PER_SEARCH = 100
 # Salaries come in the country's own money.
 _CURRENCIES = {"GB": "£", "CH": "CHF ", "PL": "PLN "}
+# Some Adzuna feeds strip "<" and ">" from HTML tags without removing the tag names themselves,
+# leaving bare markers glued onto words ("pWe are looking for bEngineers /b /p ul liDesigning...").
+_HTML_TAG = r"(?:strong|span|div|em|ul|ol|li|h[1-6]|br|p|b)"
+_STRIPPED_HTML_MARKER = re.compile(
+    r"(?:(?<![A-Za-zÀ-ÖØ-öø-ÿ])/(?:p|li|ul|ol|b|strong|em|h[1-6]|div|span)(?![a-z0-9])"
+    r"|br/"
+    r"|(?<![A-Za-zÀ-ÖØ-öø-ÿ])/(?:p|li|ul|ol|b|strong|em|h[1-6]|div|span)"
+    r"(?:p|li|ul|ol|b|strong|em|h[1-6]|div|span|[A-ZÀ-ÖØ-Þ])"
+    r"|^(?:pp|pb|ppb|ulli|olli|h[1-6])(?=[A-ZÀ-ÖØ-Þ]))"
+)
+_PAIRED_INLINE = re.compile(
+    r"(?:^|(?<=[\s(\"'•\-]))(?:(strong|em)([A-Za-zÀ-ÖØ-öø-ÿ][^/]{0,120}?)\s*/\1(?![A-Za-z0-9])"
+    r"|(b)([A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ0-9 ,.:;&\-]{0,120}?)\s*/b(?![A-Za-z0-9]))"
+)
+_PAIRED_INLINE_GLUED_END = re.compile(
+    r"(?:^|(?<=[\s(\"'•\-]))(strong|em|b)([A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ0-9 -]{0,80}?)"
+    r"\s*/\1(?=[a-z])"
+)
+_BR_TAG = re.compile(rf"br/(?:{_HTML_TAG})*(?=[A-ZÀ-ÖØ-Þ]|[^a-z0-9]|$)")
+_CLOSING_TAG = re.compile(
+    rf"(?<![A-Za-zÀ-ÖØ-öø-ÿ])/{_HTML_TAG}(?:{_HTML_TAG})*(?=[A-ZÀ-ÖØ-Þ]|[^a-z0-9]|$)"
+)
+_OPEN_TAG_CHAIN = re.compile(
+    r"(?:^|(?<=[\s(\"'•\-]))(?:strong|span|div|em|ul|ol|li|h[1-6]|p|b)+"
+    r"(?=(?:[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]|[A-ZÀ-ÖØ-Þ]{2,}))"
+)
+_BLOCK_TAG_BEFORE_WORD = re.compile(r"(?:^|(?<=\s))(?:ul|ol|li|h[1-6])(?=\s+[A-ZÀ-ÖØ-Þ])")
+_LONE_TAG = re.compile(r"(?:^|(?<=\s))(?:/?(?:p|b|li|ul|ol|h[1-6]|strong|em|div|span))(?=\s|$)")
+
+
+def clean_description(text: str) -> str:
+    """Remove bare angle-bracket-stripped HTML tags when an Adzuna feed emits them, leaving
+    normal descriptions untouched."""
+    text = text.strip()
+    if not text or not _STRIPPED_HTML_MARKER.search(text):
+        return text
+    cleaned = _BR_TAG.sub(" ", text)
+    for _ in range(3):
+        updated = _PAIRED_INLINE.sub(lambda m: m.group(2) if m.group(1) else m.group(4), cleaned)
+        updated = _PAIRED_INLINE_GLUED_END.sub(r"\2 ", updated)
+        if updated == cleaned:
+            break
+        cleaned = updated
+    cleaned = _CLOSING_TAG.sub(" ", cleaned)
+    cleaned = _OPEN_TAG_CHAIN.sub("", cleaned)
+    cleaned = _BLOCK_TAG_BEFORE_WORD.sub("", cleaned)
+    cleaned = _LONE_TAG.sub("", cleaned)
+    return " ".join(cleaned.split())
 
 
 class _OneSearchFailed(Exception):
@@ -226,7 +275,7 @@ def to_found_job(item: dict, country: str) -> FoundJob:
         longitude=item.get("longitude"),
         posted_at=parse_iso(item.get("created")),
         date_precision="exact" if item.get("created") else "unknown",
-        description=(item.get("description") or "").strip(),
+        description=clean_description(item.get("description") or ""),
         description_is_complete=False,  # Adzuna sends only the start of the ad
         job_types=_CONTRACT_TYPES.get((item.get("contract_type"), item.get("contract_time")), []),
         salary_text=salary,

@@ -456,6 +456,28 @@ def test_adzuna_salary_shows_the_currency_and_a_single_figure_once():
     assert adzuna.to_found_job({**item, "salary_is_predicted": "1"}, "DE").salary_text is None
 
 
+def test_adzuna_cleans_stripped_html_tags_without_touching_normal_ads():
+    mangled = (
+        "h3Fictional Role /h3pbLocation: /b Delftbr/bApply by: /b Open until filled /p "
+        "pWe seek an bFPGA Engineer /bto join our team. /p "
+        "ul liDesigning bRTL logic /b in VHDL /li liTesting boards /li /ul"
+    )
+    job = adzuna.to_found_job({**adzuna_item("1", NOW.isoformat()), "description": mangled}, "NL")
+    assert job.description == (
+        "Fictional Role Location: Delft Apply by: Open until filled "
+        "We seek an FPGA Engineer to join our team. "
+        "Designing RTL logic in VHDL Testing boards"
+    )
+    truncated_prefix = "ppExampleCo builds optical sensors for industrial inspection."
+    assert adzuna.clean_description(truncated_prefix) == (
+        "ExampleCo builds optical sensors for industrial inspection."
+    )
+    # Normal German/English descriptions (including slashes like m/w/d or Entwickler/in and pH)
+    # stay untouched.
+    normal = "Wir suchen Entwickler/in (m/w/d) für pH-Sensoren und B/C-Tests in Python."
+    assert adzuna.clean_description(normal) == normal
+
+
 def test_the_share_follows_how_often_this_person_really_searches():
     from datetime import datetime, timedelta
 
