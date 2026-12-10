@@ -48,6 +48,10 @@ done. Implementation details belong in pull requests; current behavior is descri
   and slashless gender markers ("(mwd)"), SuccessFactors pages without a heading strip the
   leading town and state code from fallback URL titles, FreeHire no longer marks 200-character
   truncated teaser snippets as complete ads, and single gone-list notes read grammatically.
+- Searches now audit themselves locally at zero AI cost (`selfaudit.py`) and flag silent source
+  drops against recent searches of the same countries, sharp jumps or near-total shares of cards
+  waiting for location verification, and constant score parts; Eightfold career-site runs also
+  note companies whose job sitemaps have not refreshed since before the search window.
 - A job whose ad offers several workplaces ("Standorte: Kassel oder Kiel") is checked at each one,
   the job site's town among them, and fits when one of them does: a power-electronics job measured
   only at its job site's town had been ruled out though it fitted from the other.

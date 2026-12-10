@@ -36,6 +36,7 @@ from jobcu import (
     quality,
     review_capture,
     scoring,
+    selfaudit,
     source_answers,
     travel,
     wordyield,
@@ -1495,7 +1496,7 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
     reasons = {**REASONS, "remote_text": "Fully remote, according to the ad text",
                "job_type_text": "A job type you didn't tick, according to the ad text"}
     run.set_result("location", plan.model_dump())
-    run.set_result("jobs", {
+    jobs_result = {
         "cards": pipeline.sort_cards([c for c in cards if c["date_known"]
                                       and not c.get("location_pending")]),
         "date_unknown": pipeline.sort_cards([c for c in cards if not c["date_known"]
@@ -1519,7 +1520,11 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
         "sources": [
             {**report, "unique": unique.get(report["source"], 0)} for report in job_pool.reports
         ],
-    })
+    }
+    run.set_result("jobs", jobs_result)
+    if not stopped:
+        for audit_note in selfaudit.audit_search(jobs_result, plan.countries, run.id):
+            run.note(audit_note)
     search_pool.save(job_pool)
     _note_word_yield(run, groups, job_pool, shown)
     if run.capture:

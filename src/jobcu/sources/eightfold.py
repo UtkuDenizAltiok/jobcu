@@ -18,21 +18,28 @@ The board is written "host/domain", for example "jobs.infineon.com/infineon.com"
 """
 
 import dataclasses
+import logging
 import re
+import threading
 import xml.etree.ElementTree as ElementTree
 from collections.abc import Iterator
-from datetime import timedelta
+from datetime import datetime, timedelta
 from urllib.parse import unquote
 
 from jobcu.freshness import parse_iso
 from jobcu.jobposting import find_job_posting
-from jobcu.sources.base import FoundJob, SourceContext, SourceError
+from jobcu.sources.base import FoundJob, JobQuery, SourceContext, SourceError
 from jobcu.sources.careers import CareerSystemSource, Employer
 from jobcu.sources.matching import term_matches
 from jobcu.sources.sitemaps import posting_country
 
+log = logging.getLogger(__name__)
+
 _NS = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
 _JOB = re.compile(r"/careers/job/(?P<id>\d+)-?(?P<slug>[^?]*)")
+# Eightfold sitemaps normally rebuild once a day; if every entry's lastmod is older than two full
+# days before the search window began, the employer's sitemap itself has stopped refreshing.
+STALE_SITEMAP_MARGIN = timedelta(days=2)
 
 
 class EightfoldSource(CareerSystemSource):
@@ -41,6 +48,22 @@ class EightfoldSource(CareerSystemSource):
     name = "Company career sites (Eightfold)"
     system = "eightfold"
     parallel = 4  # every employer has its own host
+
+    def search(self, query: JobQuery, ctx: SourceContext) -> Iterator[FoundJob]:
+        self._stale_lock = threading.Lock()
+        self._stale: list[str] = []
+        yield from super().search(query, ctx)
+        with self._stale_lock:
+            stale = sorted(dict.fromkeys(self._stale))
+        if stale:
+            noun = "1 company's job list" if len(stale) == 1 else (
+                f"{len(stale)} companies' job lists")
+            shown = ", ".join(stale[:5]) + ("…" if len(stale) > 5 else "")
+            note = (f"{self.name}: {noun} had no updates since before your search window "
+                    f"({shown}); their job lists may not have been refreshed recently.")
+            ctx.report.message = f"{ctx.report.message} {note}" if ctx.report.message else note
+            if ctx.report.status == "ok":
+                ctx.note(note)
 
     def list_jobs(self, employer: Employer, ctx: SourceContext, *, countries=None, start=None,
                   terms=None) -> Iterator[FoundJob]:
@@ -53,6 +76,7 @@ class EightfoldSource(CareerSystemSource):
         except ElementTree.ParseError:
             raise SourceError(f"{employer.name}'s job list couldn't be read.") from None
         since = start - timedelta(days=1) if start else None
+        newest: datetime | None = None
         for entry in root.iter(f"{_NS}url"):
             url = (entry.findtext(f"{_NS}loc") or "").strip()
             found = _JOB.search(url)
@@ -60,6 +84,8 @@ class EightfoldSource(CareerSystemSource):
                 continue
             words = " ".join(unquote(found.group("slug")).replace("-", " ").split())
             changed = parse_iso((entry.findtext(f"{_NS}lastmod") or "").strip())
+            if changed is not None and (newest is None or changed > newest):
+                newest = changed
             # The address's words name the title and the place ("staff engineer product
             # application munich").
             listed = FoundJob(source="eightfold", source_job_id=f"{host}/{found.group('id')}",
@@ -78,6 +104,12 @@ class EightfoldSource(CareerSystemSource):
             job = self._read(listed, ctx)
             if job is not None:
                 yield job
+        if start is not None and newest is not None and newest < start - STALE_SITEMAP_MARGIN:
+            log.info("%s: %s's sitemap hasn't updated since %s (before window %s)",
+                     self.name, employer.name, newest.date().isoformat(), start.date().isoformat())
+            if (lock := getattr(self, "_stale_lock", None)) is not None:
+                with lock:
+                    self._stale.append(employer.name)
 
     def load_details(self, job: FoundJob, ctx: SourceContext) -> FoundJob:
         """The page of a job listed by its address alone, once the person's AI kept it."""
