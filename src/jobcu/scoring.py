@@ -507,15 +507,16 @@ def finish(score: JobScore, profile: Profile, *, ad_text: str | None = None,
     }
     result["evidence"]["job_country"] = country
     result["evidence"]["job_title"] = title
+    supplied_ad = (f"{title}\n{ad_text}" if title else ad_text) if ad_text is not None else None
     result["evidence"]["sponsorship_confirmed"] = sponsorship_confirmed(
-        score.visa_sponsorship, score.visa_sponsorship_words, ad_text or "")
-    if ad_text is not None and not years_stated(score, ad_text):
+        score.visa_sponsorship, score.visa_sponsorship_words, supplied_ad or "")
+    if supplied_ad is not None and not years_stated(score, supplied_ad):
         result["evidence"]["years_required"] = None
         result["evidence"]["years_unverified"] = score.years_required
-    if ad_text is not None:
+    if supplied_ad is not None:
         result["evidence"].update({
             "requirement_checks": requirements.ground(
-                score.requirement_checks, ad_text, comparison_facts(profile)),
+                score.requirement_checks, supplied_ad, comparison_facts(profile)),
             "requirements_complete": complete and bool(ad_text.strip()),
             "requirement_points_proposed": parts["hard_requirements"],
         })
@@ -596,7 +597,9 @@ def judge(result: dict, profile: Profile, note: str | None = None) -> dict:
         role = parts["role_and_skills"]
         reason = (_unconfirmed_expertise(result["evidence"]) if central_unknown else
                   "Main work and core skills match" if role >= 36 else
-                  "Main work has specialist skill gaps" if role >= 28 else
+                  VERY_CLOSE if role >= 34 else
+                  CLOSE if role >= 31 else
+                  NEIGHBOURING if role >= 28 else
                   "Daily tasks are only partly aligned" if role >= 18 else
                   "Daily work is loosely related" if role >= 8 else
                   "Main work is in another field")

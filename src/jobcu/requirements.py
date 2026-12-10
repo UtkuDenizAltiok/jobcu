@@ -60,8 +60,12 @@ teaching subject.\
 """
 
 
+_INVISIBLE_FORMAT = re.compile(r"[\u00ad\u200b-\u200d\ufeff]")
+
+
 def _plain(text: str) -> str:
     text = unicodedata.normalize("NFKC", text)
+    text = _INVISIBLE_FORMAT.sub("", text)
     text = re.sub(r"(?<!\S)[•●](?=\s|$)", "", text)
     return re.sub(r"\s+", " ", text).strip().casefold()
 
@@ -112,11 +116,17 @@ def plain(text: str) -> str:
     return _plain(text)
 
 
+def _split_joined(text: str) -> str:
+    return _JOINED_AFTER_WORD.sub(r"\1 \2", _JOINED_AFTER_CAPITALS.sub(r"\1 \2", text))
+
+
 def _ad_quote(words: str, ad: str) -> bool:
     """A quote from the ad; "..." may leave out what stands between its parts."""
     parts = [part for part in re.split(r"\.{3,}|…", words) if part.strip()]
-    apart = _JOINED_AFTER_WORD.sub(r"\1 \2", _JOINED_AFTER_CAPITALS.sub(r"\1 \2", ad))
-    return bool(parts) and all(_stated_in(part, ad) or _stated_in(part, apart) for part in parts)
+    apart = _split_joined(ad)
+    return bool(parts) and all(
+        _stated_in(part, ad) or _stated_in(_split_joined(part), apart) for part in parts
+    )
 
 
 # Some feeds join an ad's lines without a space ("Test und QualitätssicherungAbgeschlossenes
@@ -298,7 +308,13 @@ def merge(earlier: list[dict] | None, later: list[dict] | None) -> list[dict] | 
     """An incomplete research note cannot erase a known requirement by omission."""
     if later is None:
         return earlier
-    combined = {_plain(check["requirement"]): check for check in earlier or []}
+    drop_unverified = any(not check.get("grounding_issues") for check in later)
+    combined = {
+        _plain(check["requirement"]): check
+        for check in earlier or []
+        if not (drop_unverified
+                and "ad_quote_unverified" in (check.get("grounding_issues") or ()))
+    }
     for check in later:
         key = _plain(check["requirement"])
         combined[key] = update_check(combined.get(key), check)

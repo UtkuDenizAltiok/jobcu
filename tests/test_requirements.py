@@ -619,3 +619,56 @@ def test_recruiter_notes_guide_the_checks_but_never_confirm_one():
 def test_a_reading_saved_before_recruiter_notes_is_still_read():
     saved = PROFILE.model_dump(exclude={"recruiter_notes"})
     assert Profile.model_validate(saved).recruiter_notes == []
+
+
+@pytest.mark.parametrize(("ad", "quote"), [
+    # CamelCase tool name inside a line-joined feed clause.
+    ("QualifikationPraktische Erfahrung mit Tools wie Altium Designer, KiCad oder ähnlich",
+     "Praktische Erfahrung mit Tools wie Altium Designer, KiCad"),
+    # Glued preposition + acronym + CamelCase in one clause.
+    ("Simulationstools wie LTSpice oderPSpice sowie Altium Designer",
+     "Simulationstools wie LTSpice oder PSpice sowie Altium Designer"),
+    # Pluralised uppercase acronym ("ICs") beside line-joined boundaries.
+    ("MessgerätenKenntnisse zu hochintegrierten ICs, z. B. TransceivernSehr gute Kenntnisse",
+     "Kenntnisse zu hochintegrierten ICs, z. B. Transceivern"),
+    # Soft hyphens and zero-width spaces in job-board feeds.
+    ("Erfahrung in der Schaltungs\u00adentwicklung und Leiter\u200bplattenlayout.",
+     "Erfahrung in der Schaltungsentwicklung und Leiterplattenlayout"),
+])
+def test_ad_quote_handles_camelcase_acronyms_and_invisible_format_characters(ad, quote):
+    assert requirements._ad_quote(quote, ad)
+
+
+def test_merge_drops_unverified_summary_checks_once_online_reading_supplies_grounded_checks():
+    stale = {
+        "requirement": "Unverified summary guess",
+        "ad_words": "Missing text",
+        "profile_words": "Ward care",
+        "status": "unclear",
+        "proposed_status": "met",
+        "grounding_issues": ["ad_quote_unverified"],
+        "central_to_role": True,
+    }
+    grounded_blocker = {
+        "requirement": "Active licence",
+        "ad_words": "Active licence required",
+        "profile_words": "No licence",
+        "status": "not_met",
+        "proposed_status": "not_met",
+        "grounding_issues": [],
+        "central_to_role": False,
+    }
+    later = [{
+        "requirement": "Ward care",
+        "ad_words": "Experience in ward care",
+        "profile_words": "Ward care",
+        "status": "met",
+        "proposed_status": "met",
+        "grounding_issues": [],
+        "central_to_role": True,
+    }]
+    merged = requirements.merge([stale, grounded_blocker], later)
+    names = [item["requirement"] for item in merged]
+    assert "Unverified summary guess" not in names
+    assert "Active licence" in names  # grounded earlier blockers are never erased
+    assert "Ward care" in names

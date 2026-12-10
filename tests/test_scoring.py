@@ -993,3 +993,34 @@ def test_scoring_trims_standalone_boilerplate_while_preserving_requirements_and_
     assert "Equal Opportunity Employer" not in block
     assert "ITAR export control rules" in block
     assert "fluent German (C1)" in block
+
+
+def test_quotes_from_the_job_title_are_grounded_without_marking_title_only_ads_complete():
+    from jobcu import requirements
+
+    check = requirements.RequirementCheck(
+        requirement="VHDL verification", ad_words="VHDL, SystemC",
+        profile_words="Fictional VHDL", status="met", central_to_role=True,
+    )
+    person = SPEAKER.model_copy(update={"skills": ["Fictional VHDL"]})
+    raw = score_json("J1", role=38, requirement_checks=[check.model_dump()])
+    result = finish(JobScore.model_validate(raw), person, ad_text="", complete=False,
+                    title="Verification Engineer | VHDL, SystemC (m/w/d)")
+    grounded = result["evidence"]["requirement_checks"][0]
+    assert grounded["status"] == "met" and grounded["grounding_issues"] == []
+    assert result["evidence"]["requirements_complete"] is False
+
+
+@pytest.mark.parametrize(("role", "expected"), [
+    (34, scoring.VERY_CLOSE),
+    (32, scoring.CLOSE),
+    (29, scoring.NEIGHBOURING),
+])
+def test_online_role_reassessment_reason_matches_role_band_granularity(role, expected):
+    raw = score_json("J1", role=38)
+    initial = finish(JobScore.model_validate(raw), SPEAKER, ad_text="Short ad.", complete=False)
+    updated = scoring.with_ad_read_online(
+        initial, SPEAKER, [], None, role_and_skills=role,
+        role_words="Design fictional widgets and verify prototypes",
+    )
+    assert updated["reasons"] == [expected]
