@@ -97,8 +97,8 @@ def matches_places(places: list[Place], country: str, location_text: str | None)
 
     A job's location often names the place itself ("Swords, Co. Dublin"). When it doesn't,
     Jobcu looks the town up in the list it ships and measures the distance, so "Munich or
-    within 50 km" also finds a job in Garching. Towns too small to be in the list, and jobs
-    whose location says nothing, are kept.
+    within 50 km" also finds a job in Garching. Jobs whose location says nothing are kept;
+    unrecognised places don't match a named place.
     """
     wanted = [p for p in places if p.country == country]
     if not wanted:
