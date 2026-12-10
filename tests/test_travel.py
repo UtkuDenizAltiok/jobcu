@@ -866,9 +866,11 @@ def test_a_village_named_like_a_listed_city_has_no_main_station():
 
 
 def test_every_listed_station_is_in_its_town():
+    import csv
+
     file = Path(places.__file__).parent / "data" / "stations.csv"
-    rows = [line.split(",") for line in file.read_text(encoding="utf-8").splitlines()
-            if not line.startswith("#")]
+    rows = list(csv.reader(line for line in file.read_text(encoding="utf-8").splitlines()
+                           if not line.startswith("#")))
     assert rows
     for country, name, station, *_ in rows:
         town = places.find(name, country)
@@ -884,13 +886,57 @@ def test_every_big_german_and_british_town_has_its_main_station_listed():
     under a 50-minute limit. Ireland's GeoNames stations are too rounded to list."""
     from jobcu.location import Anchor
 
-    without = {("GB", "Kingston upon Hull"), ("GB", "Oldham")}  # tools/update_stations.py
+    without = {("GB", "Oldham")}  # tools/update_stations.py: rail stations converted to tram stops
     for country in ("DE", "GB"):
         towns = travel.anchor_towns(Anchor(min_share_of_country=0.003), country)
         assert len(towns) > 20
         missing = [town.name for town in towns
                    if (country, town.name) not in without and not places.main_stations(town)]
         assert not missing, missing
+
+
+def test_major_cities_across_supported_european_countries_have_main_stations_listed():
+    """Every rail-served European country in Jobcu ships main stations for its major cities."""
+    samples = [
+        ("AT", "Vienna"), ("BE", "Brussels"), ("CH", "Zürich"), ("CZ", "Prague"),
+        ("DE", "Munich"), ("DK", "Copenhagen"), ("EE", "Tallinn"), ("ES", "Madrid"),
+        ("FI", "Helsinki"), ("FR", "Paris"), ("GB", "London"), ("GR", "Athens"),
+        ("HR", "Zagreb"), ("HU", "Budapest"), ("IE", "Dublin"), ("IT", "Milan"),
+        ("LT", "Vilnius"), ("LU", "Luxembourg"), ("LV", "Riga"), ("NL", "Amsterdam"),
+        ("NO", "Oslo"), ("PL", "Warsaw"), ("PT", "Lisbon"), ("RO", "Bucharest"),
+        ("SE", "Stockholm"), ("SI", "Ljubljana"), ("SK", "Bratislava"),
+    ]
+    for country, name in samples:
+        town = places.find(name, country)
+        assert town is not None and places.main_stations(town), (country, name)
+    for no_rail, capital in (("CY", "Nicosia"), ("IS", "Reykjavík")):
+        assert places.main_stations(places.find(capital, no_rail)) == ()
+
+
+def test_automatic_station_selector_prefers_central_mainline_over_trams_airports_and_rounded():
+    import importlib.util
+
+    path = Path(__file__).resolve().parent.parent / "tools" / "update_stations.py"
+    spec = importlib.util.spec_from_file_location("update_stations", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    town = places.Town("Exampleburg", "DE", 50.10000, 8.60000, 250_000)
+    spellings = ("exampleburg",)
+    candidates = [
+        mod.Candidate("Exampleburg Tram Station", (), 50.10021, 8.60015, "RSTN"),
+        mod.Candidate("Exampleburg Airport", (), 50.10112, 8.60123, "RSTN"),
+        mod.Candidate("Exampleburg Güterbahnhof", (), 50.10212, 8.60223, "RSTN"),
+        mod.Candidate("Othertown Central Station", (), 50.10312, 8.60323, "RSTN"),
+        mod.Candidate("Exampleburg Hbf", (), 50.10000, 8.60000, "RSTN"),  # arcminute rounded
+        mod.Candidate("Exampleburg Süd", (), 50.10412, 8.60423, "RSTP"),  # minor halt
+        mod.Candidate("Exampleburg Hauptbahnhof", ("Exampleburg Central Station",),
+                      50.10723, 8.60841, "RSTN"),
+    ]
+    chosen = mod.pick_main_station(town, spellings, candidates)
+    assert chosen is not None and chosen.name == "Exampleburg Hauptbahnhof"
+    # When only trams, airports, freight yards or rounded points exist, no station is forced.
+    assert mod.pick_main_station(town, spellings, candidates[:-1]) is None
 
 
 def test_car_journeys_still_compare_the_edge_and_the_centre_at_once():

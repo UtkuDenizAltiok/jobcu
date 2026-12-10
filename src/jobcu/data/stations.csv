@@ -1,4 +1,57 @@
 # Main railway stations. Coordinates from GeoNames (geonames.org), CC BY 4.0. Built by tools/update_stations.py.
+AT,Vienna,Wien Hauptbahnhof,48.18479,16.37803
+AT,Vienna,Wien Westbahnhof,48.19667,16.33722
+AT,Vienna,Wien Meidling,48.17484,16.33573
+AT,Vienna,Wien Mitte,48.20636,16.38486
+AT,Graz,Graz Hauptbahnhof,47.07321,15.41644
+AT,Linz,Linz Hauptbahnhof,48.29075,14.29122
+AT,Salzburg,Salzburg Hauptbahnhof,47.81373,13.04515
+AT,Innsbruck,Innsbruck Hauptbahnhof,47.26193,11.40179
+AT,Klagenfurt am Wörthersee,Klagenfurt Hauptbahnhof,46.61558,14.313
+AT,Villach,Villach Hauptbahnhof,46.61832,13.84943
+AT,Dornbirn,Bahnhof Dornbirn,47.41746,9.73889
+AT,Wiener Neustadt,Wiener Neustadt Hauptbahnhof,47.81083,16.23346
+AT,Bregenz,Bregenz Bahnhof,47.50282,9.73997
+BE,Brussels,Bahnhof Bruxelles-Central/Brussel-Centraal,50.8456,4.35694
+BE,Brussels,Brussels-South railway station,50.8348,4.33653
+BE,Brussels,Brussels-North Railway Station,50.8603,4.36028
+BE,Gent,Gent-Sint-Pieters station,51.03547,3.71087
+BE,Antwerp,Antwerpen-Centraal station,51.21617,4.42096
+BE,Liège,Liège-Guillemins Railway Station,50.62515,5.56595
+BE,Brugge,Brugge Railway Station,51.19629,3.21917
+BE,Namur,Namur Railway Station,50.46905,4.8625
+BE,Leuven,Station Leuven,50.88138,4.71548
+BE,Hasselt,Hasselt station,50.93082,5.32771
+BE,Mechelen,Mechelen Railway Station,51.01783,4.48407
+BE,Ostend,Oostende Railway Station,51.22747,2.92623
+BE,Verviers,Verviers-Centraal railway station,50.58822,5.85499
+CH,Zürich,Hauptbahnhof Zürich,47.37787,8.54045
+CH,Geneva,Genève-Cornavin Railway Station,46.21055,6.14334
+CH,Basel,Basel SBB Railway Station,47.54748,7.58977
+CH,Lausanne,Lausanne Gare,46.51663,6.62893
+CH,Bern,Berne Railway Station,46.94864,7.43654
+CH,Winterthur,Winterthur,47.50033,8.7238
+CH,Luzern,Luzern station,47.04964,8.3104
+CH,Sankt Gallen,Hauptbahnhof St. Gallen,47.42325,9.36975
+CH,Lugano,Lugano Railway Station,46.00529,8.94683
+CH,Biel/Bienne,Biel/Bienne Railway Station,47.13217,7.24351
+CH,Thun,Thun,46.75485,7.62959
+CH,Bellinzona,Bellinzona Railway Station,46.19538,9.02958
+CH,Fribourg,Fribourg/Freiburg,46.80327,7.15102
+CH,La Chaux-de-Fonds,La Chaux-de-Fonds,47.09864,6.82602
+CH,Schaffhausen,Bahnhof Schaffhausen,47.69815,8.63255
+CH,Chur,Chur station,46.85289,9.52771
+CH,Rapperswil,Rapperswil,47.22489,8.81673
+CH,Uster,Uster,47.35037,8.71869
+CH,Sitten,Sion railway station,46.22755,7.35919
+CH,Neuchâtel,Neuchâtel Railway Station,46.99676,6.93572
+CH,Zug,Zug Railway Station,47.17362,8.5153
+CH,Yverdon-les-Bains,Yverdon-les-Bains,46.7815,6.64089
+CZ,Prague,Prague Main Railway Station,50.08331,14.43578
+CZ,Brno,Brno Main Station,49.1904,16.61171
+CZ,Ostrava,Ostrava Main Railway Station,49.85089,18.26649
+CZ,Pilsen,Plzeň Hlavní Nádraží,49.74372,13.38854
+CZ,Ústí nad Labem,Ústí nad Labem hlavní nádraží,50.65964,14.04428
 DE,Berlin,Berlin Hauptbahnhof,52.5249,13.3685
 DE,Berlin,Berlin Südkreuz,52.47567,13.36401
 DE,Berlin,Berlin Gesundbrunnen (S),52.54896,13.38851
@@ -39,6 +92,174 @@ DE,Dresden,Dresden Hauptbahnhof,51.04046,13.73145
 DE,Dresden,Dresden-Neustadt,51.06597,13.74079
 DE,Gelsenkirchen,Gelsenkirchen Hauptbahnhof,51.50434,7.10251
 DE,Braunschweig,Braunschweig Hauptbahnhof,52.25253,10.53943
+DE,Chemnitz,Chemnitz Hbf,50.8397,12.93088
+DE,Magdeburg,Magdeburg Hbf,52.13035,11.62689
+DE,Freiburg,Freiburg Railway Station,47.99777,7.84164
+DE,Krefeld,Krefeld,51.32569,6.56994
+DE,Halle (Saale),Halle (Saale)Hbf,51.47751,11.98709
+DE,Mainz,Mainz,50.00133,8.25865
+DE,Erfurt,Erfurt Central Station,50.97237,11.03765
+DE,Lübeck,Lübeck Central Station,53.86727,10.66909
+DE,Oberhausen,Oberhausen Hauptbahnhof,51.47425,6.85345
+DE,Rostock,Rostock Central Station,54.07824,12.13114
+DE,Kassel,Kassel,51.31829,9.48896
+DE,Hagen,Hagen Railway Station,51.36299,7.46079
+DE,Potsdam,Potsdam Hauptbahnhof,52.39171,13.06674
+DE,Saarbrücken,Saarbrücken Hauptbahnhof,49.24075,6.99121
+DE,Hamm,Bahnhof Hamm,51.67841,7.80931
+DE,Oldenburg,Oldenburg (Oldb),53.14432,8.22271
+DE,Mülheim,Mülheim (Ruhr) Hauptbahnhof,51.43114,6.88632
+DE,Darmstadt,Darmstadt Hauptbahnhof,49.87237,8.62972
+DE,Osnabrück,Osnabrück Railway Station,52.27309,8.06126
+DE,Paderborn,Paderborn Hbf,51.71298,8.74051
+DE,Herne,Herne,51.54365,7.21783
+DE,Heidelberg,Heidelberg Railway Station,49.40391,8.67572
+DE,Regensburg,Regensburg Hauptbahnhof,49.01218,12.10028
+DE,Ingolstadt,Ingolstadt Hbf,48.74454,11.43734
+DE,Pforzheim,Pforzheim Hbf,48.89415,8.7031
+DE,Würzburg,Würzburg Railway Station,49.8016,9.9357
+DE,Heilbronn,Heilbronn Hauptbahnhof/Willy-Brandt-Pl.,49.14259,9.20836
+DE,Ulm,Ulm Hauptbahnhof,48.39947,9.98331
+DE,Wolfsburg,Wolfsburg Central Station,52.42946,10.78724
+DE,Göttingen,Göttingen Railway Station,51.53699,9.92486
+DE,Bergedorf,Bergedorf,53.48969,10.20593
+DE,Reutlingen,Reutlingen Hbf,48.49608,9.20912
+DE,Bremerhaven,Hauptbahnhof Bremerhaven,53.53493,8.59954
+DE,Bottrop,Bottrop Hbf,51.50945,6.93668
+DE,Erlangen,Erlangen,49.59589,11.00191
+DE,Recklinghausen,Recklinghausen Hauptbahnhof,51.61653,7.20327
+DE,Remscheid,Remscheid Hauptbahnhof,51.17725,7.19993
+DE,Koblenz,Koblenz Hauptbahnhof,50.35107,7.58868
+DE,Bergisch Gladbach,Bergisch Gladbach,50.99146,7.12455
+DE,Trier,Trier Hbf,49.75685,6.65245
+DE,Siegen,Siegen station,50.87598,8.017
+DE,Moers,Moers Railway Station,51.4516,6.64143
+DE,Gütersloh,Gütersloh Railway Station,51.90833,8.38695
+DE,Kaiserslautern,Kaiserslautern Central Station,49.4361,7.76875
+DK,Copenhagen,Copenhagen Central Station,55.6727,12.56467
+DK,Århus,Aarhus Central Station,56.15007,10.20407
+DK,Aalborg,Aalborg Station,57.04333,9.91712
+DK,Roskilde,Roskilde Train Station,55.63909,12.08894
+DK,Hillerød,Hillerød station,55.92699,12.31106
+DK,Helsingør,Helsingør station,56.03355,12.61452
+DK,Allerød,Allerød,55.87103,12.35644
+EE,Tallinn,Balti jaam,59.43995,24.73715
+EE,Tartu,Tartu jaam,58.3738,26.70682
+EE,Narva,Narva railway station,59.36879,28.19808
+ES,Madrid,Madrid Atocha Railway Station,40.40402,-3.68823
+ES,Madrid,Madrid Chamartín railway station,40.47184,-3.68248
+ES,Barcelona,Barcelona Sants Railway Station,41.37908,2.13997
+ES,Valencia,Estación de ferrocarril de Valencia,39.45882,-0.38288
+ES,Zaragoza,Zaragoza Delicias Railway Station,41.6585,-0.9112
+ES,Sevilla,Sevilla Santa Justa Railway Station,37.39205,-5.97523
+ES,Murcia,Murcia del Carmen Railway Station,37.97462,-1.13089
+ES,Alicante,Alicante Railway Station,38.34448,-0.49525
+ES,Bilbao,Abando Railway Station,43.25982,-2.92861
+ES,Córdoba,Córdoba Central Railway Station,37.88833,-4.78978
+ES,Valladolid,Valladolid Universidad Railway Station,41.66073,-4.70374
+ES,Gijón,Estación de tren de Gijón/Xixón,43.53791,-5.6754
+ES,Gasteiz / Vitoria,Vitoria-Gasteiz Railway Station,42.84133,-2.67251
+ES,A Coruña,A Coruña Railway Station,43.35261,-8.41012
+ES,Elche,Elche Carrus,38.26898,-0.70629
+ES,Granada,Granada Railway Station,37.18371,-3.60944
+ES,Oviedo,Oviedo Railway Station,43.36651,-5.85518
+ES,Cartagena,Estación de Cartagena,37.60472,-0.97469
+ES,Jerez de la Frontera,Jerez de la Frontera Railway Station,36.67988,-6.12659
+ES,Pamplona,Pamplona Iruña Railway Station,42.8249,-1.66143
+ES,Móstoles,Estación Móstoles Central,40.32867,-3.86403
+ES,Almería,Almería Railway Station,36.83484,-2.45523
+ES,Alcalá de Henares,Estación de Alcalá de Henares,40.48893,-3.36622
+ES,Fuenlabrada,Fuenlabrada Station,40.28326,-3.79986
+ES,Donostia / San Sebastián,San Sebastián Railway Station,43.31739,-1.977
+ES,Castelló de la Plana,Castelló de la Plana Railway Station,39.98768,-0.04806
+ES,Santander,Santander Railway Station,43.45843,-3.81234
+ES,Albacete,Albacete Railway Station,39.00064,-1.84811
+ES,Logroño,Logroño Railway Station,42.45779,-2.44083
+ES,Badajoz,Badajoz Railway Station,38.89075,-6.98145
+ES,Huelva,Huelva Railway Station,37.25296,-6.95078
+ES,Tarragona,Tarragona Railway Station,41.11142,1.25324
+ES,Lleida,Lleida Pirineus Railway Station,41.62109,0.63214
+ES,Mataró,Mataró,41.53269,2.44578
+ES,León,León Railway Station,42.5953,-5.58208
+ES,Algeciras,Algeciras Railway Station,36.12645,-5.44889
+ES,Torrejón de Ardoz,Estación de Torrejón de Ardoz,40.45484,-3.4797
+ES,Cadiz,Cadiz Railway Station,36.52959,-6.28884
+ES,Jaén,Jaén Railway Station,37.78009,-3.79127
+ES,Ourense,Ourense Railway Station,42.33222,-7.86102
+ES,Reus,Reus Railway Station,41.16069,1.10001
+ES,Girona,Girona Railway Station,41.97879,2.81649
+FI,Helsinki,Helsinki Central Railway Station,60.1719,24.9414
+FI,Espoo,Espoo,60.20501,24.65624
+FI,Tampere,Tampere,61.49852,23.77375
+FI,Oulu,Oulu,65.0114,25.48393
+FI,Turku,Turku station,60.45385,22.25324
+FI,Jyväskylä,Jyväskylä,62.24146,25.75498
+FI,Kuopio,Kuopio,62.89699,27.68076
+FI,Lahti,Lahti,60.97651,25.65767
+FI,Pori,Pori,61.47721,21.78661
+FI,Joensuu,Joensuu,62.59972,29.77627
+FI,Kouvola,Kouvola,60.86562,26.70458
+FI,Lappeenranta,Lappeenranta,61.04797,28.1953
+FI,Vaasa,Vaasa,63.09779,21.62182
+FI,Hämeenlinna,Hämeenlinna,61.00237,24.47885
+FI,Seinäjoki,Seinäjoki asema,62.79202,22.84422
+FI,Rovaniemi,Rovaniemi,66.49825,25.70529
+FI,Porvoo,Porvoo,60.3966,25.64846
+FI,Mikkeli,Mikkeli,61.68782,27.27797
+FI,Salo,Salo,60.38478,23.12145
+FI,Kotka,Kotka,60.46455,26.92753
+FI,Kokkola,Kokkola,63.83443,23.1311
+FI,Järvenpää,Järvenpää,60.47373,25.09043
+FI,Hyvinge,Hyvinkää,60.63129,24.85771
+FI,Kirkkonummi,Kirkkonummi,60.11988,24.43866
+FI,Rauma,Rauma,61.13236,21.49243
+FI,Kerava,Kerava,60.40551,25.10662
+FI,Nokia,Nokia,61.48106,23.49917
+FI,Kajaani,Kajaani,64.21999,27.73853
+FI,Ylöjärvi,Ylöjärvi,61.55653,23.58604
+FI,Savonlinna,Savonlinna,61.86901,28.88748
+FI,Riihimäki,Riihimäki asema,60.73608,24.78124
+FI,Leppävaara,Leppävaara,60.2194,24.81455
+FI,Raisio,Raisio,60.48589,22.12964
+FI,Lempäälä,Lempäälä,61.31423,23.75509
+FR,Paris,Gare de Nord,48.88023,2.35498
+FR,Paris,Gare de Paris-Est,48.87685,2.35914
+FR,Paris,Gare de Paris-Lyon,48.84424,2.37455
+FR,Paris,Gare de Paris-Austerlitz,48.84186,2.3659
+FR,Paris,Gare de Paris-Montparnasse,48.84049,2.31962
+FR,Paris,Gare de Paris-Saint-Lazare,48.8768,2.32507
+FR,Lyon,Gare de Lyon-Part-Dieu,45.76064,4.85941
+FR,Lyon,Gare de Lyon-Perrache,45.74806,4.82583
+FR,Marseille,Gare Saint-Charles,43.30285,5.38068
+FR,Toulouse,Gare de Toulouse-Matabiau,43.61132,1.45414
+FR,Nice,Gare de Nice-Ville,43.70483,7.26173
+FR,Nantes,Gare de Nantes,47.21756,-1.54183
+FR,Strasbourg,Gare de Strasbourg,48.58497,7.73458
+FR,Bordeaux,Gare de Bordeaux-Saint-Jean,44.8258,-0.55584
+FR,Montpellier,Montpellier St. Roch Railway Station,43.60467,3.88077
+FR,Lille,Gare de Lille Europe,50.63868,3.07594
+FR,Rennes,Gare de Rennes,48.10343,-1.6723
+FR,Reims,Reims Railway Station,49.25807,4.02277
+FR,Le Havre,Le Havre Railway Station,49.493,0.12592
+FR,Saint-Étienne,Gare de Saint-Étienne-Châteaucreux,45.44339,4.4
+FR,Toulon,Toulon Railway Station,43.12836,5.92972
+FR,Angers,Gare d'Angers-Saint-Laud,47.46458,-0.55618
+FR,Dijon,Gare de Dijon-Ville,47.32318,5.02806
+FR,Grenoble,Gare de Grenoble,45.19149,5.71422
+FR,Nîmes,Nîmes Railway Station,43.83229,4.36584
+FR,Clermont-Ferrand,Clermont Ferrand train station,45.77884,3.10057
+FR,Aix-en-Provence,Gare d'Aix-en-Provence,43.52324,5.44412
+FR,Brest,Brest Railway Station,48.38808,-4.47892
+FR,Le Mans,Gare du Mans,47.99569,0.19164
+FR,Amiens,Amiens Railway Station,49.88993,2.30982
+FR,Tours,Tours Railway Station,47.38823,0.69472
+FR,Metz,Metz-Ville Railway Station,49.10921,6.17778
+FR,Orléans,Orléans Railway Station,47.90815,1.90475
+FR,Mulhouse,Mulhouse-Ville Railway Station,47.74199,7.34344
+FR,Perpignan,Perpignan Railway Station,42.69608,2.87962
+FR,Caen,Caen Railway Station,49.17655,-0.34826
+FR,Nancy,Nancy-Ville Railway Station,48.69,6.17382
+FR,Argenteuil,Argenteuil Railway Station,48.94654,2.25778
 GB,London,London Kings Cross,51.5321,-0.1233
 GB,London,St Pancras International Railway Station,51.53045,-0.12548
 GB,London,Euston railway station,51.52872,-0.13433
@@ -89,6 +310,304 @@ GB,Stoke-on-Trent,Stoke-on-Trent Railway Station,53.0081,-2.181
 GB,Northampton,Northampton Railway Station,52.2383,-0.9071
 GB,Portsmouth,Portsmouth & Southsea Railway Station,50.7983,-1.09053
 GB,Portsmouth,Portsmouth Harbour Railway Station,50.79695,-1.10783
+GB,Kingston upon Hull,Hull Paragon Interchange,53.7435,-0.346
+GB,Swindon,Swindon Railway Station,51.5656,-1.7854
+GB,Aberdeen,Aberdeen Railway Station,57.1436,-2.0985
+GB,St Helens,St Helens Central Railway Station,53.453,-2.73
+GB,Ipswich,Ipswich Railway Station,52.05046,1.14446
+GB,Wigan,Wigan Wallgate Railway Station,53.54518,-2.63471
+GB,Warrington,Warrington Central Railway Station,53.3918,-2.593
+GB,Walsall,Walsall Railway Station,52.584,-1.9851
+GB,Mansfield,Mansfield Railway Station,53.14222,-1.19861
+GB,Sunderland,Sunderland Station,54.906,-1.382
+GB,Slough,Slough Railway Station,51.5121,-0.5917
+GB,Bournemouth,Bournemouth Railway Station,50.728,-1.864
+GB,Peterborough,Peterborough Railway Station,52.57508,-0.25072
+GB,Oxford,Oxford Railway Station,51.7534,-1.2703
+GB,Newport,Newport Railway Station,51.58898,-3.0001
+GB,York,York Railway Station,53.9583,-1.093
+GB,Telford,Telford Central Railway Station,52.681,-2.441
+GB,Poole,Poole Railway Station,50.719,-1.98331
+GB,Burnley,Burnley Central Railway Station,53.794,-2.245
+GB,Huddersfield,Huddersfield Railway Station,53.648,-1.785
+GB,Dundee,Dundee Railway Station,56.4567,-2.9711
+GB,Blackburn,Blackburn Railway Station,53.7464,-2.47908
+GB,Cambridge,Cambridge Railway Station,52.1941,0.13776
+GB,Basildon,Basildon Railway Station,51.56814,0.45662
+GB,Norwich,Norwich Railway Station,52.62641,1.30724
+GB,Middlesbrough,Middlesbrough Railway Station,54.5791,-1.23472
+GB,Bolton,Bolton Railway Station,53.573,-2.425
+GB,Stockport,Stockport Railway Station,53.405,-2.16278
+GB,High Wycombe,High Wycombe Railway Station,51.62953,-0.74492
+GB,Gloucester,Gloucester Railway Station,51.86557,-2.23848
+GB,Exeter,Exeter Central Railway Station,50.72671,-3.53284
+GB,Colchester,Colchester Railway Station,51.90053,0.89259
+GB,Solihull,Solihull Railway Station,52.41472,-1.78889
+GB,Watford,Watford High Street Railway Station,51.6526,-0.39181
+GB,Crawley,Crawley Railway Station,51.11207,-0.18689
+GB,Burton upon Trent,Burton-on-Trent Railway Station,52.806,-1.642
+GB,Cheltenham,Cheltenham Spa Railway Station,51.89721,-2.09988
+GB,Rotherham,Rotherham Central Railway Station,53.43225,-1.3605
+GB,Worthing,Worthing Railway Station,50.81852,-0.37826
+GB,Doncaster,Doncaster Railway Station,53.52178,-1.13987
+GB,Chesterfield,Chesterfield Railway Station,53.23822,-1.41972
+GB,Chelmsford,Chelmsford Railway Station,51.73648,0.46857
+GB,Sutton Coldfield,Sutton Coldfield Railway Station,52.564,-1.824
+GB,Wakefield,Wakefield Westgate Railway Station,53.682,-1.5055
+GB,Basingstoke,Basingstoke Railway Station,51.26833,-1.08778
+GB,Maidstone,Maidstone Barracks Railway Station,51.27722,0.51408
+GB,Bedford,Bedford Railway Station,52.13639,-0.47944
+GB,Woking,Woking Railway Station,51.31847,-0.55696
+GB,Lincoln,Lincoln Central Railway Station,53.226,-0.539
+GB,Eastbourne,Eastbourne Railway Station,50.769,0.281
+GB,Worcester,Worcester Foregate Street Railway Station,52.19515,-2.22144
+GB,Bath,Bath Spa Railway Station,51.37748,-2.35685
+GB,Gillingham,Gillingham Railway Station,51.38669,0.55043
+GR,Athens,Athens Larisa Station,37.99236,23.72038
+GR,Thessaloníki,"New Railway Station, Thessaloniki",40.64413,22.92952
+GR,Piraeus,Athinón-Piraiós Sidhirodhromikós Stathmós,37.9491,23.64337
+HR,Zagreb,Zagreb Glavni kolodvor,45.80468,15.97861
+HR,Split,Split,43.5047,16.44295
+HR,Rijeka,Rijeka,45.33011,14.43025
+HR,Osijek,Osijek,45.55272,18.68359
+HR,Zadar,Zadar,44.10643,15.24223
+HR,Sesvete,Sesvete,45.82505,16.11015
+HR,Pula,Pula,44.87986,13.84713
+HR,Slavonski Brod,Slavonski Brod,45.16354,18.01118
+HR,Karlovac,Karlovac,45.50017,15.54503
+HR,Varaždin,Varaždin,46.30559,16.34662
+HR,Šibenik,Šibenik,43.73021,15.89765
+HR,Velika Gorica,Velika Gorica,45.70843,16.04676
+HR,Vinkovci,Vinkovci,45.3,18.80278
+HR,Sisak,Sisak Caprag,45.45815,16.39077
+HU,Budapest,Budapest Keleti Railway Station,47.50045,19.08312
+HU,Budapest,Budapest-Nyugati Pályaudvar,47.51053,19.0571
+HU,Budapest,Budapest-Déli Pályaudvar,47.50027,19.02474
+HU,Budapest,Kelenföld station,47.46509,19.02163
+HU,Debrecen,Debrecen Vasútállomás,47.51927,21.62856
+HU,Szeged,Szeged Vasútállomás,46.24053,20.1436
+HU,Győr,Győr Railway Station,47.68179,17.63379
+HU,Nyíregyháza,Nyíregyháza Vasútállomás,47.94668,21.70607
+HU,Székesfehérvár,Székesfehérvár Vasútállomás,47.18312,18.42437
+HU,Szombathely,Szombathely Vasútállomás,47.23758,16.6321
+HU,Érd,Érd Vasútállomás,47.3703,18.90102
+HU,Veszprém,Veszprém Vasútállomás,47.11909,17.91209
+HU,Cegléd,Cegléd Vasútállomás,47.1828,19.80595
+HU,Ajka,Ajka Vasútállomás,47.10679,17.57375
 IE,Dublin,Bahnhof Dublin Heuston,53.3465,-6.29266
 IE,Dublin,Dublin Connolly railway station,53.3517,-6.24917
 IE,Galway,Galway Ceannt,53.27357,-9.04703
+IT,Milan,Milano Centrale Railway Station,45.48592,9.2041
+IT,Milan,Milano Porta Garibaldi Railway Station,45.4843,9.18758
+IT,Milan,Milan Cadorna Station,45.468,9.17648
+IT,Rome,Roma Termini railway station,41.9001,12.5036
+IT,Rome,Roma Tiburtina Railway Station,41.91074,12.53111
+IT,Turin,Torino Porta Nuova railway station,45.06141,7.67804
+IT,Turin,Torino Porta Susa Railway Station,45.07394,7.66665
+IT,Naples,Napoli Centrale Railway Station,40.85295,14.27313
+IT,Palermo,Stazione Palermo Centrale,38.10772,13.36912
+IT,Genoa,Genova Piazza Principe Railway Station,44.41705,8.92037
+IT,Bologna,Bologna Centrale railway station,44.50593,11.34295
+IT,Florence,Firenze Santa Maria Novella Railway Station,43.77642,11.24785
+IT,Bari,Bari Centrale Railway Station,41.11745,16.86899
+IT,Catania,Stazione Catania Centrale,37.50679,15.10015
+IT,Verona,Verona Porta Nuova Railway Station,45.42909,10.98229
+IT,Messina,Stazione Messina Centrale,38.1856,15.56136
+IT,Trieste,Trieste Centrale railway station,45.65744,13.77212
+IT,Padua,Padova railway station,45.41738,11.88025
+IT,Brescia,Brescia Railway Station,45.53245,10.21274
+IT,Taranto,Stazione Taranto (RFI),40.48355,17.22438
+IT,Parma,Parma,44.81021,10.32853
+IT,Prato,Stazione Prato Centrale,43.87873,11.10954
+IT,Modena,Modena,44.65457,10.93026
+IT,Reggio Calabria,Reggio Calabria Centrale railway station,38.1038,15.63582
+IT,Reggio nell'Emilia,Stazione Reggio nell'Emilia,44.69766,10.64322
+IT,Livorno,Stazione Livorno Centrale,43.554,10.33602
+IT,Cagliari,Cagliari,39.21609,9.10828
+IT,Rimini,Stazione di Rimini,44.06417,12.574
+IT,Mestre,Venezia Mestre Railway Station,45.48183,12.23345
+IT,Foggia,Foggia Railway Station,41.46601,15.55608
+IT,Ferrara,Stazione di Ferrara,44.84251,11.60347
+IT,Salerno,Salerno Railway Station,40.67524,14.77221
+IT,Monza,Monza,45.57797,9.2729
+IT,Siracusa,Siracusa,37.06878,15.28077
+IT,Bergamo,Stazione di Bergamo,45.69044,9.67502
+IT,Trento,Stazione di Trento,46.0721,11.11915
+IT,Perugia,Perugia Railway Station,43.10437,12.37503
+IT,Pescara,Pescara Centrale,42.46778,14.20417
+IT,Forlì,Forlì,44.22421,12.05435
+IT,Vicenza,Vicenza Railway Station,45.54137,11.54077
+IT,Terni,Terni,42.57062,12.65136
+IT,Pisa,Pisa Centrale Railway Station,43.70835,10.39847
+IT,Bolzano,Bolzano/Bozen Railway Station,46.49653,11.35952
+IT,Piacenza,Stazione Piacenza (RFI),45.05199,9.70616
+IT,Arezzo,Stazione di Arezzo,43.46111,11.87565
+IT,Udine,Stazione di Udine,46.05606,13.24204
+LT,Vilnius,Vilnius Railway Station,54.6702,25.28452
+LT,Kaunas,Geležinkelio stotis (Kaunas),54.88643,23.93144
+LT,Klaipėda,Klaipėda Railway Station,55.72063,21.13864
+LT,Šiauliai,Šiauliai,55.92386,23.31144
+LT,Naujoji Vilnia,Stotis Naujoji Vilnia,54.69646,25.43008
+LT,Marijampolė,Stotis Marijampolė,54.55752,23.36448
+LT,Jonava,Jonava,55.09346,24.27543
+LU,Luxembourg,Luxembourg railway station,49.5996,6.13499
+LV,Riga,Rīgas centrālā dzelzceļa stacija,56.94676,24.12004
+LV,Daugavpils,Daugavpils-Pasažieru,55.87494,26.52791
+LV,Rēzekne,Rēzekne Viens,56.50163,27.31508
+NL,Amsterdam,Amsterdam Centraal Railway Station,52.37895,4.90016
+NL,Amsterdam,Station Amsterdam Zuid,52.33885,4.87235
+NL,Amsterdam,Amsterdam Sloterdijk Station,52.38896,4.83828
+NL,The Hague,The Hague Central Railway Station,52.08019,4.32535
+NL,The Hague,Den Haag Hollands Spoor Railway Station,52.06938,4.32183
+NL,Rotterdam,Rotterdam Centraal railway station,51.92508,4.46946
+NL,Utrecht,Utrecht Centraal Railway Station,52.08934,5.11006
+NL,Groningen,Station Groningen,53.21081,6.5639
+NL,Eindhoven,Station Eindhoven,51.44304,5.48055
+NL,Tilburg,Station Tilburg,51.5604,5.08551
+NL,Breda,Breda Railway Station,51.59533,4.78021
+NL,Nijmegen,Nijmegen Railway Station,51.84315,5.85288
+NL,Almere Stad,Station Almere Centrum,52.37492,5.21786
+NL,Haarlem,Station Haarlem,52.38828,4.63675
+NL,Arnhem,Arnhem Centraal Railway Station,51.98499,5.89966
+NL,'s-Hertogenbosch,Station 's-Hertogenbosch,51.69049,5.29361
+NL,Enschede,Enschede Railway Station,52.22231,6.88921
+NL,Amersfoort,Station Amersfoort,52.15366,5.37399
+NL,Apeldoorn,Station Apeldoorn,52.20953,5.96854
+NL,Hoofddorp,Station Hoofddorp,52.29271,4.69872
+NL,Zwolle,Station Zwolle,52.50483,6.09145
+NL,Leeuwarden,Station Leeuwarden,53.1959,5.79104
+NL,Maastricht,Maastricht Railway Station,50.85088,5.70482
+NL,Leiden,Station Leiden Centraal,52.16601,4.48199
+NL,Dordrecht,Station Dordrecht,51.80713,4.66782
+NL,Zoetermeer,Station Zoetermeer,52.04758,4.47637
+NL,Venlo,Venlo Railway Station,51.36473,6.17127
+NL,Deventer,Station Deventer,52.25749,6.16033
+NL,Delft,Station Delft,52.00673,4.35612
+NL,Alkmaar,Station Alkmaar,52.63814,4.74142
+NL,Heerlen,Station Heerlen,50.89083,5.97502
+NL,Hilversum,Station Hilversum,52.22617,5.18149
+NL,Hengelo,Hengelo Railway Station,52.26175,6.7941
+NL,Purmerend,Station Purmerend,52.50374,4.95419
+NL,Lelystad,Station Lelystad Centrum,52.50724,5.47278
+NL,Roosendaal,Station Roosendaal,51.5403,4.4592
+NL,Oss,Station Oss,51.76524,5.53124
+NL,Helmond,Station Helmond,51.47542,5.66169
+NL,Almelo,Station Almelo,52.35696,6.65621
+NL,Gouda,Gouda Railway Station,52.01735,4.70421
+NL,Alphen aan den Rijn,Station Alphen aan den Rijn,52.12502,4.65685
+NL,Hoorn,Station Hoorn,52.64517,5.05431
+NL,Assen,Station Assen,52.99132,6.57074
+NL,Ede,Station Ede Centrum,52.04312,5.66796
+NL,Bergen op Zoom,Station Bergen op Zoom,51.49474,4.29621
+NL,Veenendaal,Station Veenendaal Centrum,52.01974,5.54908
+NL,Den Helder,Station Den Helder,52.95655,4.76064
+NL,Hardenberg,Station Hardenberg,52.57272,6.62845
+NL,Emmen,Station Emmen,52.79027,6.89948
+NO,Oslo,Oslo Central Station,59.91098,10.75325
+NO,Bergen,Bergen Station,60.39045,5.33313
+NO,Trondheim,Trondheim S,63.43634,10.39984
+NO,Stavanger,Stavanger,58.96664,5.73275
+NO,Kristiansand,Kristiansand Railway Station,58.14548,7.98839
+NO,Drammen,Drammen stasjon,59.74045,10.20325
+NO,Lillestrøm,Lillestrøm,59.95324,11.04594
+NO,Sandnes,Sandnes,58.84701,5.73338
+NO,Sandefjord,Sandefjord Railway Station,59.13531,10.22261
+NO,Asker,Asker Railway Station,59.83362,10.43457
+NO,Sarpsborg,Sarpsborg stasjon,59.28614,11.11804
+NO,Tønsberg,Tønsberg Railway Station,59.27258,10.40842
+NO,Moss,Moss Railway Station,59.43233,10.65612
+NO,Arendal,Arendal Railway Station,58.46547,8.76881
+NO,Horten,Horten stasjon,59.41108,10.48549
+PL,Warsaw,Warszawa Centralna Railway Station,52.22881,21.00344
+PL,Kraków,Kraków Główny Railway Station,50.06562,19.94711
+PL,Wrocław,Wrocław Główny,51.09893,17.03661
+PL,Poznań,Poznań Główny Railway Station,52.40164,16.91162
+PL,Gdańsk,Gdańsk Główny Railway Station,54.35557,18.64475
+PL,Białystok,Białystok Railway Station,53.13323,23.13463
+PL,Rzeszów,Rzeszów Staroniwa,50.03871,21.99
+PL,Olsztyn,Olsztyn Główny Station,53.7858,20.49782
+PL,Zielona Góra,Zielona Gora,51.94742,15.51304
+PL,Chorzów,Chorzów Stary,50.29234,18.97989
+PT,Lisbon,Lisbon Orient Station,38.7678,-9.09917
+PT,Lisbon,Santa Apolónia,38.71463,-9.12207
+PT,Lisbon,Estação do Rossio,38.71452,-9.14189
+PT,Porto,Campanhã railway station,41.1502,-8.58516
+PT,Porto,Estação de São Bento,41.14564,-8.61043
+PT,Braga,Braga,41.54795,-8.4345
+PT,Amadora,Amadora,38.7595,-9.23558
+PT,Coimbra,Coimbra-Estaçâo Nova,40.20915,-8.4324
+PT,Setúbal,Setúbal Train Station,38.53054,-8.88525
+PT,Aveiro,Aveiro station,40.6435,-8.64062
+PT,Faro,Faro,37.01832,-7.93975
+PT,Corroios,Corroios,38.63654,-9.15163
+PT,Barreiro,Estação do Barreiro-A,38.65991,-9.07162
+PT,Rio Tinto,Rio Tinto Station,41.18471,-8.55711
+PT,Figueira da Foz,Figueira da Foz,40.1483,-8.84808
+PT,Guimarães,Guimarães,41.43523,-8.29446
+PT,Ermesinde,Ermesinde Station,41.2176,-8.55444
+PT,Portimão,Portimao,37.14462,-8.53744
+PT,Viana do Castelo,Viana do Castelo,41.69519,-8.83139
+PT,Beja,Beja,38.01844,-7.85856
+PT,Lagos,Estaçao de Lagos,37.10867,-8.6718
+PT,Castelo Branco,Castelo Branco,39.81794,-7.49152
+PT,Espinho,Espinho,41.00635,-8.64434
+RO,Bucharest,Gara Bucureşti Nord,44.44647,26.07401
+RO,Constanţa,Constanta Railway Station,44.16888,28.63207
+RO,Cluj-Napoca,Staţia Cluj Napoca,46.78454,23.58633
+RO,Braşov,Gara Centrala Brasov,45.66116,25.61383
+RO,Galaţi,Staţie Galaţi,45.44494,28.0609
+RO,Târgu Mureş,Târgu Mureş Railway Station,46.53311,24.54854
+RO,Arad,Arad Central Station,46.1896,21.32528
+RO,Sibiu,Sibiu Railway Station,45.79961,24.16203
+RO,Satu Mare,Satu Mare Railway Station,47.79632,22.89379
+RO,Baia Mare,Staţia Baia Mare,47.64581,23.55469
+RO,Bârlad,Staţia Bârlad,46.21515,27.67282
+RO,Tulcea,Staţie Tulcea,45.18338,28.78903
+RO,Vaslui,Gara Vaslui,46.62592,27.72752
+SE,Stockholm,Stockholm Central Station,59.33011,18.05809
+SE,Gothenburg,Göteborg C,57.70893,11.97291
+SE,Malmö,Malmö Central Station,55.60919,13.00099
+SE,Uppsala,Uppsala Central Station,59.85847,17.64612
+SE,Linköping,Linköping C,58.41605,15.62591
+SE,Örebro,Örebro Central Station,59.27895,15.21134
+SE,Sollentuna,Sollentuna,59.42774,17.94913
+SE,Umeå,Umeå Centralstation,63.82991,20.26687
+SE,Västerås,Västerås Centralstation,59.6077,16.55206
+SE,Jönköping,Jönköping centralstation,57.78449,14.16292
+SE,Helsingborg,Helsingborg Central Station,56.04423,12.69431
+SE,Norrköping,Norrköping Central Station,58.59622,16.18351
+SE,Huddinge,Huddinge,59.23692,17.97986
+SE,Lund,Lund centralstation,55.70707,13.18681
+SE,Luleå,Luleå Centralstation,65.58434,22.16487
+SE,Gävle,Gävle Central Station,60.67626,17.15135
+SE,Borås,Borås centralstation,57.72096,12.93194
+SE,Växjö,Växjö centralstation,56.87654,14.80635
+SE,Södertälje,Södertälje centrum,59.19207,17.62705
+SE,Halmstad,Halmstad centralstation,56.66941,12.86469
+SE,Eskilstuna,Eskilstuna Central Station,59.36946,16.50558
+SE,Karlskrona,Karlskrona Central Station,56.16673,15.58548
+SE,Karlstad,Karlstad C,59.37775,13.49906
+SE,Sundsvall,Sundsvall Central Station,62.38625,17.31892
+SE,Östersund,Östersund Centralstation,63.17026,14.63804
+SE,Trollhättan,Trollhättan centralstation,58.28734,12.29949
+SE,Borlänge,Borlänge Central Station,60.48302,15.42592
+SE,Tumba,Tumba,59.1996,17.83622
+SE,Kristianstad,Kristianstad centralstation,56.03167,14.1515
+SE,Nyköping,Nyköping centralstation,58.75594,16.99478
+SE,Kalmar,Kalmar C,56.66149,16.35989
+SE,Falun,Falun Railway Station,60.60355,15.64166
+SE,Skövde,Skövde Centralstation,58.38981,13.85239
+SE,Upplands Väsby,Upplands Väsby,59.52165,17.89973
+SE,Uddevalla,Uddevalla centralstation,58.35428,11.92313
+SE,Varberg,Varberg station,57.10889,12.24847
+SE,Örnsköldsvik,Örnsköldsvik C,63.28774,18.7056
+SE,Landskrona,Landskrona station,55.87885,12.85671
+SE,Vallentuna,Vallentuna,59.53313,18.07944
+SI,Ljubljana,Ljubljana Railway Station,46.05883,14.51305
+SI,Maribor,Maribor Railway Station,46.56196,15.65766
+SI,Celje,Celje,46.22851,15.26799
+SI,Kranj,Kranj,46.2389,14.3484
+SI,Koper,Koper,45.53914,13.73855
+SK,Bratislava,Bratislava hlavná stanica,48.15886,17.10644
+SK,Poprad,Poprad Railway Station,49.06017,20.29574
+SK,Ružomberok,Ružomberok Train station,49.08351,19.3092
