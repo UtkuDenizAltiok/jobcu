@@ -229,6 +229,7 @@ def test_a_directory_list_gone_in_searches_a_week_apart_rests_until_it_is_due_ag
     search(8)
     ctx, found = search(9)
     assert ctx.report.requests == 1 and found == ["fakeco/7"] and ctx.report.status == "ok"
+    assert "1 company's job list gone in earlier searches wasn't asked" in ctx.report.message
     assert "Moved Ltd" in ctx.report.message and "every month" in ctx.report.message
     # A month after it was last found gone it is asked again; answering, it is read as before.
     answers["gone"] = 200
@@ -851,6 +852,8 @@ def test_a_job_posted_for_several_towns_takes_the_town_its_address_names(monkeyp
      "Derry", "GB", "Graduate Process Engineer"),
     ("https://jobs.fake.example/job/Bühl-Praktikum-HR-(dmw)-77815/2/",
      "Bühl", "DE", "Praktikum HR"),
+    ("https://jobs.fake.example/job/Tettnang-Embedded-Developer-(mwd)-BW-88069/4/",
+     "Tettnang", "DE", "Embedded Developer"),
     # A word made of capitalised pieces that are no town stays unplaced.
     ("https://jobs.fake.example/job/FooBar-Hardware-Engineer/3/", None, OTHER,
      "FooBar Hardware Engineer"),
@@ -861,6 +864,19 @@ def test_a_job_address_tells_its_town_also_when_a_double_name_is_joined(
     job = successfactors.from_page_address(address, fake)
     assert (job.location_text, job.country) == (town, country)
     assert successfactors._title_after_town(job.title) == title
+
+
+def test_successfactors_page_without_a_heading_strips_town_and_state_from_fallback_title():
+    fake = employer("successfactors", board="jobs.fake.example", countries=("DE",))
+    url = "https://jobs.fake.example/job/Tettnang-Embedded-Developer-(mwd)-BW-88069/4/"
+    listed = successfactors.from_page_address(url, fake)
+    body = ('<html><body><div class="jobDisplayShell" itemscope>'
+            '<span itemprop="description">Design embedded firmware for industrial sensors.</span>'
+            '</div></body></html>')
+    source = successfactors.SuccessFactorsSource()
+    ctx = context(lambda req: httpx.Response(200, text=body))
+    full = source._from_page(listed, ctx)
+    assert full is not None and full.title == "Embedded Developer"
 
 
 def test_successfactors_respects_robots_txt(monkeypatch):

@@ -566,3 +566,22 @@ def test_a_listed_town_with_only_a_summary_of_the_ad_is_not_enough_to_be_one_job
     summary = job("adzuna", "12", city="Dortmund", description=AD_FOR_SEVERAL_TOWNS[:200],
                   description_is_complete=False)
     assert len(group_duplicates([every, summary], KINDS)) == 2
+
+
+def test_a_comma_separated_town_suffix_and_slashless_gender_marker_still_match():
+    from jobcu.dedupe import normal_title
+
+    summary_a = " ".join(
+        f"Duty {n} covers fictional hardware design and testing step {n} in Hanau."
+        for n in range(6)
+    )
+    summary_b = "Join us! " + summary_a + " We offer flexible working hours and training."
+    plain = job("adzuna", "1", title="Hardwareentwickler (m/w/d)", city="Hanau, Main-Kinzig-Kreis",
+                description=summary_a, description_is_complete=False)
+    comma_town = job("freehire", "2", title="Hardwareentwickler (mwd), Hanau",
+                     city="Hanau, Germany", description=summary_b, description_is_complete=False)
+    assert len(group_duplicates([plain, comma_town], KINDS)) == 1
+    # Slashless gender markers are stripped, while real technical acronyms in brackets stay.
+    assert normal_title("Firmware Engineer (mwd)") == "firmware engineer"
+    assert normal_title("Firmware Engineer (FW)") == "firmware engineer fw"
+    assert normal_title("Embedded Engineer (WiFi)") == "embedded engineer wifi"

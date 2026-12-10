@@ -259,6 +259,7 @@ def to_found_job(item: dict, searched: list[str], originals: frozenset[str]) -> 
     if source == "eures" and country == "DE":
         title = _without_occupation(title)
     company = html.unescape(_text(item.get("company")))
+    description = html_to_text(_text(item.get("description")))
     return FoundJob(
         source="freehire",
         source_job_id=identity,
@@ -269,13 +270,22 @@ def to_found_job(item: dict, searched: list[str], originals: frozenset[str]) -> 
         country=country,
         posted_at=posted,
         date_precision=precision,
-        description=html_to_text(_text(item.get("description"))),
-        description_is_complete=original and bool(_text(item.get("description"))),
+        description=description,
+        description_is_complete=original and not _looks_truncated(description),
         work_mode=_WORK_MODES.get(_text(item.get("work_mode"))),
         # FreeHire's redirect isn't the employer's own address, though it forwards there.
         employer_url=url if original and url == own else None,
         closes_at=parse_closing(_text(item.get("application_deadline"))),
     )
+
+
+def _looks_truncated(text: str) -> bool:
+    """A description cut off mid-sentence at a fixed teaser limit (e.g. 200 characters) or
+    ending with an ellipsis is a summary, not the full ad."""
+    stripped = text.rstrip()
+    if not stripped or stripped.endswith(("...", "…")):
+        return True
+    return len(stripped) in (200, 300, 500) and stripped[-1] not in ".!?)"
 
 
 def _without_occupation(title: str) -> str:

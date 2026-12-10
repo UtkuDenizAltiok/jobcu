@@ -7,6 +7,10 @@ done. Implementation details belong in pull requests; current behavior is descri
 
 ## Recently completed (October to December 2026)
 
+- Duplicate detection and source readers handle comma-separated town suffixes ("Engineer, Town")
+  and slashless gender markers ("(mwd)"), SuccessFactors pages without a heading strip the
+  leading town and state code from fallback URL titles, FreeHire no longer marks 200-character
+  truncated teaser snippets as complete ads, and single gone-list notes read grammatically.
 - Non-location preferences written in the location box ("no senior roles", "no agencies") are
   passed to scoring as intended instead of marking every job "Location not verified yet" and
   skipping online requirement look-ups; saved searches affected by the earlier bug show their
