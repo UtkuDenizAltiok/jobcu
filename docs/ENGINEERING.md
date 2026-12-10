@@ -41,7 +41,15 @@ happens before a new search is created or source collection begins, including wi
    earlier readings of
    the same documents and note wrote, and the newest lacks, follow its own for 60 days (up to 8
    titles and 5 field words per language; `keywords.with_earlier_words`, table
-   `search_words_written`). A profile reading is used
+   `search_words_written`). The reading also writes up to 8 recruiter notes: how a careful
+   recruiter reads this person's evidence against common requirement wording (a skill that
+   covers one worded another way, what student or thesis work counts as, what a stated
+   citizenship or permit means for nationality or vetting requirements), each naming the
+   documents' words and what it reads as. Scoring shows them apart from the profile's facts
+   and judges requirement checks with them, but a check is confirmed only by the profile's
+   facts or the documents' own words, never by a note
+   (`profile.comparison_facts`): the first part of each person's hiring brief, so the scoring
+   rules need no examples from one person's field. A profile reading is used
    and kept only when complete (`profile.reading_problems`: at least one language and one wanted
    role, no entry holding several degrees or notes, and nothing lost against the last complete
    reading of the same documents and note by any model); otherwise it is asked for again, up to

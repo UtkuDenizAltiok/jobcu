@@ -987,7 +987,7 @@ def _language_key(name: str) -> str:
 
 
 def _background(profile: Profile, plan: LocationPlan) -> str:
-    person = profile.model_dump(exclude={"ignored_as_application_specific"})
+    person = profile.model_dump(exclude={"ignored_as_application_specific", "recruiter_notes"})
     # Filtering keeps uncertain jobs. Surface missing reference facts separately, even when
     # a usable population/travel sub-rule made the outer condition an estimate.
     other = [
@@ -1014,7 +1014,13 @@ def _background(profile: Profile, plan: LocationPlan) -> str:
         "\n\nTHE PERSON'S OWN DOCUMENTS, the evidence behind the profile (a cover letter written "
         "for one application sets no wishes for other jobs):\n" + profile.documents
     ) if profile.documents else ""
-    return (f"THE PERSON'S PROFILE:\n{person}{documents}\n\n"
+    # Guidance, apart from the facts: a note quoted as evidence would be the AI confirming its
+    # own reading (`profile.comparison_facts`), and a refused quote leaves a check unexplained.
+    notes = "".join(f"\n- {note}" for note in profile.recruiter_notes)
+    if notes:
+        notes = ("\n\nHOW A CAREFUL RECRUITER READS THIS PERSON'S EVIDENCE (guidance for judging "
+                 "requirement wording, never a quote):" + notes)
+    return (f"THE PERSON'S PROFILE:\n{person}{documents}{notes}\n\n"
             f"WHERE THE PERSON WANTS TO WORK:\n{location}")
 
 
