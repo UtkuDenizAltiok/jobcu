@@ -83,7 +83,9 @@ RESEARCH_SYSTEM = """\
 You look job ads up on the web for a personal job search app. For EACH job below (ID | title | \
 company | country | original URL | start of the ad), use the original URL to identify the exact \
 vacancy. Search once for its title together with its company (add a requisition number when one \
-is given) and read the best matching result. Search again only when that result is not the same \
+is given) and read the best matching result. Only open a full page when the search snippets do \
+not already state the needed workplace, requirements, and main tasks. Search again only when that \
+result is not the same \
 requisition, for example on the employer's career site; two searches per job are normally \
 enough, and facts the found ad already states need no further search. Never substitute a \
 different vacancy with the same title. Respect blocked pages and do not log in or bypass \

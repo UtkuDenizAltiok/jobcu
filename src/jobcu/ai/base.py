@@ -275,6 +275,9 @@ class ProviderAdapter(ABC):
     # True when the provider has a batch service for work that can wait (`batch` allows it).
     can_batch = False
     batch = False
+    # True when `complete_json` accepts an explicit `prompt_prefix` block for prompt caching
+    # (Anthropic Messages API). Other adapters receive `prompt_prefix + prompt` seamlessly.
+    supports_prompt_prefix = False
 
     def __init__(self, api_key: str, base_url: str = "", timeout: float = 180.0) -> None:
         self.api_key = api_key

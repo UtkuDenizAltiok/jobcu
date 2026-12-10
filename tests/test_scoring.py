@@ -955,3 +955,41 @@ def test_a_wish_about_language_level_or_requirements_takes_points_only_in_its_ow
     # took wish points, although every job in those countries fits it.
     assert "takes no points here" in scoring.SYSTEM_PROMPT
     assert "A plan that names only countries is fitted by any job in them" in scoring.SYSTEM_PROMPT
+
+
+def test_scoring_trims_standalone_boilerplate_while_preserving_requirements_and_quotes():
+    from jobcu.text import trim_ad_boilerplate
+
+    ad = "\n\n".join([
+        "Design power converters and test prototypes in our Berlin engineering lab.",
+        "Requirements: MSc in Electrical Engineering, fluent German (C1) and 3+ years experience.",
+        "Equal opportunity: security clearance and EU/EEA citizenship are mandatory for this role.",
+        "As an Equal Opportunity Employer, Example Corp provides equal employment opportunity "
+        "without regard to race, color, religion, sex, gender, age, or protected veteran status.",
+        "Wir legen Wert auf Chancengleichheit und freuen uns über Bewerbungen von Menschen mit "
+        "Behinderung.",
+        "We do not accept unsolicited resumes or CVs from recruitment agencies without a signed "
+        "agreement in place.",
+        "We process your personal data in accordance with GDPR for recruitment purposes; see our "
+        "privacy notice for details.",
+        "Due to ITAR export control rules, right to work without visa sponsorship is required.",
+    ])
+    trimmed = trim_ad_boilerplate(ad)
+    assert "Equal Opportunity Employer" not in trimmed
+    assert "Chancengleichheit" not in trimmed
+    assert "unsolicited resumes" not in trimmed
+    assert "GDPR" not in trimmed
+    # Every substantive requirement, language, clearance, ITAR and task line stays verbatim.
+    assert "Design power converters" in trimmed
+    assert "fluent German (C1)" in trimmed
+    assert "security clearance and EU/EEA citizenship are mandatory" in trimmed
+    assert "ITAR export control rules, right to work without visa sponsorship" in trimmed
+
+    job = FoundJob(source="s", source_job_id="1", url="https://x.test/1",
+                   title="Hardware Engineer", company="Example Corp",
+                   description=ad, description_is_complete=True)
+    grp = group_duplicates([job], {"s": "employer"})[0]
+    block = scoring._job_block("J0", grp)
+    assert "Equal Opportunity Employer" not in block
+    assert "ITAR export control rules" in block
+    assert "fluent German (C1)" in block

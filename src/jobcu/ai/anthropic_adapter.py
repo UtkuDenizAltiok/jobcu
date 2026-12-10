@@ -73,6 +73,7 @@ def web_tools(model: str, max_searches: int, *, fetch: bool = True) -> list[dict
 
 class AnthropicAdapter(ProviderAdapter):
     can_search_the_web = True
+    supports_prompt_prefix = True
     # Every request streams. A streamed answer starts at once and keeps the connection busy;
     # a plain request can wait silently past a network's idle limit (cut at exactly 60.0 s on
     # 2026-10-24, which stopped every later Claude research request in that search).
@@ -121,12 +122,18 @@ class AnthropicAdapter(ProviderAdapter):
         schema_name: str,
         effort: Effort | None,
         max_output_tokens: int,
+        prompt_prefix: str = "",
     ) -> RawReply:
         output_config: dict = {"format": {"type": "json_schema", "schema": schema}}
-        # The instructions are the same in every request of a step (scoring asks about several
-        # batches of jobs), so Anthropic is asked to keep them ready and charge less for them.
+        # The instructions and shared per-step background (profile + CV across scoring batches)
+        # are identical across requests, so Anthropic is asked to cache both ephemerally.
         system_blocks = [{"type": "text", "text": system,
                           "cache_control": {"type": "ephemeral"}}]
+        user_content: str | list[dict] = (
+            [{"type": "text", "text": prompt_prefix, "cache_control": {"type": "ephemeral"}},
+             {"type": "text", "text": prompt}]
+            if prompt_prefix else prompt
+        )
         if effort:
             # Anthropic has no "minimal" level; "low" is its lowest.
             output_config["effort"] = "low" if effort == "minimal" else effort
@@ -135,7 +142,7 @@ class AnthropicAdapter(ProviderAdapter):
                 model=model,
                 max_tokens=max_output_tokens,
                 system=system_blocks,
-                messages=[{"role": "user", "content": prompt}],
+                messages=[{"role": "user", "content": user_content}],
                 output_config=output_config,
             )
         except Exception as exc:

@@ -299,7 +299,8 @@ def test_screening_knows_unticked_job_types_and_the_persons_qualification(ticked
 
     relevance.screen_titles(Client(), Profile.model_validate(PROFILE),
                             [("Praktikum Elektronik", "A")], job_types=ticked)
-    system, prompt = seen[0]["system"], seen[0]["prompt"]
+    system = seen[0]["system"]
+    prompt = seen[0].get("prompt_prefix", "") + seen[0]["prompt"]
     unticked = [name for code, name in relevance.TYPE_NAMES.items() if code not in ticked]
     assert all(name in system for name in unticked)
     assert ("does not want" in system) == bool(unticked)

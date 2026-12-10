@@ -179,8 +179,8 @@ def quick_pass(
             QuickPassAnswer,
             step="quick_pass",
             system=SYSTEM_PROMPT + unwanted_types(job_types),
-            prompt=f"The person:\n{person}\n\nJobs (ID | title | company | opening):\n"
-            + "\n".join(lines),
+            prompt_prefix=f"The person:\n{person}\n\n",
+            prompt="Jobs (ID | title | company | opening):\n" + "\n".join(lines),
             max_output_tokens=3000,
         )
 
@@ -295,8 +295,8 @@ def screen_titles(
                 TitleScreen,
                 step="quick_pass",
                 system=TITLE_SYSTEM + unwanted_types(job_types),
-                prompt=(f"The person:\n{person}\n\nTitles (ID | title | company):\n"
-                        + "\n".join(lines)),
+                prompt_prefix=f"The person:\n{person}\n\n",
+                prompt="Titles (ID | title | company):\n" + "\n".join(lines),
                 max_output_tokens=TITLE_ANSWER_TOKENS,
             )
         except (AIAuthError, AIQuotaExhausted, AILimitReached, AIModelNotFound):

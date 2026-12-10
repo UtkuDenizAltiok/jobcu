@@ -537,7 +537,14 @@ and OpenRouter (Chat Completions) requests stream the same way; their usage arri
 final event, so a stream that breaks after it began is recorded as work with an unknown bill.
 Other API addresses keep plain requests: a service's streams are not assumed to report usage.
 
-Structured answers require completion/refusal checks and schema validation. Research additionally
+Structured answers require completion/refusal checks and schema validation. Repeated per-search
+prefixes (profile, documents and location plan across scoring, quick-pass and title-screening
+batches) pass through `AIClient.generate(..., prompt_prefix=...)`, marking an explicit ephemeral
+cache breakpoint on Anthropic Messages endpoints while preserving prefix identity for OpenAI and
+Gemini automatic prompt caching. Scoring trims standalone legal/EEO/GDPR/no-agency boilerplate
+lines (`text.trim_ad_boilerplate`) before building the prompt while protecting all requirement,
+language, clearance, visa, duty, compensation and location lines and grounding quotes against the
+full original ad text. Research additionally
 retains provider source annotations and validates required evidence. Generated URLs are not
 provider citations. Missing passage mappings do not become invented quote provenance. A research
 answer without any usable source (`AIUnsourcedAnswer`: the provider's searches brought back no
