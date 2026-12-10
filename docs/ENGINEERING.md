@@ -500,8 +500,12 @@ Google's Batch API takes the work that can wait when Flex is refused (`ai/gemini
 uses Google's spare capacity: on 2026-11-28 Gemini 4 Hydrogen's Flex was refused at every attempt
 and in every way of sending (Google answered 503 "high demand" within 0.2 s), while the Batch API
 answered the same model in about two minutes, also at half price. So the first Flex refusal of a
-structured request sends it into a batch job instead (no waiting for Flex, no normal price), and
-the search uses Batch for such requests until Flex is tried again ten minutes later. A job
+bulk structured request (`BATCHABLE_STEPS`: `quick_pass`, `scoring`, `requirements`) sends it into
+a batch job instead (no waiting for Flex, no normal price), and the search uses Batch for bulk
+structured steps until Flex is tried again ten minutes later. Serial single-request steps
+(`profile`, `location`, `search_words`, structuring after staggered web look-ups, travel
+estimates) still try Flex when it is available, but when Flex is refused they pause Flex and go at
+the normal price instead of stalling minutes each in one-request Batch jobs. A job
 gathers the requests waiting at that moment: `AIClient` lets up to `WAITING_AT_ONCE` requests wait
 for batch answers outside the usual `PARALLEL_REQUESTS`, and `in_parallel(can_wait=True)` (title
 checks, scoring, requirement checks) starts that many items while the provider batches, so a
