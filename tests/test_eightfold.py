@@ -186,3 +186,48 @@ def test_a_site_whose_robots_txt_forbids_it_is_skipped():
 def test_it_is_a_career_system_with_employers_in_the_directory():
     assert any(isinstance(source, eightfold.EightfoldSource) for source in all_sources())
     assert len(eightfold.EightfoldSource().employers(["DE", "GB", "IE"])) >= 4
+
+
+def test_stale_eightfold_sitemaps_are_noted_on_the_report_and_search_notes(monkeypatch):
+    from jobcu.sources import careers
+    from jobcu.sources.base import JobQuery
+
+    stale_employer = Employer("Example Stale Co", "eightfold", "stale.example.test/stale.test",
+                              ("DE",))
+    fresh_employer = Employer("Example Fresh Co", "eightfold", "fresh.example.test/fresh.test",
+                              ("DE",))
+    monkeypatch.setattr(careers, "load_directory", lambda: (stale_employer, fresh_employer))
+    monkeypatch.setattr(careers, "found_employers", lambda: ())
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text=ROBOTS)
+        if request.url.host == "stale.example.test":
+            return httpx.Response(200, text=sitemap(
+                entry(1, "hardware-engineer-munich", hours_ago=24 * 6),
+                entry(2, "firmware-engineer-dresden", hours_ago=24 * 5),
+            ))
+        return httpx.Response(200, text=sitemap(
+            entry(3, "hardware-engineer-munich", hours_ago=4),
+        ))
+
+    notes = []
+    http = PoliteClient(min_intervals={}, sleep=lambda s: None,
+                        transport=httpx.MockTransport(handler))
+    ctx = SourceContext(http, KeyStore(),
+                        SourceReport("eightfold", "Company career sites (Eightfold)"),
+                        lambda: False, notes.append)
+    query = JobQuery(["DE"], [], [term("Software Architect")], 24, NOW)
+    source = eightfold.EightfoldSource()
+    source.parallel = 1
+    list(source.search(query, ctx))
+    assert "Example Stale Co" in ctx.report.message
+    assert "Example Fresh Co" not in ctx.report.message
+    assert "1 company's job list had no updates" in ctx.report.message
+    assert any("Example Stale Co" in note for note in notes)
+    # A directory survey (no window) never flags staleness.
+    survey_notes = []
+    survey_ctx = SourceContext(http, KeyStore(), SourceReport("eightfold", "Eightfold"),
+                               lambda: False, survey_notes.append)
+    source.survey(stale_employer, survey_ctx)
+    assert not survey_ctx.report.message and not survey_notes
