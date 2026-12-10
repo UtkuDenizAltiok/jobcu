@@ -52,16 +52,39 @@ from jobcu.text import normalise
 log = logging.getLogger(__name__)
 
 
+@dataclasses.dataclass
+class DeferredRetry:
+    """A source retrying temporarily refused sites in the background while the rest of the search
+    runs (careers.py)."""
+
+    source_id: str
+    source_name: str
+    report: SourceReport
+    thread: threading.Thread
+    cancel: threading.Event
+    done: threading.Event = dataclasses.field(default_factory=threading.Event)
+    jobs: list[FoundJob] = dataclasses.field(default_factory=list)
+
+
 class Collected:
-    def __init__(self, jobs, reports, sources):
+    def __init__(self, jobs, reports, sources, pending_retries: list[DeferredRetry] | None = None):
         self.jobs: list[FoundJob] = jobs
         self.reports: list[SourceReport] = reports
         self.sources: dict[str, JobSource] = sources
+        self.pending_retries: list[DeferredRetry] = list(pending_retries or ())
 
     @property
     def ads_found(self) -> int:
         """The ads found fresh: older copies only help to date the others."""
         return sum(1 for job in self.jobs if not job.older_copy)
+
+    def cancel_retries(self, timeout: float = 5.0) -> None:
+        """Stop and join any background source retries before closing the search's HTTP client."""
+        for retry in self.pending_retries:
+            retry.cancel.set()
+        for retry in self.pending_retries:
+            if retry.thread.is_alive():
+                retry.thread.join(timeout=timeout)
 
 
 def collect(query: JobQuery, http: PoliteClient, keys, disabled: list[str], run) -> Collected:
@@ -82,13 +105,52 @@ def collect(query: JobQuery, http: PoliteClient, keys, disabled: list[str], run)
             active.append((source, report))
 
     found: dict[str, list[FoundJob]] = {}
+    pending_retries: list[DeferredRetry] = []
+    retries_lock = threading.Lock()
 
     def progress() -> None:
         run.update("sources", "running", " · ".join(f"{r.name}: {r.jobs_found}" for _, r in active))
 
     def run_one(source: JobSource, report: SourceReport) -> None:
-        ctx = SourceContext(http, keys, report, lambda: run.stop_requested, run.note,
-                            started_at=query.started_at)
+        def schedule_retry(retry_fn) -> None:
+            cancel = threading.Event()
+            done = threading.Event()
+            entry: list[DeferredRetry] = []
+
+            def worker() -> None:
+                began_retry = time.monotonic()
+                try:
+                    late = retry_fn(cancel)
+                    try:
+                        wordyield.attach(late, ctx.words_found, query.terms)
+                    except Exception:
+                        log.exception("The search words behind %s's late ads couldn't be noted",
+                                      source.id)
+                    entry[0].jobs = late
+                    report.jobs_found += sum(1 for job in late if not job.older_copy)
+                    log.info("Source %s late retry %s after %.0f s: +%d jobs, %d total requests%s",
+                             source.id, report.status, time.monotonic() - began_retry,
+                             sum(1 for job in late if not job.older_copy), report.requests,
+                             f" ({report.message})" if report.message else "")
+                except RequestStopped:
+                    pass
+                except Exception:
+                    log.exception("Background retry for %s failed", source.id)
+                finally:
+                    done.set()
+
+            thread = threading.Thread(target=worker, name=f"retry-{source.id}", daemon=True)
+            retry = DeferredRetry(source.id, source.name, report, thread, cancel, done)
+            entry.append(retry)
+            with retries_lock:
+                pending_retries.append(retry)
+            thread.start()
+
+        ctx = SourceContext(
+            http, keys, report, lambda: run.stop_requested, run.note,
+            started_at=query.started_at,
+            defer_retry=(schedule_retry if getattr(http, "_replay", None) is None else None),
+        )
         began = time.monotonic()
         jobs: list[FoundJob] = []
         try:
@@ -125,7 +187,7 @@ def collect(query: JobQuery, http: PoliteClient, keys, disabled: list[str], run)
         with ThreadPoolExecutor(max_workers=len(active), thread_name_prefix="source") as pool:
             list(pool.map(lambda pair: run_one(*pair), active))
     jobs = [job for source, _ in active for job in found.get(source.id, [])]
-    return Collected(jobs, reports, {s.id: s for s in sources})
+    return Collected(jobs, reports, {s.id: s for s in sources}, pending_retries=pending_retries)
 
 
 def collected_again(reports: list[dict]) -> Collected:

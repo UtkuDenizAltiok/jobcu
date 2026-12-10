@@ -24,7 +24,9 @@ page with the same number and title.
 """
 
 import dataclasses
+import json
 import re
+from collections import deque
 from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
 from email.utils import parsedate_to_datetime
@@ -33,7 +35,7 @@ from urllib.parse import urlsplit
 import httpx
 from rapidfuzz import fuzz
 
-from jobcu import listmemory
+from jobcu import db, listmemory
 from jobcu import places as place_list
 from jobcu.countries import COUNTRIES
 from jobcu.freshness import day_at_utc, freshness
@@ -44,11 +46,12 @@ from jobcu.sources.budget import BudgetExhausted
 from jobcu.sources.careers import (
     CareerSystemSource,
     Employer,
+    EmployerNotFound,
     Survey,
     job_types_from_text,
     work_mode_from_text,
 )
-from jobcu.sources.http import Blocked
+from jobcu.sources.http import Blocked, server_of
 from jobcu.sources.sitemaps import job_pages, posting_country
 from jobcu.text import html_to_text
 
@@ -65,6 +68,48 @@ _LANGUAGE_PATH = re.compile(r"^/[a-z]{2}(?:-[a-z]{2})?/", re.IGNORECASE)
 # How alike the employer's page title must be (0-100, every word of the shorter title found in
 # the longer): a page with the same number and another title is not taken.
 SAME_TITLE = 80
+# How long a site's cached country filter IDs are reused before re-reading an unfiltered page 0.
+# Refreshed automatically from every filtered response that includes facets, and self-heals
+# immediately on a stale filter error or empty answer.
+FACET_CACHE_TTL = timedelta(days=14)
+
+
+def _cached_facets(board: str, now: datetime) -> tuple[str, dict[str, set[str]]] | None:
+    """Cached country-filter parameter and {facet_id: {country_codes}} for this Workday site,
+    if fresh within FACET_CACHE_TTL; None on a miss or expired entry."""
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT parameter, facets_json, checked_at FROM workday_facets WHERE board = ?",
+            (board.lower(),),
+        ).fetchone()
+    if row is None:
+        return None
+    try:
+        checked_at = datetime.fromisoformat(row["checked_at"])
+        if checked_at.tzinfo is None:
+            checked_at = checked_at.replace(tzinfo=UTC)
+        if now - checked_at > FACET_CACHE_TTL:
+            return None
+        raw = json.loads(row["facets_json"])
+    except (TypeError, ValueError):
+        return None
+    if not row["parameter"] or not isinstance(raw, dict) or not raw:
+        return None
+    return row["parameter"], {fid: set(codes) for fid, codes in raw.items()
+                              if isinstance(fid, str) and isinstance(codes, list)}
+
+
+def _save_facets(board: str, parameter: str, facets: dict[str, set[str]], now: datetime) -> None:
+    """Remember a Workday site's country filter so later searches skip the unfiltered page."""
+    if not parameter or not facets:
+        return
+    payload = json.dumps({fid: sorted(codes) for fid, codes in facets.items()}, sort_keys=True)
+    with db.connect(write=True) as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO workday_facets (board, parameter, facets_json, checked_at) "
+            "VALUES (?, ?, ?, ?)",
+            (board.lower(), parameter, payload, now.isoformat(timespec="seconds")),
+        )
 
 
 @dataclasses.dataclass(frozen=True)
@@ -118,33 +163,133 @@ class WorkdaySource(CareerSystemSource):
     name = "Company career sites (Workday)"
     system = "workday"
     asks_every_employer = True  # one answer lists every job, wherever it is
-    parallel = 4
+    parallel = 6
     details_supply_locations = True
     # Earlier cached bodies discarded the workplaces supplied in the same response.
     detail_cache_version = 2
+
+    def _order_employers(self, employers: list[Employer]) -> list[Employer]:
+        """Interleave employers round-robin across Workday shards (wd1, wd3, wd5, ...) so parallel
+        workers keep every shard busy instead of queueing behind one shared server's pace lock."""
+        if len(employers) <= 1:
+            return employers
+        buckets: dict[str, deque[Employer]] = {}
+        for employer in employers:
+            try:
+                key = server_of(parse_board(employer.board).host)
+            except SourceError:
+                key = employer.board
+            buckets.setdefault(key, deque()).append(employer)
+        queues = sorted(buckets.values(), key=len, reverse=True)
+        ordered: list[Employer] = []
+        while queues:
+            remaining: list[deque[Employer]] = []
+            for queue in queues:
+                ordered.append(queue.popleft())
+                if queue:
+                    remaining.append(queue)
+            queues = remaining
+        return ordered
 
     def list_jobs(self, employer: Employer, ctx: SourceContext, *, countries=None, start=None,
                   terms=None) -> Iterator[FoundJob]:
         site = parse_board(employer.board)
         self._check_robots(site, ctx)
-        first, first_day = self._page(site, {}, 0, ctx)
-        facets = country_facets(first)
-        parameter = _country_facet(first.get("facets"))[0]
+        now = ctx.started_at or datetime.now(UTC)
+        first: dict | None = None
+        first_day: date | None = None
+        parameter = ""
+        facets: dict[str, set[str]] = {}
         wanted: list[tuple[str | None, list[str]]] = [(None, [])]
-        if countries is not None and facets:
-            wanted = [(code, [facet_id for facet_id, codes in facets.items() if code in codes])
-                      for code in countries]
-            wanted = [(code, ids) for code, ids in wanted if ids]
+        used_cache = False
+
+        if countries is not None and getattr(ctx.http, "_replay", None) is None:
+            cached = _cached_facets(employer.board, now)
+            if cached is not None:
+                c_param, c_facets = cached
+                c_wanted = [
+                    (code, [fid for fid, codes in c_facets.items() if code in codes])
+                    for code in countries
+                ]
+                # Skip unfiltered page 0 only when EVERY searched country already has cached IDs:
+                # if any searched country is absent, fetch unfiltered page 0 so an employer that
+                # just started hiring there is discovered on day one (asks_every_employer).
+                if c_wanted and all(ids for _, ids in c_wanted):
+                    parameter, facets, wanted, used_cache = c_param, c_facets, c_wanted, True
+
+        def load_unfiltered() -> list[tuple[str | None, list[str]]]:
+            nonlocal first, first_day, parameter, facets
+            first, first_day = self._page(site, {}, 0, ctx)
+            facets = country_facets(first)
+            parameter = _country_facet(first.get("facets"))[0]
+            if parameter and facets:
+                _save_facets(employer.board, parameter, facets, now)
+            if countries is not None and facets:
+                matched = [(code, [fid for fid, codes in facets.items() if code in codes])
+                           for code in countries]
+                return [(code, ids) for code, ids in matched if ids]
+            return [(None, [])]
+
+        if not used_cache:
+            wanted = load_unfiltered()
         seen: set[str] = set()
         # Jobs whose list names no posting day: MBDA's German site gives none at all, so its 165
         # jobs stayed "date unknown" in every search and their titles went to the person's AI
         # every time (2026-11-26). They are dated by their first sight once their list is read.
         undated: dict[str | None, list[FoundJob]] = {}
-        for code, ids in wanted:
+        idx = 0
+        while idx < len(wanted):
+            code, ids = wanted[idx]
+            idx += 1
             for page in range(MAX_PAGES_PER_COUNTRY):
-                data, today = (first, first_day) if not ids and page == 0 else self._page(
-                    site, {parameter: ids} if ids else {}, page * PAGE_SIZE, ctx)
+                if not ids and page == 0:
+                    data, today = first, first_day
+                else:
+                    try:
+                        data, today = self._page(
+                            site, {parameter: ids} if ids else {}, page * PAGE_SIZE, ctx)
+                    except EmployerNotFound:
+                        raise
+                    except SourceError:
+                        # A cached filter parameter or ID may have changed on the site: fall back
+                        # once to unfiltered page 0 and continue with the fresh filters.
+                        if not (used_cache and page == 0 and first is None):
+                            raise
+                        fresh = load_unfiltered()
+                        if not facets:
+                            wanted[idx - 1:] = [(None, [])]
+                        else:
+                            fresh_map = dict(fresh)
+                            remaining_codes = [c for c, _ in wanted[idx - 1:]]
+                            wanted[idx - 1:] = [(c, fresh_map[c]) for c in remaining_codes
+                                                if c in fresh_map]
+                        idx -= 1
+                        break
+                if used_cache and page == 0 and data.get("facets"):
+                    fresh_param, _ = _country_facet(data.get("facets"))
+                    fresh_facets = country_facets(data)
+                    if fresh_param and fresh_facets:
+                        merged = ({**facets, **fresh_facets}
+                                  if fresh_param == parameter else fresh_facets)
+                        _save_facets(employer.board, fresh_param, merged, now)
                 postings = data.get("jobPostings") or []
+                # A cached country filter returning 0 postings may mean the tenant rotated its
+                # facet UUIDs: verify once against unfiltered page 0 so coverage never drops.
+                if (used_cache and page == 0 and not postings and int(data.get("total") or 0) == 0
+                        and first is None):
+                    fresh = load_unfiltered()
+                    if not facets:
+                        wanted[idx - 1:] = [(None, [])]
+                        idx -= 1
+                        break
+                    fresh_map = dict(fresh)
+                    fresh_ids = fresh_map.get(code)
+                    if fresh_ids and set(fresh_ids) != set(ids):
+                        remaining_codes = [c for c, _ in wanted[idx - 1:]]
+                        wanted[idx - 1:] = [(c, fresh_map[c]) for c in remaining_codes
+                                            if c in fresh_map]
+                        idx -= 1
+                        break
                 too_old = new = 0
                 for item in postings:
                     # MSD's list held a record with neither (search 12): no job, a blank card.
@@ -216,6 +361,13 @@ class WorkdaySource(CareerSystemSource):
         return survey
 
     def load_details(self, job: FoundJob, ctx: SourceContext) -> FoundJob:
+        host = urlsplit(job.source_job_id).hostname or ""
+        if host and ctx.http.is_blocked(host):
+            # This host or shared shard is already refusing requests in this search: skip
+            # spending budget/request count on a doomed Workday GET and go straight to fallbacks.
+            if (own := self._from_own_site(job, ctx) or self._from_freehire(job, ctx)) is None:
+                raise Blocked(host)
+            return own
         try:
             info = self.get_json(job.source_job_id, ctx, headers=HEADERS).get(
                 "jobPostingInfo") or {}

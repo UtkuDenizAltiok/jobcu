@@ -2451,3 +2451,88 @@ def test_on_a_claude_plan_a_search_log_has_the_plan_meters(monkeypatch, caplog):
     messages = [record.getMessage() for record in caplog.records]
     assert "Search 7: Claude plan at the start: this session 12%, this week 40%" in messages
     assert "Search 7: Claude plan at the end: not read (OSError)" in messages
+
+
+def test_overlapped_workday_retry_runs_during_scoring_and_folds_late_jobs_into_results(
+        monkeypatch, ready):
+    # One Workday employer answers immediately while another temporarily refuses with a human
+    # check. In a live search, collection returns immediately so scoring starts right away, while
+    # the refused employer retries in the background and its job folds into the final results.
+    import httpx
+
+    from jobcu.sources import careers
+    from jobcu.sources import workday as wd
+    from jobcu.sources.http import PoliteClient
+
+    fast = careers.Employer("FastCo", "workday", "https://fast.wd3.myworkdayjobs.com/External",
+                            ("DE",))
+    slow = careers.Employer("SlowCo", "workday", "https://slow.wd1.myworkdayjobs.com/External",
+                            ("DE",))
+    monkeypatch.setattr(careers, "load_directory", lambda: (fast, slow))
+    monkeypatch.setattr(careers, "ASK_AGAIN_AFTER", (0.05,))
+    monkeypatch.setattr("jobcu.sources.http.ASK_AGAIN_AFTER", (0.05,))
+    monkeypatch.setattr("jobcu.pipeline.all_sources", lambda: [wd.WorkdaySource()])
+
+    challenge = "<html><title>Security Check</title><div class='captcha-box'>captcha</div></html>"
+    facets = [{"facetParameter": "locationCountry", "values": [
+        {"descriptor": "Germany", "id": "de-id", "count": 1}]}]
+    slow_attempts = [0]
+    release_retry = threading.Event()
+    scoring_started = threading.Event()
+
+    orig_score = search.scoring.score_groups
+
+    def wrapped_score(*args, **kwargs):
+        scoring_started.set()
+        release_retry.set()
+        return orig_score(*args, **kwargs)
+
+    monkeypatch.setattr(search.scoring, "score_groups", wrapped_score)
+
+    def handler(request):
+        host = request.url.host
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        if request.method == "GET":
+            return httpx.Response(200, json={"jobPostingInfo": {
+                "jobDescription": "<p>Design embedded electronics in Berlin.</p>",
+                "location": "Berlin, Germany"}})
+        if host.startswith("slow."):
+            slow_attempts[0] += 1
+            if slow_attempts[0] == 1:
+                return httpx.Response(429, text=challenge, headers={"cf-mitigated": "challenge"})
+            # Retry runs in background while scoring proceeds on FastCo's job.
+            release_retry.wait(timeout=5.0)
+        body = json.loads(request.content)
+        if not body["appliedFacets"]:
+            return httpx.Response(200, json={"total": 1, "facets": facets, "jobPostings": []})
+        company_tag = "Fast" if host.startswith("fast.") else "Slow"
+        return httpx.Response(200, json={"total": 1, "jobPostings": [{
+            "title": f"Hardware Engineer ({company_tag})",
+            "externalPath": f"/job/Berlin/{company_tag}_1",
+            "locationsText": "Berlin, Germany",
+            "postedOn": "Posted Today",
+        }]})
+
+    def mock_client(run, settings):
+        return PoliteClient(
+            min_intervals={},
+            sleep=time.sleep,
+            should_stop=lambda: run.stop_requested,
+            on_wait=lambda host, seconds: search._source_wait_note(run, host, seconds),
+            transport=httpx.MockTransport(handler),
+        )
+
+    monkeypatch.setattr(search, "_polite_client", mock_client)
+    manager = search.SearchManager()
+    manager.start(SearchForm(location_text="Germany"))
+    result = wait_until_done(manager)
+    assert result["status"] == "finished", result["error"]
+    assert scoring_started.is_set()
+    cards = result["result"]["jobs"]["cards"]
+    assert sorted(card["company"] for card in cards) == ["FastCo", "SlowCo"]
+    assert all(card["score"] is not None for card in cards)
+    workday_report = next(r for r in result["result"]["jobs"]["sources"]
+                          if r["source"] == "workday")
+    assert workday_report["status"] == "ok" and workday_report["jobs_found"] == 2
+    assert not any("needed retry waits" in note for note in result["notes"])

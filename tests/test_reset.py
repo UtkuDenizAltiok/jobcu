@@ -70,6 +70,9 @@ def populated(temporary_data_dir):
                      "(7,'Staff Nurse','en','job_title',3,1,2,2,1,0,82,'documents','GB')")
         conn.execute("INSERT INTO search_words_learned VALUES "
                      "('documents','GB','en','job_title','Ward Sister','dropped','2026-10-09')")
+        conn.execute("INSERT INTO workday_facets VALUES "
+                     "('https://fakeco.wd1.myworkdayjobs.com/external','locationCountry',"
+                     "'{\"ie\":[\"IE\"]}','2026-10-09')")
         conn.execute("INSERT INTO ai_usage (search_id,step,provider,model,input_tokens,"
                      "output_tokens,cached_input_tokens,reasoning_tokens,web_searches) "
                      "VALUES (7,'scoring','openai_compatible','fictional-model',100,20,0,0,0)")

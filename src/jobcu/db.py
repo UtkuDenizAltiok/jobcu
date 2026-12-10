@@ -389,6 +389,16 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (identity, countries, language, text)
     );
     """,
+    # 33: Country filter IDs per Workday career site (sources/workday.py), so later searches
+    # request the searched countries directly without an extra unfiltered page-0 POST per site.
+    """
+    CREATE TABLE workday_facets (
+        board TEXT PRIMARY KEY,
+        parameter TEXT NOT NULL,
+        facets_json TEXT NOT NULL,
+        checked_at TEXT NOT NULL
+    );
+    """,
 ]
 
 

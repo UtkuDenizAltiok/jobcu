@@ -74,6 +74,13 @@ done. Implementation details belong in pull requests; current behavior is descri
 - A Workday server whose human check lasts half an hour is asked again in the same search, ten and
   thirty minutes after its first refusal, one request each time (89 of 203 companies' lists had
   stayed unread in one search).
+- Workday collection caches each site's country-filter IDs locally for 14 days (`workday_facets`,
+  migration 33) with automatic self-healing so searches skip the redundant unfiltered page-0 POST
+  whenever all searched countries are cached, interleaves employers round-robin across Workday
+  shards (`wd1`, `wd3`, `wd5`, ...) with 6 workers while preserving strict per-server politeness,
+  skips doomed detail GETs on already-blocked servers before falling back to employer sitemaps or
+  FreeHire, and overlaps temporary human-check retries with filtering/details/scoring so searches
+  never sit idle waiting for refused hosts while folding late-recovered jobs into the same results.
 - Search words learn from what they found: a word that found no job at all in each of the last
   three searches of the same documents and countries is replaced by words the person's AI writes,
   shown the words that found good jobs; a dropped word never comes back for those documents and
