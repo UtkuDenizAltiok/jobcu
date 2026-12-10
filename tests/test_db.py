@@ -218,3 +218,23 @@ def test_forgetting_journal_mode_switches_back_to_wal_after_delete_mode(temporar
     db.forget_journal_mode()
     with db.connect() as conn:
         assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+
+
+def test_workday_facets_migration_recovers_database_already_at_version_33(temporary_data_dir):
+    conn = sqlite3.connect(db.db_path())
+    for migration in db.MIGRATIONS[:32]:
+        conn.executescript(migration)
+    # Simulate a database that reached user_version 33 via a different local table before
+    # migration 33 added workday_facets.
+    conn.execute("CREATE TABLE fictional_local_table (id INTEGER PRIMARY KEY)")
+    conn.execute("PRAGMA user_version = 33")
+    conn.commit()
+    conn.close()
+
+    with db.connect() as migrated:
+        version = migrated.execute("PRAGMA user_version").fetchone()[0]
+        tables = {row[0] for row in migrated.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'")}
+    assert version == len(db.MIGRATIONS)
+    assert "workday_facets" in tables
+    assert "fictional_local_table" in tables

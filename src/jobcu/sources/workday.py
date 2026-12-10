@@ -25,7 +25,9 @@ page with the same number and title.
 
 import dataclasses
 import json
+import logging
 import re
+import sqlite3
 from collections import deque
 from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
@@ -72,16 +74,29 @@ SAME_TITLE = 80
 # Refreshed automatically from every filtered response that includes facets, and self-heals
 # immediately on a stale filter error or empty answer.
 FACET_CACHE_TTL = timedelta(days=14)
+log = logging.getLogger(__name__)
+_facet_cache_warned = False
+
+
+def _warn_facet_cache(exc: sqlite3.OperationalError) -> None:
+    global _facet_cache_warned
+    if not _facet_cache_warned:
+        _facet_cache_warned = True
+        log.warning("Workday facet cache unavailable (%s); continuing without cache", exc)
 
 
 def _cached_facets(board: str, now: datetime) -> tuple[str, dict[str, set[str]]] | None:
     """Cached country-filter parameter and {facet_id: {country_codes}} for this Workday site,
-    if fresh within FACET_CACHE_TTL; None on a miss or expired entry."""
-    with db.connect() as conn:
-        row = conn.execute(
-            "SELECT parameter, facets_json, checked_at FROM workday_facets WHERE board = ?",
-            (board.lower(),),
-        ).fetchone()
+    if fresh within FACET_CACHE_TTL; None on a miss, expired entry, or cache error."""
+    try:
+        with db.connect() as conn:
+            row = conn.execute(
+                "SELECT parameter, facets_json, checked_at FROM workday_facets WHERE board = ?",
+                (board.lower(),),
+            ).fetchone()
+    except sqlite3.OperationalError as exc:
+        _warn_facet_cache(exc)
+        return None
     if row is None:
         return None
     try:
@@ -104,12 +119,15 @@ def _save_facets(board: str, parameter: str, facets: dict[str, set[str]], now: d
     if not parameter or not facets:
         return
     payload = json.dumps({fid: sorted(codes) for fid, codes in facets.items()}, sort_keys=True)
-    with db.connect(write=True) as conn:
-        conn.execute(
-            "INSERT OR REPLACE INTO workday_facets (board, parameter, facets_json, checked_at) "
-            "VALUES (?, ?, ?, ?)",
-            (board.lower(), parameter, payload, now.isoformat(timespec="seconds")),
-        )
+    try:
+        with db.connect(write=True) as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO workday_facets (board, parameter, facets_json, checked_at) "
+                "VALUES (?, ?, ?, ?)",
+                (board.lower(), parameter, payload, now.isoformat(timespec="seconds")),
+            )
+    except sqlite3.OperationalError as exc:
+        _warn_facet_cache(exc)
 
 
 @dataclasses.dataclass(frozen=True)

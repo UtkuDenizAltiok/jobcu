@@ -12,7 +12,7 @@ itself as a newly edited checkout. State-changing routes require `X-Jobcu: 1`; C
 binding constrain browser access.
 
 `paths.py` locates private data outside every checkout. SQLite migrations are additive and
-numbered; `db.py` currently includes migration 33. The database runs in WAL mode, so the
+numbered; `db.py` currently includes migration 34. The database runs in WAL mode, so the
 many parts of a search that write at once (every source counts its requests) never wait for a
 reader, and a commit doesn't wait for the disk. Keys, settings, uploaded documents, logs,
 reviews and capture files stay private. Reset actions are explicit, scoped and protect usage
@@ -300,7 +300,7 @@ cover that continuation, while usage is cumulative.
   earlier than the list's (`WorkdaySource._from_own_site`, `sitemaps.job_pages`). Hosts or
   shared servers already refusing requests skip redundant Workday detail requests and fall back
   immediately without spending request budget. Workday's list reader also remembers each site's
-  country-filter IDs locally for 14 days (`workday_facets`, migration 33, self-healing on empty
+  country-filter IDs locally for 14 days (`workday_facets`, migrations 33–34, self-healing on empty
   or error responses and still checking unfiltered page 0 when a searched country is absent so
   new countries are discovered on day one), interleaves employers round-robin across Workday
   shards (`wd1`, `wd3`, `wd5`, ...) with `parallel = 6`, and defers temporary human-check
