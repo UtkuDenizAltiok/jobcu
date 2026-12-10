@@ -105,7 +105,7 @@ def clear_data(scope: Scope) -> bool:
     folder = ensure_data_dir()
     if db.db_path(folder).is_symlink():
         raise OSError("The database must be inside the data folder.")
-    with db.connect(folder) as conn:
+    with db.write_lock(folder), db.connect(folder) as conn:
         tables = {row[0] for row in conn.execute(
             "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
         )}
@@ -160,10 +160,13 @@ def clear_data(scope: Scope) -> bool:
     try:
         # Compact committed pages as well as clearing rows. This is local deletion, not a
         # guarantee of forensic erasure from SSDs, OS snapshots or external backups.
-        with db.connect(folder) as conn:
+        with db.write_lock(folder), db.connect(folder) as conn:
             conn.execute("VACUUM")
     except (OSError, sqlite3.Error):
         completed = False
+    finally:
+        # Next search switches WAL back on, instead of staying in DELETE mode until restart.
+        db.forget_journal_mode(folder)
     return completed
 
 

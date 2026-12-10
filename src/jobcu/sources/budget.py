@@ -174,42 +174,46 @@ class RequestBudget:
 
     def _use(self, count: int, *, commit: bool) -> None:
         with self._lock:
+            if self.limits.per_search is not None and (
+                self.used_this_search + count > self.limits.per_search
+            ):
+                # Not always a free allowance (Adzuna's is): some sources only have Jobcu's own
+                # cap per search, so the message says what happened, not why.
+                raise BudgetExhausted(
+                    f"{self.name}: reached the most requests Jobcu sends it in one search, so "
+                    "some of its jobs may not have been read."
+                )
+            needs_totals = (
+                self.limits.per_day is not None or self.limits.per_month is not None
+            )
+            if not commit and not needs_totals:
+                return
             today = self._now().strftime("%Y-%m-%d")
             month = today[:7]
-            with db.connect() as conn:
-                if commit:
-                    conn.execute("BEGIN IMMEDIATE")
-                used_today = conn.execute(
-                    "SELECT COALESCE(SUM(count), 0) FROM source_requests "
-                    "WHERE source = ? AND day = ?",
-                    (self.source, today),
-                ).fetchone()[0]
-                used_month = conn.execute(
-                    "SELECT COALESCE(SUM(count), 0) FROM source_requests "
-                    "WHERE source = ? AND substr(day, 1, 7) = ?",
-                    (self.source, month),
-                ).fetchone()[0]
-                if self.limits.per_search is not None and (
-                    self.used_this_search + count > self.limits.per_search
-                ):
-                    # Not always a free allowance (Adzuna's is): some sources only have Jobcu's own
-                    # cap per search, so the message says what happened, not why.
-                    raise BudgetExhausted(
-                        f"{self.name}: reached the most requests Jobcu sends it in one search, so "
-                        "some of its jobs may not have been read."
-                    )
-                if self.limits.per_day is not None and used_today + count > self.limits.per_day:
-                    raise BudgetExhausted(
-                        f"{self.name}: today's free requests are used up. It will work again "
-                        "tomorrow."
-                    )
-                if self.limits.per_month is not None and (
-                    used_month + count > self.limits.per_month
-                ):
-                    raise BudgetExhausted(
-                        f"{self.name}: this month's free requests are used up. It will work again "
-                        "next month."
-                    )
+            with db.connect(write=commit) as conn:
+                if needs_totals:
+                    used_today = conn.execute(
+                        "SELECT COALESCE(SUM(count), 0) FROM source_requests "
+                        "WHERE source = ? AND day = ?",
+                        (self.source, today),
+                    ).fetchone()[0]
+                    used_month = conn.execute(
+                        "SELECT COALESCE(SUM(count), 0) FROM source_requests "
+                        "WHERE source = ? AND substr(day, 1, 7) = ?",
+                        (self.source, month),
+                    ).fetchone()[0]
+                    if self.limits.per_day is not None and used_today + count > self.limits.per_day:
+                        raise BudgetExhausted(
+                            f"{self.name}: today's free requests are used up. It will work again "
+                            "tomorrow."
+                        )
+                    if self.limits.per_month is not None and (
+                        used_month + count > self.limits.per_month
+                    ):
+                        raise BudgetExhausted(
+                            f"{self.name}: this month's free requests are used up. It will work "
+                            "again next month."
+                        )
                 if commit:
                     conn.execute(
                         "INSERT INTO source_requests (day, source, count) VALUES (?, ?, ?) "

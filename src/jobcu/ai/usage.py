@@ -92,13 +92,12 @@ class UsageLog:
         budget_id: str | None = None,
     ) -> None:
         model = billed_model(model, usage)
-        with db.connect(self.folder) as conn:
+        with db.connect(self.folder, write=True) as conn:
             if budget_id is None and search_id is not None:
                 search = conn.execute("SELECT budget_id FROM searches WHERE id=?",
                                       (search_id,)).fetchone()
                 budget_id = search[0] if search else None
             if recovery_id is not None:
-                conn.execute("BEGIN IMMEDIATE")
                 previous = conn.execute(
                     "SELECT id FROM ai_usage WHERE provider=? AND recovery_id=?",
                     (provider, recovery_id)).fetchone()

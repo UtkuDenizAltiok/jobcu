@@ -57,7 +57,7 @@ def find_jobs(groups: list[JobGroup]) -> tuple[list[int | None], list[set[int]]]
 def add_town_keys() -> None:
     """Once: every remembered job also under the town its saved location names, as
     jobidentity.fingerprints now keeps new ones, so "Ireland, Cork" is found again as "Cork"."""
-    with db.connect() as conn:
+    with db.connect(write=True) as conn:
         if conn.execute("SELECT 1 FROM repairs_done WHERE name = 'town_keys'").fetchone():
             return
         found = []
@@ -74,7 +74,6 @@ def add_town_keys() -> None:
                                        country=country or None)])
             found.extend((key, job_id, found_country)
                          for key, found_country in fingerprints(group))
-        conn.execute("BEGIN IMMEDIATE")
         conn.executemany(
             "INSERT OR IGNORE INTO job_fingerprints (key, job_id, country) VALUES (?, ?, ?)", found)
         conn.execute("INSERT OR IGNORE INTO repairs_done (name) VALUES ('town_keys')")
@@ -130,8 +129,7 @@ def link_copies(groups: list[JobGroup]) -> None:
     """Link only currently confirmed duplicate copies before filtering or paid assessment."""
     if not any(len(g.copies) > 1 for g in groups):
         return
-    with db.connect() as conn:
-        conn.execute("BEGIN IMMEDIATE")
+    with db.connect(write=True) as conn:
         _link_copies(conn, groups)
 
 
@@ -139,10 +137,9 @@ def remember(groups: list[JobGroup], search_id: int) -> tuple[list[int], list[bo
     """Record the jobs shown in a search. Returns each job's id and whether it's new."""
     ids: list[int] = []
     new: list[bool] = []
-    with db.connect() as conn:
+    with db.connect(write=True) as conn:
         # Serialize identity allocation, so another writer cannot register these copies
         # between the lookup and bulk save. Owner marks are never rewritten here.
-        conn.execute("BEGIN IMMEDIATE")
         _link_copies(conn, groups)
         index = IdentityIndex.load(conn, groups)
         existing = [job_id for group in groups if (job_id := index.resolve(group)) is not None]
@@ -192,7 +189,7 @@ def is_assessed(card: dict) -> bool:
 def add_assessed_dates() -> None:
     """Once: jobs remembered before first_assessed_at existed get the date they were first shown,
     when their saved card (the last one listed) has a score and a checked place."""
-    with db.connect() as conn:
+    with db.connect(write=True) as conn:
         if conn.execute("SELECT 1 FROM repairs_done WHERE name = 'assessed_dates'").fetchone():
             return
         assessed = []
@@ -203,7 +200,6 @@ def add_assessed_dates() -> None:
                 continue
             if isinstance(card, dict) and is_assessed(card):
                 assessed.append((job_id,))
-        conn.execute("BEGIN IMMEDIATE")
         conn.executemany("UPDATE jobs SET first_assessed_at = first_seen_at "
                          "WHERE id = ? AND first_assessed_at IS NULL", assessed)
         conn.execute("INSERT OR IGNORE INTO repairs_done (name) VALUES ('assessed_dates')")
@@ -234,8 +230,7 @@ def canonical_ids(job_ids: list[int]) -> dict[int, int]:
 def set_state(job_id: int, **changes: bool) -> JobState:
     allowed = {"saved", "applied", "dismissed"}
     changes = {k: bool(v) for k, v in changes.items() if k in allowed}
-    with db.connect() as conn:
-        conn.execute("BEGIN IMMEDIATE")
+    with db.connect(write=True) as conn:
         if conn.execute("SELECT 1 FROM jobs WHERE id = ?", (job_id,)).fetchone() is None:
             raise KeyError(job_id)
         linked = aliases(conn)
@@ -271,7 +266,7 @@ def make_room_for_a_new_search(conn: sqlite3.Connection, search_id: int) -> int:
 
 def finish_search(search_id: int, status: str, result_json: str | None) -> None:
     """Commit the final results and search status together, before reporting completion."""
-    with db.connect() as conn:
+    with db.connect(write=True) as conn:
         if result_json is not None:
             conn.execute(
                 "INSERT OR REPLACE INTO search_results (search_id, result_json) VALUES (?, ?)",
@@ -336,7 +331,7 @@ def saved_cards(job_ids: list[int]) -> dict[int, dict]:
 
 
 def save_cards(cards: list[dict]) -> None:
-    with db.connect() as conn:
+    with db.connect(write=True) as conn:
         conn.executemany(
             "INSERT OR REPLACE INTO job_cards (job_id, card_json) VALUES (?, ?)",
             [(card["job_id"], json.dumps(card)) for card in cards],
@@ -387,7 +382,7 @@ def remember_ad(job: FoundJob, *, reader_version: int = 1) -> None:
     details["_reader_version"] = reader_version
     for name in _TIMES:
         details[name] = details[name].isoformat() if details[name] else None
-    with db.connect() as conn:
+    with db.connect(write=True) as conn:
         conn.execute(
             "INSERT OR REPLACE INTO ad_texts (source, source_job_id, fetched_at, details_json) "
             "VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?)",

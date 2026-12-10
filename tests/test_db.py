@@ -155,3 +155,66 @@ def test_a_writer_never_waits_for_a_list_still_being_read(temporary_data_dir):
         assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
         assert conn.execute("PRAGMA synchronous").fetchone()[0] == 1  # NORMAL
         assert conn.execute("SELECT COUNT(*) FROM fictional_rows").fetchone()[0] == 4
+
+
+def test_many_concurrent_source_writers_never_hit_database_is_locked(temporary_data_dir):
+    import threading
+
+    from jobcu import listmemory
+    from jobcu.sources.budget import Limits, RequestBudget
+
+    errors: list[Exception] = []
+    threads_count = 32
+    writes_per_thread = 15
+
+    def worker(index: int) -> None:
+        try:
+            budget = RequestBudget(f"source_{index % 6}", f"Source {index % 6}",
+                                   Limits(per_search=1500))
+            for n in range(writes_per_thread):
+                budget.check()  # per_search-only limit never needs a DB open
+                budget.spend()
+                if n % 5 == 0:
+                    listmemory.note("fictional", f"board-{index}",
+                                    [f"job-{index}-{n}-{k}" for k in range(20)])
+        except Exception as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(threads_count)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert errors == []
+    with db.connect() as conn:
+        total_requests = conn.execute("SELECT SUM(count) FROM source_requests").fetchone()[0]
+        total_listed = conn.execute("SELECT COUNT(*) FROM listed_jobs").fetchone()[0]
+    assert total_requests == threads_count * writes_per_thread
+    assert total_listed == threads_count * 3 * 20
+
+
+def test_per_search_only_budget_check_does_not_open_the_database(monkeypatch, temporary_data_dir):
+    from jobcu.sources.budget import BudgetExhausted, Limits, RequestBudget
+
+    budget = RequestBudget("fictional", "Fictional Career System", Limits(per_search=2))
+    monkeypatch.setattr(db, "connect", lambda *a, **kw: (_ for _ in ()).throw(
+        AssertionError("check() opened SQLite without a day or month limit")))
+    budget.check()
+    budget.used_this_search = 2
+    try:
+        budget.check()
+    except BudgetExhausted:
+        pass
+    else:
+        raise AssertionError("Expected BudgetExhausted")
+
+
+def test_forgetting_journal_mode_switches_back_to_wal_after_delete_mode(temporary_data_dir):
+    with db.connect() as conn:
+        assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+    with db.write_lock(), db.connect() as conn:
+        assert conn.execute("PRAGMA journal_mode = DELETE").fetchone()[0] == "delete"
+    db.forget_journal_mode()
+    with db.connect() as conn:
+        assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"

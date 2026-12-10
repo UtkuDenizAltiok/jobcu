@@ -7,7 +7,7 @@ Jobcu never loses saved data.
 import sqlite3
 import threading
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 from jobcu.paths import ensure_data_dir
@@ -396,27 +396,62 @@ def db_path(folder: Path | None = None) -> Path:
     return (folder if folder is not None else ensure_data_dir()) / DB_FILENAME
 
 
+_write_locks: dict[Path, threading.RLock] = {}
+_locks_guard = threading.Lock()
+
+
 @contextmanager
-def connect(folder: Path | None = None) -> Iterator[sqlite3.Connection]:
-    """Open the database, bring its tables up to date, and commit on success."""
+def write_lock(folder: Path | None = None) -> Iterator[None]:
+    """Serialize SQLite writers within this process, per database file.
+
+    SQLite WAL still allows only one writer at a time. Without in-process queuing, dozens of
+    concurrent source threads race on SQLite's unqueued busy-wait loop and can starve past the
+    30-second lock timeout on Windows.
+    """
+    path = db_path(folder).resolve()
+    with _locks_guard:
+        lock = _write_locks.get(path)
+        if lock is None:
+            lock = _write_locks[path] = threading.RLock()
+    with lock:
+        yield
+
+
+@contextmanager
+def connect(folder: Path | None = None, *, write: bool = False) -> Iterator[sqlite3.Connection]:
+    """Open the database, bring its tables up to date, and commit on success.
+
+    Pass `write=True` for write transactions: acquires the per-database in-process write lock
+    and starts `BEGIN IMMEDIATE` so concurrent writers queue cleanly in FIFO order.
+    """
     path = db_path(folder)
-    conn = sqlite3.connect(path, timeout=30)
-    try:
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA foreign_keys = ON")
-        _use_write_ahead_log(conn, path)
-        _migrate(conn)
-        yield conn
-        conn.commit()
-    except BaseException:
-        conn.rollback()
-        raise
-    finally:
-        conn.close()
+    with (write_lock(folder) if write else nullcontext()):
+        conn = sqlite3.connect(path, timeout=30)
+        try:
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA foreign_keys = ON")
+            _use_write_ahead_log(conn, path)
+            _migrate(conn, path)
+            if write:
+                conn.execute("BEGIN IMMEDIATE")
+            yield conn
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
 
 
 _switched: set[Path] = set()
 _switching = threading.Lock()
+
+
+def forget_journal_mode(folder: Path | None = None) -> None:
+    """Clear the cached WAL-switch flag (used when reset switches back to DELETE mode)."""
+    path = db_path(folder).resolve()
+    with _switching:
+        _switched.discard(path)
 
 
 def _use_write_ahead_log(conn: sqlite3.Connection, path: Path) -> None:
@@ -429,12 +464,13 @@ def _use_write_ahead_log(conn: sqlite3.Connection, path: Path) -> None:
 
     The switch is made once per process. A data reset turns WAL off for its secure deletion,
     and nothing may turn it back on while the reset works."""
+    resolved = path.resolve()
     mode = None
     with _switching:
-        if path not in _switched:
+        if resolved not in _switched:
             try:
                 mode = conn.execute("PRAGMA journal_mode = WAL").fetchone()[0]
-                _switched.add(path)
+                _switched.add(resolved)
             except sqlite3.OperationalError:
                 pass  # busy, e.g. another program has it open: the next connection tries again
     if mode is None:
@@ -443,27 +479,28 @@ def _use_write_ahead_log(conn: sqlite3.Connection, path: Path) -> None:
         conn.execute("PRAGMA synchronous = NORMAL")
 
 
-def _migrate(conn: sqlite3.Connection) -> None:
+def _migrate(conn: sqlite3.Connection, path: Path) -> None:
     if conn.execute("PRAGMA user_version").fetchone()[0] >= len(MIGRATIONS):
         return
-    # Several parts of Jobcu may open the database at the same moment. BEGIN IMMEDIATE lets
-    # only one of them update the tables; the others wait, then see the work is done.
-    previous = conn.isolation_level
-    conn.isolation_level = None
-    try:
-        conn.execute("BEGIN IMMEDIATE")
+    # Several parts of Jobcu may open the database at the same moment. The per-database write
+    # lock plus BEGIN IMMEDIATE lets only one update the tables; others wait, then see it done.
+    with write_lock(path.parent):
+        previous = conn.isolation_level
+        conn.isolation_level = None
         try:
-            current = conn.execute("PRAGMA user_version").fetchone()[0]
-            for number, script in enumerate(MIGRATIONS[current:], start=current + 1):
-                for statement in _statements(script):
-                    conn.execute(statement)
-                conn.execute(f"PRAGMA user_version = {number}")
-            conn.execute("COMMIT")
-        except BaseException:
-            conn.execute("ROLLBACK")
-            raise
-    finally:
-        conn.isolation_level = previous
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                current = conn.execute("PRAGMA user_version").fetchone()[0]
+                for number, script in enumerate(MIGRATIONS[current:], start=current + 1):
+                    for statement in _statements(script):
+                        conn.execute(statement)
+                    conn.execute(f"PRAGMA user_version = {number}")
+                conn.execute("COMMIT")
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+        finally:
+            conn.isolation_level = previous
 
 
 def _statements(script: str) -> list[str]:
