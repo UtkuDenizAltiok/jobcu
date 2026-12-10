@@ -310,3 +310,56 @@ def test_a_refused_connection_was_never_sent():
     with pytest.raises(AIConnectionError) as caught:
         ask(adapter)
     assert caught.value.request_sent is False
+
+
+def test_anthropic_prompt_prefix_marks_ephemeral_cache_block():
+    from pydantic import BaseModel
+
+    from jobcu.ai.base import ProviderAdapter, RawReply
+    from jobcu.ai.client import AIClient
+    from jobcu.settings import Settings
+
+    class Reply(BaseModel):
+        ok: bool
+
+    adapter, requests = sequence([response()])
+    settings = Settings()
+    settings.ai.provider = "anthropic"
+    settings.ai.model = "claude-sonnet-5-5"
+    client = AIClient(settings, adapter=adapter)
+    out = client.generate(
+        Reply, step="scoring", system="Rubric",
+        prompt_prefix="THE PERSON'S PROFILE:\nFictional CV\n\n",
+        prompt="JOB J0\nTitle: Nurse",
+    )
+    assert out.ok
+    assert requests[0]["messages"] == [{
+        "role": "user",
+        "content": [
+            {"type": "text", "text": "THE PERSON'S PROFILE:\nFictional CV\n\n",
+             "cache_control": {"type": "ephemeral"}},
+            {"type": "text", "text": "JOB J0\nTitle: Nurse"},
+        ],
+    }]
+
+    # Adapters without explicit prompt_prefix support receive the concatenated prompt seamlessly.
+    seen_prompts = []
+
+    class PlainAdapter(ProviderAdapter):
+        def complete_json(self, *, model, system, prompt, schema, schema_name, effort,
+                          max_output_tokens):
+            seen_prompts.append(prompt)
+            return RawReply('{"ok": true}', Usage(10, 5))
+
+        def list_models(self):
+            return []
+
+    settings2 = Settings()
+    settings2.ai.provider = "gemini"
+    settings2.ai.model = "model-a"
+    client2 = AIClient(settings2, adapter=PlainAdapter("fake"))
+    assert client2.generate(
+        Reply, step="scoring", system="Rubric",
+        prompt_prefix="PREFIX\n\n", prompt="BODY",
+    ).ok
+    assert seen_prompts == ["PREFIX\n\nBODY"]

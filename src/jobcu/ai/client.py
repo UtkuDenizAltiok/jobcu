@@ -416,6 +416,7 @@ class AIClient:
         step: str,
         system: str,
         prompt: str,
+        prompt_prefix: str = "",
         reasoning: bool = False,
         max_output_tokens: int = 4000,
     ) -> T:
@@ -432,7 +433,9 @@ class AIClient:
         if provider == "openai_compatible":
             self._note_custom_reasoning()
         schema = strict_json_schema(output)
-        request_prompt = prompt
+        uses_prefix = bool(prompt_prefix and getattr(adapter, "supports_prompt_prefix", False))
+        base_prompt = prompt if uses_prefix else (prompt_prefix + prompt)
+        request_prompt = base_prompt
         rate_waits = outage_retries = 0
         effort_dropped = truncation_retried = repair_used = False
 
@@ -450,6 +453,7 @@ class AIClient:
                         schema_name=output.__name__,
                         effort=effort,
                         max_output_tokens=with_thinking_room(max_output_tokens, effort),
+                        **({"prompt_prefix": prompt_prefix} if uses_prefix else {}),
                         **({"batch": True} if waits else {}),
                     )
                     self._record(step, provider, model, reply.usage,
@@ -498,7 +502,7 @@ class AIClient:
                     ) from exc
                 repair_used = True
                 request_prompt = (
-                    f"{prompt}\n\nIMPORTANT: your previous answer did not follow the required "
+                    f"{base_prompt}\n\nIMPORTANT: your previous answer did not follow the required "
                     "JSON format. Answer again with only valid JSON in exactly that format."
                 )
                 continue

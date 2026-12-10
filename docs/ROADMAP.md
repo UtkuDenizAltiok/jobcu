@@ -100,6 +100,12 @@ done. Implementation details belong in pull requests; current behavior is descri
   it brought, those no other word brought, and the good ones: the first step towards search words
   that learn from their results (`tools/word_yield.py` shows a search's table, beside a twin
   search's). On one real search, one broad word brought 88 jobs and 3 good ones, and 13 words none.
+- Scoring trims standalone legal/EEO/GDPR/no-agency boilerplate lines (`text.trim_ad_boilerplate`)
+  while protecting every requirement, language, clearance, visa, task, salary and location line
+  and grounding quotes against the full original ad; repeated profile/document prefixes across
+  scoring, quick-pass and title-screening batches use Anthropic ephemeral prompt caching
+  (`prompt_prefix`), and Claude-plan page-fetching research bounds turns cleanly (`<= 28`) with
+  snippet-first guidance in `jobplace.py`.
 - An employer list found by the person's AI or through a job's link is kept only when its address
   or its jobs name that employer: the AI had once given an HR software maker's own careers page for
   the start-up it named, whose jobs would have shown under the wrong name.

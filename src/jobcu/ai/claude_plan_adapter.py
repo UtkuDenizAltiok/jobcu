@@ -111,7 +111,9 @@ class ClaudePlanAdapter(ProviderAdapter):
                  fetch_pages: bool = True) -> ResearchReply:
         allowed = max(1, max_searches)
         tools = RESEARCH_TOOLS if fetch_pages else SEARCH_ONLY_TOOLS
-        max_turns = 4 * allowed + 6 if fetch_pages else 2 * allowed + 4
+        # Bound multi-job WebFetch research turns (up to 28 instead of 46 on a 5-job batch)
+        # so blocked pages cannot trigger runaway context-accumulation loops on a plan.
+        max_turns = min(2 * allowed + 8, 28) if fetch_pages else 2 * allowed + 4
         report = self._run(model, effort, system, prompt, [
             "--tools", tools, "--allowedTools", tools,
             "--max-turns", str(max_turns)],

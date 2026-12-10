@@ -659,3 +659,20 @@ def test_settings_show_the_sign_in_command_a_terminal_here_can_run(fake, monkeyp
     assert status["sign_in_command"] != "claude auth login"
     assert status["sign_in_command"].endswith(" auth login")
     assert f'"{status["sign_in_command"]}"' in status["problem"]
+
+
+def test_page_fetching_research_caps_turns_on_multi_job_batches(fake):
+    fake.answers([init(), answered(text="JOB J0 Munich")])
+    adapter().research(model="claude-sonnet-5-5", system="Look up ads.",
+                       prompt="Jobs: J0..J4", max_searches=10, max_output_tokens=3000,
+                       effort="medium", fetch_pages=True)
+    args = fake.seen()["args"]
+    assert args[args.index("--tools") + 1] == "WebSearch,WebFetch"
+    assert args[args.index("--max-turns") + 1] == "28"
+
+    fake.answers([init(), answered(text="JOB J0 Munich")])
+    adapter().research(model="claude-sonnet-5-5", system="Look up ads.",
+                       prompt="Jobs: J0", max_searches=3, max_output_tokens=3000,
+                       effort="medium", fetch_pages=True)
+    args2 = fake.seen(1)["args"]
+    assert args2[args2.index("--max-turns") + 1] == "14"

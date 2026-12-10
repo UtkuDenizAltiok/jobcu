@@ -88,3 +88,67 @@ def normalise(text: str | None) -> str:
     text = unicodedata.normalize("NFKD", (text or "").replace("ß", "ss"))
     text = "".join(c for c in text if not unicodedata.combining(c)).casefold()
     return " ".join(re.sub(r"[^\w]+", " ", text).split())
+
+
+# Any line containing a job requirement, language, work-right, clearance, compensation, workplace
+# or role-task word is NEVER trimmed by `trim_ad_boilerplate`.
+_PROTECT_AD_FACT = re.compile(
+    r"\b(?:"
+    r"require\w*|must\b|mandatory|essential|qualif\w*|degree|bachelor|master|phd|doctorate|"
+    r"diploma|years?\b|experience|erfahrung|studium|abschluss|kenntniss\w*|voraussetzung\w*|"
+    r"licen[cs]e\w*|registration|certif\w*|approbation|"
+    r"language\w*|english|german|deutsch|french|fran[cç]ais|dutch|nederlands|spanish|italian|"
+    r"fluent|native|bilingual|cefr|[abc][12]\b|sprach\w*|"
+    r"citizen\w*|nationalit\w*|staatsangeh\w*|clearance|vetting|sicherheits[uü]berpr\w*|"
+    r"itar|export control|visa|sponsor\w*|right to work|work permit|arbeitserlaubnis|"
+    r"aufenthaltstitel|nato|defen[cs]e|military|security\b|"
+    r"salary|gehalt|compensation|remote|hybrid|on-?site|home ?office|relocat\w*|"
+    r"full-?time|part-?time|vollzeit|teilzeit|intern\w*|praktik\w*|werkstudent\w*|student\w*|"
+    r"responsibilit\w*|aufgaben|duties|deliverable\w*|standort\w*|location\w*"
+    r")",
+    re.IGNORECASE,
+)
+
+# Standalone legal footers (EEO, GDPR/privacy notices, cookie banners, no-agency disclaimers,
+# TTY/E-Verify notices) that add tokens to scoring without carrying any job-fit fact.
+_AD_BOILERPLATE = re.compile(
+    r"(?:"
+    r"equal (?:employment )?opportunity(?: employer)?|"
+    r"without regard to (?:race|color|colour|religion|sex|gender|age|sexual orientation)|"
+    r"all qualified applicants will receive consideration|"
+    r"protected veteran|affirmative action|"
+    r"reasonable accommodation\w*.*disabilit|applicants with disabilit|"
+    r"chancengleichheit|schwerbehinderte|allgemeine[ns]? gleichbehandlungsgesetz|"
+    r"unabh[aä]ngig von geschlecht|gleichbehandlung|"
+    r"unsolicited (?:resumes|cvs|applications)|"
+    r"we do not accept unsolicited|no (?:recruitment )?agencies(?: please)?|"
+    r"(?:recruitment|staffing) agenc(?:y|ies).*?(?:fee|agreement|unsolicited)|"
+    r"personaldienstleister|personalvermittl\w*|"
+    r"privacy (?:policy|notice)|datenschutzerkl[aä]rung|datenschutzhinweis|"
+    r"\b(?:gdpr|dsgvo)\b|data controller|verantwortliche stelle|"
+    r"personal data (?:will be|is) processed|personenbezogene daten|"
+    r"cookie (?:policy|notice)|cookies on this (?:site|website)|"
+    r"right to withdraw (?:your )?consent|"
+    r"e-verify|tty/?tdd|pay transparency nondiscrimination|know your rights"
+    r")",
+    re.IGNORECASE,
+)
+_BOILERPLATE_MIN_CHARS = 60
+
+
+def trim_ad_boilerplate(text: str) -> str:
+    """Drop standalone legal/EEO/GDPR/no-agency boilerplate lines before scoring while keeping
+    every remaining line verbatim (and never removing any line that mentions requirements,
+    languages, citizenship, clearance, visas, duties, salary, contract type, or location)."""
+    if not text:
+        return text
+    kept = []
+    for line in text.split("\n"):
+        stripped = line.strip()
+        if (len(stripped) >= _BOILERPLATE_MIN_CHARS
+                and _AD_BOILERPLATE.search(stripped)
+                and not _PROTECT_AD_FACT.search(stripped)):
+            continue
+        kept.append(line)
+    trimmed = re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip()
+    return trimmed or text

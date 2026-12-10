@@ -27,6 +27,7 @@ from jobcu.dedupe import JobGroup
 from jobcu.location import LocationPlan
 from jobcu.profile import Profile, comparison_facts
 from jobcu.settings import JOB_TYPES
+from jobcu.text import trim_ad_boilerplate
 
 log = logging.getLogger(__name__)
 
@@ -432,7 +433,8 @@ def score_groups(
                 ScoringAnswer,
                 step="scoring",
                 system=SYSTEM_PROMPT,
-                prompt=background + "\n\n" + "\n\n".join(
+                prompt_prefix=background + "\n\n",
+                prompt="\n\n".join(
                     _job_block(job_id, groups[index]) for job_id, index in ids.items()
                 ),
                 max_output_tokens=1600 * len(batch) + 1000,
@@ -454,13 +456,16 @@ def score_groups(
         for score in answer.scores:
             if score.job_id in ids and ids[score.job_id] not in found:
                 index = ids[score.job_id]
-                description, complete = _description(groups[index])
+                cleaned, complete = _description(groups[index])
+                # Ground quotes against the full original ad text so every requirement check and
+                # years/sponsorship quote is verified against the unmodified vacancy.
+                raw_text = groups[index].best_description_copy.description
                 found[index] = finish(
-                    score, profile, ad_text=description, complete=complete,
+                    score, profile, ad_text=raw_text if complete else cleaned, complete=complete,
                     title=groups[index].main.title,
                     country=next((c.country for c in groups[index].copies if c.country), None),
                 )
-                if len(groups[index].best_description_copy.description) > MAX_DESCRIPTION_CHARS:
+                if len(trim_ad_boilerplate(raw_text)) > MAX_DESCRIPTION_CHARS:
                     found[index]["notes"].insert(
                         0, "Only part of this lengthy ad was read for scoring")
                 if on_result is not None:
@@ -1048,6 +1053,7 @@ def _job_block(job_id: str, group: JobGroup) -> str:
 
 def _description(group: JobGroup) -> tuple[str, bool]:
     best = group.best_description_copy
-    description = best.description[:MAX_DESCRIPTION_CHARS]
+    cleaned = trim_ad_boilerplate(best.description)
+    description = cleaned[:MAX_DESCRIPTION_CHARS]
     return description, (bool(description.strip()) and best.description_is_complete
-                         and len(best.description) <= MAX_DESCRIPTION_CHARS)
+                         and len(cleaned) <= MAX_DESCRIPTION_CHARS)
