@@ -35,6 +35,10 @@ done. Implementation details belong in pull requests; current behavior is descri
 - Jobs new on an employer's list since its last reading count as new however long ago that
   reading was: searches four days apart had sent none of 2,388 such jobs to the title check,
   a channel that gave two of an earlier search's best cards.
+- Sitemap URL title extraction (`sitemaps.title_of`) skips opaque IDs (base64 tokens, UUIDs,
+  long hex hashes, requisition codes) and generic section words (`jobboerse`, `jobposting`) so
+  short readable job slugs reach title screening cleanly and ID-only job URLs open new listings
+  for their real titles instead of feeding opaque hashes to AI screening.
 - The AI's reading of a person's CV and cover letter includes a few recruiter notes (a skill that
   covers one worded another way, what student or thesis work counts as, what a citizenship
   means for nationality or vetting requirements), and every job's requirements are judged

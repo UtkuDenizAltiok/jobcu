@@ -369,8 +369,70 @@ def test_the_title_an_address_spells():
     assert sitemaps.title_of(
         "https://jobs.test/en-gb/job/Hardware%20Engineer%20(all%20genders)/9") == (
         "Hardware Engineer")
+    # Opaque IDs (base64 tokens, UUIDs, long hex hashes) and generic section words never beat
+    # the readable job-title slug, even when the title slug is short.
+    assert sitemaps.title_of(
+        "https://agency.test/jobboerse/tischler/axevr3CEsRXIJZ32te3n3wAAAIc/") == "tischler"
+    assert sitemaps.title_of(
+        "https://agency.test/jobboerse/abkleber/awbY@HoDHPAc4wIBTMh29wAAAMw/") == "abkleber"
+    assert sitemaps.title_of(
+        "https://agency.test/jobs/nurse/f47ac10b-58cc-4372-a567-0e02b2c3d479") == "nurse"
+    assert sitemaps.title_of(
+        "https://agency.test/jobs/cto/507f1f77bcf86cd799439011") == "cto"
+    # Readable CamelCase and alphanumeric titles are preserved intact.
+    assert sitemaps.title_of(
+        "https://jobs.test/en/job/EmbeddedSoftwareEngineer/99") == "EmbeddedSoftwareEngineer"
+    assert sitemaps.title_of(
+        "https://jobs.test/en/job/Senior-2D-CAD-Engineer/99") == "Senior 2D CAD Engineer"
+    assert sitemaps.title_of(
+        "https://jobs.test/en/job/C2000-Firmware-Engineer/99") == "C2000 Firmware Engineer"
+    # Addresses with only generic container segments and an ID carry no readable title.
+    assert sitemaps.title_of(
+        "https://company.test/jobposting/02deaa2900baf4628ed5859e147598774a073e18") == ""
+    assert sitemaps.title_of("https://uni.test/stellenangebote/209156") == ""
+    assert sitemaps.title_of("https://company.test/job/R0029850") == ""
     assert sitemaps.job_key("https://group.test/de/job/x/1") == sitemaps.job_key(
         "https://group.test/en/job/x/1") == "group.test/job/x/1"
+
+
+def test_a_sitemap_with_id_only_job_urls_opens_new_pages_instead_of_screening_hashes(
+        monkeypatch):
+    # A sitemap whose job URLs are "/jobposting/<hex-hash>" has no title in the URL. Once the
+    # initial list is known, newly appearing hashes are opened directly for their real title,
+    # while bare index pages ("/jobs") are ignored.
+    employer = Employer("Example Power", "sitemap", "https://power.test/sitemap.xml", ("DE",))
+    monkeypatch.setattr(careers, "load_directory", lambda: (employer,))
+    old_hash = "02deaa2900baf4628ed5859e147598774a073e18"
+    new_hash = "176311ea4a1e680359c658c4f04d4c53523c609b"
+    listmemory.note("sitemap", employer.board, [f"power.test/jobposting/{old_hash}"],
+                    now=NOW - 2 * DAY)
+    sitemap_xml = (
+        f"<?xml version='1.0'?><urlset>"
+        f"<url><loc>https://power.test/jobs</loc></url>"
+        f"<url><loc>https://power.test/jobposting/{old_hash}</loc></url>"
+        f"<url><loc>https://power.test/jobposting/{new_hash}</loc></url>"
+        f"</urlset>"
+    )
+    requested = []
+
+    def handler(request):
+        requested.append(request.url.path)
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nAllow: /\n")
+        if request.url.path == "/sitemap.xml":
+            return httpx.Response(200, text=sitemap_xml)
+        if request.url.path == f"/jobposting/{new_hash}":
+            return httpx.Response(200, text=page("Power Electronics Engineer", "Munich", "DE", NOW))
+        return httpx.Response(404)
+
+    ctx = SourceContext(PoliteClient(min_intervals={}, sleep=lambda s: None,
+                                     transport=httpx.MockTransport(handler)),
+                        KeyStore(), SourceReport("sitemap", "Sitemaps"), lambda: False,
+                        lambda message: None)
+    terms = [SearchTerm(text="Power Electronics Engineer", language="en", kind="job_title")]
+    jobs = list(sitemaps.SitemapSource().search(JobQuery(["DE"], [], terms, 48, NOW), ctx))
+    assert [j.title for j in jobs] == ["Power Electronics Engineer"]
+    assert requested == ["/robots.txt", "/sitemap.xml", f"/jobposting/{new_hash}"]
 
 
 def test_one_address_per_job_keeps_the_most_wanted_language_at_its_newest_place():
