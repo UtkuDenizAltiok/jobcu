@@ -7,6 +7,10 @@ done. Implementation details belong in pull requests; current behavior is descri
 
 ## Recently completed (October to December 2026)
 
+- Non-location preferences written in the location box ("no senior roles", "no agencies") are
+  passed to scoring as intended instead of marking every job "Location not verified yet" and
+  skipping online requirement look-ups; saved searches affected by the earlier bug show their
+  qualifying cards back in Results on view.
 - Jobs new on an employer's list since its last reading count as new however long ago that
   reading was: searches four days apart had sent none of 2,388 such jobs to the title check,
   a channel that gave two of an earlier search's best cards.

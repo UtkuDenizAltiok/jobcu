@@ -1011,6 +1011,13 @@ function showSearch(search) {
         `Not checked: ${location.not_checked_yet.join("; ")}. Jobcu shows these but doesn't filter on them.`,
       );
     }
+    const aboutJob = (location.conditions || []).filter(
+      (c) => !c.switched_off && c.kind === "about_job");
+    if (aboutJob.length) {
+      notes.push(
+        `Used when scoring (not a place filter): ${aboutJob.map((c) => c.text).join("; ")}.`,
+      );
+    }
     $("location-notes").replaceChildren(...notes.map((note) => el("li", { text: note })));
   }
   $("show-details").hidden = !search.result.search_words;

@@ -220,3 +220,69 @@ def test_saved_requirement_retry_runs_only_after_current_location_admission(monk
                    pipeline.Collected([], [], {}), [], lambda: None, retry_requirements=True)
     assert compared == ["0"]  # not the failed or unchecked location, even on explicit retry
     assert len(run.result["jobs"]["location_unchecked"]) == 1
+
+
+def test_job_preferences_in_location_box_never_trap_cards_as_location_unchecked():
+    from jobcu.location import ConditionEdit, apply_edits
+
+    about_job = Condition(text="no agencies", understood_as="No staffing agencies",
+                          status="not_checked", kind="about_job")
+    plan = LocationPlan(text="Germany, no agencies", understood_as="Germany", countries=["DE"],
+                        places=[], conditions=[about_job], not_checked_yet=[],
+                        outside_supported_area=[], broad=False)
+    job = JobGroup([FoundJob("fictional", "1", "https://jobs.example.test/1", "Nurse",
+                             location_text="Hamburg", country="DE")])
+    assert pipeline.unchecked_location_conditions(job, plan) == []
+
+    # Editing conditions keeps about_job out of not_checked_yet.
+    edited = apply_edits(SimpleNamespace(), plan, [ConditionEdit(original=0, text="no agencies",
+                                                                 use=True)])
+    assert edited.not_checked_yet == []
+
+    # Legacy saved searches that stored about_job texts in not_checked_yet still pass the gate.
+    legacy = plan.model_copy(update={"not_checked_yet": ["no agencies"]})
+    assert pipeline.unchecked_location_conditions(job, legacy) == []
+
+
+def test_saved_cards_trapped_only_by_about_job_notes_return_to_results_on_view():
+    saved = {
+        "result": {
+            "location": {
+                "conditions": [{"text": "no agencies", "understood_as": "No staffing agencies",
+                                "kind": "about_job", "status": "not_checked",
+                                "switched_off": False}],
+                "not_checked_yet": ["no agencies"],
+            },
+            "jobs": {
+                "cards": [],
+                "date_unknown": [],
+                "location_unchecked": [
+                    {"job_id": 1, "score": 82, "date_known": True, "location_pending": True,
+                     "location_checks": [
+                         {"label": "In Germany", "status": "verified"},
+                         {"label": "no agencies", "status": "unclear"}]},
+                    {"job_id": 2, "score": 74, "date_known": False, "location_pending": True,
+                     "location_checks": [
+                         {"label": "In Germany", "status": "verified"},
+                         {"label": "no agencies", "status": "unclear"}]},
+                    {"job_id": 3, "score": 68, "date_known": True, "location_pending": True,
+                     "location_checks": [
+                         {"label": "Location unclear", "status": "unclear"},
+                         {"label": "no agencies", "status": "unclear"}]},
+                ],
+                "counts": {"shown": 3, "location_unchecked": 3},
+            },
+        }
+    }
+    shown = deepcopy(saved)
+    pipeline.location_gate_view(shown)
+    after_first = deepcopy(shown)
+    pipeline.location_gate_view(shown)  # polling must remain idempotent
+    assert shown == after_first
+    assert shown["result"]["location"]["not_checked_yet"] == []
+    assert [c["job_id"] for c in shown["result"]["jobs"]["cards"]] == [1]
+    assert not shown["result"]["jobs"]["cards"][0]["location_pending"]
+    assert [c["job_id"] for c in shown["result"]["jobs"]["date_unknown"]] == [2]
+    assert [c["job_id"] for c in shown["result"]["jobs"]["location_unchecked"]] == [3]
+    assert shown["result"]["jobs"]["counts"]["location_unchecked"] == 1
+    assert saved["result"]["jobs"]["counts"]["location_unchecked"] == 3  # original untouched

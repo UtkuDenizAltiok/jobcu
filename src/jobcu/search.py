@@ -1141,7 +1141,9 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
     # themselves failed, a town can't decide a condition about places: its look-up waits.
     hard_conditions = [c for c in plan.conditions
                        if not c.switched_off and c.kind != "about_job"]
-    reference_ready = (not plan.not_checked_yet and all(
+    about_job_texts = {c.text for c in plan.conditions if c.kind == "about_job"}
+    unread_place_notes = [t for t in plan.not_checked_yet if t not in about_job_texts]
+    reference_ready = (not unread_place_notes and all(
         c.status != "not_checked" and (c.kind != "near" or c.reference_status == "applied"
                                       or c.anchor is not None and c.anchor.reference_deferred)
         for c in hard_conditions))

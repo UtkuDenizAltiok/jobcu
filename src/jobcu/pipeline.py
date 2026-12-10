@@ -392,13 +392,19 @@ def readable_place(job: FoundJob) -> str | None:
     return f"{text}, near {town.name}"
 
 
+def _unchecked_place_notes(plan: LocationPlan) -> list[str]:
+    """Unchecked place notes in `not_checked_yet`, ignoring saved non-place preferences."""
+    about_job = {c.text for c in plan.conditions if c.kind == "about_job"}
+    return [text for text in plan.not_checked_yet if text not in about_job]
+
+
 def unchecked_location_conditions(group: JobGroup, plan: LocationPlan) -> list[str]:
     """Hard location conditions must pass before scoring; unknown is not a pass.
 
     An unread condition is still a request the person made. Turning a condition off is
     explicit; failure to interpret or research it cannot silently remove the scoring gate.
     """
-    return [*plan.not_checked_yet, *(c.understood_as for c in plan.conditions
+    return [*_unchecked_place_notes(plan), *(c.understood_as for c in plan.conditions
             if not c.switched_off and c.kind != "about_job"
             and (c.status == "not_checked" or condition_fit(c, group) != "yes"))]
 
@@ -408,19 +414,51 @@ def location_gate_view(snapshot: dict) -> None:
 
     A saved card whose hard location condition is unchecked must not appear as a qualifying
     match: it moves to the cards waiting for location evidence, with its score kept for order.
+    Conversely, cards from earlier saves that waited only on non-location preferences (`about_job`
+    texts that used to land in `not_checked_yet`) return to the main sections on view.
     The recorded checks, not a guessed journey or a fresh provider request, decide this view.
     """
     result = snapshot.get("result") or {}
     jobs, plan = result.get("jobs"), result.get("location") or {}
     if not jobs:
         return
+    about_job_texts = {
+        c.get("text") for c in plan.get("conditions", [])
+        if c.get("kind") == "about_job" and c.get("text")
+    }
+    raw_unread = list(plan.get("not_checked_yet") or [])
+    place_unread = [t for t in raw_unread if t not in about_job_texts]
+    had_about_job_unread = len(place_unread) < len(raw_unread)
+    if had_about_job_unread:
+        plan["not_checked_yet"] = place_unread
     hard = [c for c in plan.get("conditions", [])
             if not c.get("switched_off") and c.get("kind") != "about_job"]
-    unread = bool(plan.get("not_checked_yet")) or any(
-        c.get("status") == "not_checked" for c in hard)
-    if not hard and not unread:
-        return
+    unread = bool(place_unread) or any(c.get("status") == "not_checked" for c in hard)
     pending = list(jobs.get("location_unchecked", []))
+    if had_about_job_unread and not unread and pending:
+        still_pending = []
+        promoted_dated, promoted_undated = [], []
+        for card in pending:
+            checks = [c for c in card.get("location_checks", [])
+                      if not (c.get("status") == "unclear" and c.get("label") in about_job_texts)]
+            if any(c.get("status") == "unclear" for c in checks):
+                still_pending.append({**card, "location_checks": checks})
+            else:
+                restored = {**card, "location_pending": False, "location_checks": checks}
+                if restored.get("date_known") is False:
+                    promoted_undated.append(restored)
+                else:
+                    promoted_dated.append(restored)
+        if promoted_dated:
+            jobs["cards"] = sort_cards([*jobs.get("cards", []), *promoted_dated])
+        if promoted_undated:
+            jobs["date_unknown"] = sort_cards([*jobs.get("date_unknown", []), *promoted_undated])
+        pending = still_pending
+    if not hard and not unread:
+        if had_about_job_unread:
+            jobs["location_unchecked"] = pending
+            jobs.setdefault("counts", {})["location_unchecked"] = len(pending)
+        return
     for section in ("cards", "date_unknown"):
         kept = []
         for card in jobs.get(section, []):
@@ -722,7 +760,7 @@ def build_card(
         })
     if location_pending:
         checks.extend({"label": text, "status": "unclear", "source": None}
-                      for text in plan.not_checked_yet)
+                      for text in _unchecked_place_notes(plan))
     start = window_start(started_at, posted_within_hours)
     state = state or JobState()
     # A job the employer posted before the window and posted again inside it shows the day it
@@ -810,10 +848,10 @@ def sort_cards(cards: list[dict]) -> list[dict]:
     return sorted(
         cards,
         key=lambda c: (
-            c["score"] is None,
-            -(c["score"] or 0),
+            c.get("score") is None,
+            -(c.get("score") or 0),
             -_weakest_fit(c),
-            -(_timestamp(c["posted_at"])),
+            -(_timestamp(c.get("posted_at"))),
         ),
     )
 
