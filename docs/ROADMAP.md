@@ -7,6 +7,9 @@ done. Implementation details belong in pull requests; current behavior is descri
 
 ## Recently completed (October to December 2026)
 
+- Requirement grounding accepts single/double-quoted skill items copied from profile lists
+  (`'SPI', 'I2C'`) and multiple verbatim CV/document passages joined with `;` or `...` while
+  still rejecting single prose words, paraphrases, and negated facts.
 - Non-location preferences written in the location box ("no senior roles", "no agencies") are
   passed to scoring as intended instead of marking every job "Location not verified yet" and
   skipping online requirement look-ups; saved searches affected by the earlier bug show their
