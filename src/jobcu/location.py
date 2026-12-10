@@ -536,7 +536,8 @@ def _plan_from_reading(client: AIClient, text: str,
     )
     _narrow_countries(plan)
     plan.not_checked_yet = [
-        condition.text for condition in plan.conditions if condition.status == "not_checked"
+        condition.text for condition in plan.conditions
+        if condition.status == "not_checked" and condition.kind != "about_job"
     ]
     return plan
 
@@ -1058,7 +1059,8 @@ def apply_edits(client: AIClient, plan: LocationPlan, edits: list[ConditionEdit]
     return plan.model_copy(update={
         "conditions": conditions,
         "not_checked_yet": [c.text for c in conditions
-                            if c.status == "not_checked" and not c.switched_off],
+                            if c.status == "not_checked" and not c.switched_off
+                            and c.kind != "about_job"],
         # Checking an unchanged condition again ("Retry incomplete checks") is not a change by
         # the person: the plan still answers their request, so the facts and reviewed sources
         # kept for that request still apply (on 2026-10-29 a retry looked all 64 unknown
@@ -1297,7 +1299,7 @@ def plan_from(text: str, understanding: LocationUnderstanding) -> LocationPlan:
     if not understanding.limits_countries or not countries:
         return _everywhere(
             text,
-            understanding.conditions_about_places + understanding.conditions_about_the_job,
+            understanding.conditions_about_places,
             understanding.outside_supported_area,
             understood_as=understanding.understood_as,
         )
