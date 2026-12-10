@@ -392,7 +392,17 @@ MIGRATIONS: list[str] = [
     # 33: Country filter IDs per Workday career site (sources/workday.py), so later searches
     # request the searched countries directly without an extra unfiltered page-0 POST per site.
     """
-    CREATE TABLE workday_facets (
+    CREATE TABLE IF NOT EXISTS workday_facets (
+        board TEXT PRIMARY KEY,
+        parameter TEXT NOT NULL,
+        facets_json TEXT NOT NULL,
+        checked_at TEXT NOT NULL
+    );
+    """,
+    # 34: Ensure workday_facets exists even on databases that already reached user_version 33
+    # before migration 33 shipped (for example from an unmerged local branch).
+    """
+    CREATE TABLE IF NOT EXISTS workday_facets (
         board TEXT PRIMARY KEY,
         parameter TEXT NOT NULL,
         facets_json TEXT NOT NULL,

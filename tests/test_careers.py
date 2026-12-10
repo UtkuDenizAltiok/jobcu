@@ -1947,3 +1947,21 @@ def test_workday_load_details_skips_doomed_request_on_already_blocked_host():
     # Zero requests sent to the already-blocked Workday host; only the employer sitemap was read.
     assert not any(host.endswith("myworkdayjobs.com") for host, _ in asked)
     assert ctx.report.requests == before_requests + len(asked)
+
+
+def test_workday_falls_back_cleanly_when_facet_cache_table_is_missing(monkeypatch):
+    from jobcu import db as jobcu_db
+
+    with jobcu_db.connect(write=True) as conn:
+        conn.execute("DROP TABLE workday_facets")
+    monkeypatch.setattr(wd, "_facet_cache_warned", False)
+
+    fresh = [posting("Analog Design Engineer", "Posted Today", "/job/Limerick/A_1")]
+    board = employer("workday", "https://fakeco.wd1.myworkdayjobs.com/External")
+    seen = []
+    ctx = context(workday_handler([fresh], seen=seen))
+    ctx.started_at = NOW
+    jobs = list(wd.WorkdaySource().list_jobs(board, ctx, countries=["IE"],
+                                             start=NOW - timedelta(hours=24)))
+    assert len(jobs) == 1
+    assert [b["appliedFacets"] for b in seen] == [{}, {"locationCountry": ["ie-id"]}]
