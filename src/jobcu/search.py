@@ -836,106 +836,112 @@ def _find_and_score(run, settings, client, keys, http, profile, plan, query, che
     checkpoint()
     run.update("sources", "running")
     collected = pipeline.collect(query, http, keys, disabled_sources(settings), run)
-    _learn_career_sites(run, settings, collected.jobs, http)
-    if run.capture:
-        run.capture.event("collected", jobs=collected.jobs, reports=collected.reports)
-    run.collected_evidence = {
-        "stage": "before_title_screening", "ads_found": collected.ads_found,
-        "jobs": [{**asdict(job),
-                  "posted_at": job.posted_at.isoformat() if job.posted_at else None,
-                  "closes_at": job.closes_at.isoformat() if job.closes_at else None}
-                 for job in collected.jobs],
-        "reports": [asdict(report) for report in collected.reports],
-    }
-    ads_found = collected.ads_found  # source collection count, before the title filter
-    names = {source_id: source.name for source_id, source in collected.sources.items()}
-    working = [r for r in collected.reports if r.status in ("ok", "partial")]
-    _forget_source_waits(run)
-    for report in collected.reports:
-        if report.message and report.status in ("partial", "failed", "unavailable"):
-            run.note(report.message if report.message.startswith(report.name)
-                     else f"{report.name}: {report.message}")
-    checkpoint()
-    screened = _screen_career_titles(run, client, profile, collected)
-    run.update("sources", "done" if working else "failed",
-               f"{ads_found} ads collected before matching and duplicate removal" + screened)
-    checkpoint()
-
-    run.update("filtering", "running")
-    groups = pipeline.make_groups(collected)
-    jobstore.link_copies(groups)
-    remembered, repeats = jobstore.find_jobs(groups)
-    # The memory knows a job by any language's listing of it; the search goes on with one.
-    groups = pipeline.prefer_language_versions(groups, profile)
-    states = jobstore.states([job_id for job_id in remembered if job_id])
-    remembered_states = [states.get(job_id) if job_id else None for job_id in remembered]
-    shown = jobstore.first_assessed([job_id for job_id in remembered if job_id]
-                                    + [job_id for same in repeats for job_id in same])
-
-    def first_shown(job_id, same):
-        # Several remembered jobs with this employer, title and town: no saved state is shared,
-        # but it isn't new either (SALT AND PEPPER's ad came back as a fifth "new" job).
-        dates = [shown[i] for i in ([job_id] if job_id else same) if i in shown]
-        return min(dates) if dates else None
-
-    shown_at = [first_shown(job_id, same) for job_id, same in zip(remembered, repeats, strict=True)]
-    outcome = apply_rules(
-        groups,
-        remembered_states,
-        first_shown=shown_at,
-        started_at=query.started_at,
-        posted_within_hours=form.posted_within_hours,
-        job_types=form.job_types,
-        exclude_remote=form.exclude_remote,
-        countries=plan.countries,
-    )
-    reposts = _reposts_to_assess(groups, outcome.reposted, remembered, remembered_states,
-                                 shown_at, query.started_at)
-    if reposts:
-        outcome.left_out["repost"] -= len(reposts)
-        if not outcome.left_out["repost"]:
-            del outcome.left_out["repost"]
-    kept = sorted([*outcome.kept, *reposts])
-    hidden = [i for i, s in enumerate(remembered_states) if s is not None and s.dismissed]
-    if run.capture:
-        run.capture.event("rules", groups=groups, kept=outcome.kept,
-                          left_out=outcome.left_out, dismissed=hidden)
-    hidden_ids, hidden_new = jobstore.remember([groups[i] for i in hidden], run.id)
-    hidden_states = jobstore.states(hidden_ids)
-    reported_links = applications.reported_urls()
-    hidden_cards = [
-        pipeline.build_card(
-            groups[index], job_id=job_id, is_new=is_new, state=hidden_states.get(job_id),
-            scored=None, plan=plan, source_names=names, possible_duplicate_of=None,
-            started_at=query.started_at, posted_within_hours=form.posted_within_hours,
-            reported_links=reported_links,
-        )
-        for index, job_id, is_new in zip(hidden, hidden_ids, hidden_new, strict=True)
-    ]
-    # Every job that passed these rules is kept together with what the search learns about it:
-    # the conditions about places decide the rest, and the person may correct those later.
-    position = {index: n for n, index in enumerate(kept)}
-    job_pool = search_pool.Pool(
-        search_id=run.id,
-        jobs=[
-            search_pool.PoolJob(dataclasses.replace(
-                group, possible_duplicate_of=position.get(group.possible_duplicate_of)
-            ), reposted_first_seen=reposts.get(index))
-            for index, group in ((index, groups[index]) for index in kept)
-        ],
-        profile=profile.model_dump(),
-        left_out=dict(outcome.left_out),
-        source_names=names,
-        ads_found=ads_found,
-        different_jobs=len(groups),
-        hidden_cards=hidden_cards,
-    )
     try:
-        _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden_cards,
-                checkpoint)
-    except Exception:
-        _preserve_interrupted_pool(run, job_pool)
-        raise
+        _learn_career_sites(run, settings, collected.jobs, http)
+        if run.capture:
+            run.capture.event("collected", jobs=collected.jobs, reports=collected.reports)
+        run.collected_evidence = {
+            "stage": "before_title_screening", "ads_found": collected.ads_found,
+            "jobs": [{**asdict(job),
+                      "posted_at": job.posted_at.isoformat() if job.posted_at else None,
+                      "closes_at": job.closes_at.isoformat() if job.closes_at else None}
+                     for job in collected.jobs],
+            "reports": [asdict(report) for report in collected.reports],
+        }
+        ads_found = collected.ads_found  # source collection count, before the title filter
+        names = {source_id: source.name for source_id, source in collected.sources.items()}
+        working = [r for r in collected.reports if r.status in ("ok", "partial")]
+        _forget_source_waits(run)
+        deferred = {retry.source_id for retry in collected.pending_retries}
+        for report in collected.reports:
+            if (report.source not in deferred and report.message
+                    and report.status in ("partial", "failed", "unavailable")):
+                run.note(report.message if report.message.startswith(report.name)
+                         else f"{report.name}: {report.message}")
+        checkpoint()
+        screened = _screen_career_titles(run, client, profile, collected)
+        run.update("sources", "done" if working else "failed",
+                   f"{ads_found} ads collected before matching and duplicate removal" + screened)
+        checkpoint()
+
+        run.update("filtering", "running")
+        groups = pipeline.make_groups(collected)
+        jobstore.link_copies(groups)
+        remembered, repeats = jobstore.find_jobs(groups)
+        # The memory knows a job by any language's listing of it; the search goes on with one.
+        groups = pipeline.prefer_language_versions(groups, profile)
+        states = jobstore.states([job_id for job_id in remembered if job_id])
+        remembered_states = [states.get(job_id) if job_id else None for job_id in remembered]
+        shown = jobstore.first_assessed([job_id for job_id in remembered if job_id]
+                                        + [job_id for same in repeats for job_id in same])
+
+        def first_shown(job_id, same):
+            # Several remembered jobs with this employer, title and town: no saved state is shared,
+            # but it isn't new either (SALT AND PEPPER's ad came back as a fifth "new" job).
+            dates = [shown[i] for i in ([job_id] if job_id else same) if i in shown]
+            return min(dates) if dates else None
+
+        shown_at = [first_shown(job_id, same)
+                    for job_id, same in zip(remembered, repeats, strict=True)]
+        outcome = apply_rules(
+            groups,
+            remembered_states,
+            first_shown=shown_at,
+            started_at=query.started_at,
+            posted_within_hours=form.posted_within_hours,
+            job_types=form.job_types,
+            exclude_remote=form.exclude_remote,
+            countries=plan.countries,
+        )
+        reposts = _reposts_to_assess(groups, outcome.reposted, remembered, remembered_states,
+                                     shown_at, query.started_at)
+        if reposts:
+            outcome.left_out["repost"] -= len(reposts)
+            if not outcome.left_out["repost"]:
+                del outcome.left_out["repost"]
+        kept = sorted([*outcome.kept, *reposts])
+        hidden = [i for i, s in enumerate(remembered_states) if s is not None and s.dismissed]
+        if run.capture:
+            run.capture.event("rules", groups=groups, kept=outcome.kept,
+                              left_out=outcome.left_out, dismissed=hidden)
+        hidden_ids, hidden_new = jobstore.remember([groups[i] for i in hidden], run.id)
+        hidden_states = jobstore.states(hidden_ids)
+        reported_links = applications.reported_urls()
+        hidden_cards = [
+            pipeline.build_card(
+                groups[index], job_id=job_id, is_new=is_new, state=hidden_states.get(job_id),
+                scored=None, plan=plan, source_names=names, possible_duplicate_of=None,
+                started_at=query.started_at, posted_within_hours=form.posted_within_hours,
+                reported_links=reported_links,
+            )
+            for index, job_id, is_new in zip(hidden, hidden_ids, hidden_new, strict=True)
+        ]
+        # Every job that passed these rules is kept together with what the search learns about it:
+        # the conditions about places decide the rest, and the person may correct those later.
+        position = {index: n for n, index in enumerate(kept)}
+        job_pool = search_pool.Pool(
+            search_id=run.id,
+            jobs=[
+                search_pool.PoolJob(dataclasses.replace(
+                    group, possible_duplicate_of=position.get(group.possible_duplicate_of)
+                ), reposted_first_seen=reposts.get(index))
+                for index, group in ((index, groups[index]) for index in kept)
+            ],
+            profile=profile.model_dump(),
+            left_out=dict(outcome.left_out),
+            source_names=names,
+            ads_found=ads_found,
+            different_jobs=len(groups),
+            hidden_cards=hidden_cards,
+        )
+        try:
+            _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden_cards,
+                    checkpoint)
+        except Exception:
+            _preserve_interrupted_pool(run, job_pool)
+            raise
+    finally:
+        collected.cancel_retries()
 
 
 # A job Jobcu showed at least a week before and really posted again inside the window: the
@@ -1405,6 +1411,50 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
         run.update("places", "done", "Found online: " + ", ".join(found_online)
                    if found_online else "Nothing needed looking up")
 
+    # Overlapped background source retries (e.g. Workday hosts waiting out a temporary human check)
+    # have been ticking during filtering, full ads, scoring and look-ups; fold any recovered jobs
+    # into the single final card build below.
+    if collected.pending_retries:
+        if not stopped:
+            with until_stopped():
+                for retry in collected.pending_retries:
+                    if not retry.done.is_set():
+                        run.update("sources", "running",
+                                   f"Waiting to retry refused sites ({retry.source_name})")
+                        while not retry.done.wait(timeout=0.25):
+                            checkpoint()
+        _forget_source_waits(run)
+        for retry in collected.pending_retries:
+            if (retry.done.is_set() and retry.report.message
+                    and retry.report.status in ("partial", "failed", "unavailable")):
+                run.note(retry.report.message if retry.report.message.startswith(retry.report.name)
+                         else f"{retry.report.name}: {retry.report.message}")
+        late_jobs = [job for retry in collected.pending_retries if retry.done.is_set()
+                     for job in retry.jobs]
+        if late_jobs and not stopped:
+            with until_stopped():
+                late_result = _assess_late_jobs(
+                    run, client, keys, http, settings, profile, plan, job_pool, collected,
+                    groups, candidates, hidden_cards, late_jobs, started_at, travel_meter,
+                    measured, at_once, deferred_references, reference_ready, reported_links,
+                    points_before_details, checkpoint,
+                )
+                candidates = late_result["candidates"]
+                ruled_out = sorted(set(ruled_out) | set(late_result["ruled_out"]))
+                unrelated = [*unrelated, *late_result["unrelated"]]
+                location_pending = location_pending | late_result["location_pending"]
+                unavailable_routes.update(late_result["unavailable_routes"])
+                original.update(late_result["original"])
+                seen_again.update(late_result["seen_again"])
+                detail_rules.left_out.update(late_result["detail_left_out"])
+                abroad = list(dict.fromkeys([*abroad, *late_result["abroad"]]))
+                unchecked = [*unchecked, *late_result["unchecked"]]
+                scored_now.update(late_result["scored_now"])
+        working_now = [r for r in collected.reports if r.status in ("ok", "partial")]
+        if any(retry.done.is_set() for retry in collected.pending_retries):
+            run.update("sources", "done" if working_now else "failed",
+                       f"{job_pool.ads_found} ads collected before matching and duplicate removal")
+
     # Facts only the ad text revealed can still rule a job out.
     left_out = Counter(job_pool.left_out)
     left_out.update(detail_rules.left_out)
@@ -1546,6 +1596,295 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
         {i for i in unrelated if i in worked_on},
         plan,
     )
+
+
+def _assess_late_jobs(
+    run, client, keys, http, settings, profile, plan, job_pool, collected, groups,
+    existing_candidates, hidden_cards, late_jobs, started_at, travel_meter, measured, at_once,
+    deferred_references, reference_ready, reported_links, points_before_details, checkpoint,
+) -> dict:
+    """Fold jobs recovered from background source retries through the same screening, dedupe,
+    full-ad, location, scoring and online-check rules as the initial collection."""
+    form = run.form
+    names = job_pool.source_names
+    late_collected = pipeline.Collected(list(late_jobs), collected.reports, collected.sources)
+    late_ads_found = late_collected.ads_found
+    unmatched = [job for job in late_collected.jobs if job.title_unmatched]
+    if unmatched:
+        run.update("sources", "running",
+                   f"Checking {len(unmatched)} job titles recovered from retried sites")
+        pairs = list(dict.fromkeys((job.title.strip(), job.company) for job in unmatched))
+        checked = screen_titles(client, profile, pairs, before_batch=checkpoint,
+                                job_types=form.job_types)
+        picked = {pairs[index] for index in checked.kept}
+        keep = {id(job) for job in unmatched if (job.title.strip(), job.company) in picked}
+        late_collected.jobs = [job for job in late_collected.jobs
+                               if not job.title_unmatched or id(job) in keep]
+
+    late_groups = pipeline.make_groups(late_collected)
+    existing_keys = {(c.source, c.source_job_id) for g in groups for c in g.copies
+                     if c.source_job_id}
+    late_groups = [
+        g for g in late_groups
+        if not any(c.source_job_id and (c.source, c.source_job_id) in existing_keys
+                   for c in g.copies)
+    ]
+    job_pool.ads_found += late_ads_found
+    if not late_groups:
+        return {
+            "candidates": existing_candidates, "ruled_out": [], "unrelated": [],
+            "location_pending": set(), "unavailable_routes": {}, "original": {},
+            "seen_again": {}, "detail_left_out": Counter(), "abroad": [],
+            "unchecked": [], "scored_now": {},
+        }
+
+    jobstore.link_copies(late_groups)
+    remembered, repeats = jobstore.find_jobs(late_groups)
+    late_groups = pipeline.prefer_language_versions(late_groups, profile)
+    states = jobstore.states([job_id for job_id in remembered if job_id])
+    remembered_states = [states.get(job_id) if job_id else None for job_id in remembered]
+    shown_prev = jobstore.first_assessed([job_id for job_id in remembered if job_id]
+                                         + [job_id for same in repeats for job_id in same])
+    shown_at = [
+        min(dates) if (dates := [shown_prev[i] for i in ([job_id] if job_id else same)
+                                 if i in shown_prev]) else None
+        for job_id, same in zip(remembered, repeats, strict=True)
+    ]
+    outcome = apply_rules(
+        late_groups, remembered_states, first_shown=shown_at, started_at=started_at,
+        posted_within_hours=form.posted_within_hours, job_types=form.job_types,
+        exclude_remote=form.exclude_remote, countries=plan.countries,
+    )
+    reposts = _reposts_to_assess(late_groups, outcome.reposted, remembered, remembered_states,
+                                 shown_at, started_at)
+    if reposts:
+        outcome.left_out["repost"] -= len(reposts)
+        if not outcome.left_out["repost"]:
+            del outcome.left_out["repost"]
+    kept_late = sorted([*outcome.kept, *reposts])
+    hidden_late = [i for i, s in enumerate(remembered_states) if s is not None and s.dismissed]
+    if hidden_late:
+        h_ids, h_new = jobstore.remember([late_groups[i] for i in hidden_late], run.id)
+        h_states = jobstore.states(h_ids)
+        for idx, job_id, is_new in zip(hidden_late, h_ids, h_new, strict=True):
+            hidden_cards.append(pipeline.build_card(
+                late_groups[idx], job_id=job_id, is_new=is_new, state=h_states.get(job_id),
+                scored=None, plan=plan, source_names=names, possible_duplicate_of=None,
+                started_at=started_at, posted_within_hours=form.posted_within_hours,
+                reported_links=reported_links,
+            ))
+    for reason, count in outcome.left_out.items():
+        job_pool.left_out[reason] = job_pool.left_out.get(reason, 0) + count
+    job_pool.different_jobs += len(late_groups)
+
+    base = len(groups)
+    position = {idx: base + n for n, idx in enumerate(kept_late)}
+    for idx in kept_late:
+        group = dataclasses.replace(
+            late_groups[idx],
+            possible_duplicate_of=position.get(late_groups[idx].possible_duplicate_of),
+        )
+        job_pool.jobs.append(search_pool.PoolJob(group, reposted_first_seen=reposts.get(idx)))
+        groups.append(group)
+    late_indexes = list(range(base, len(groups)))
+    if not late_indexes:
+        return {
+            "candidates": existing_candidates, "ruled_out": [], "unrelated": [],
+            "location_pending": set(), "unavailable_routes": {}, "original": {},
+            "seen_again": {}, "detail_left_out": Counter(), "abroad": [],
+            "unchecked": [], "scored_now": {},
+        }
+
+    late_ruled_out = [i for i in late_indexes if fails_a_condition(groups[i], at_once)]
+    late_unavailable = {i: reason for i in late_indexes
+                        if (reason := applications.exclusion_key(groups[i], reported_links))}
+    late_original_map = original_reasons([groups[i] for i in late_indexes],
+                                         window_start(started_at, form.posted_within_hours))
+    late_original = {late_indexes[pos]: reason for pos, reason in late_original_map.items()}
+    late_ruled_out = [i for i in late_ruled_out
+                      if i not in late_unavailable and i not in late_original]
+    excluded = set(late_ruled_out) | set(late_unavailable) | set(late_original)
+    in_running = [i for i in late_indexes if i not in excluded]
+
+    late_unchecked = list(in_running)
+    if late_unchecked:
+        def keep_preliminary(index, unrelated_flag, towns):
+            job_pool.jobs[index].unrelated = unrelated_flag
+            if towns is not None:
+                groups[index].place_from_text = towns
+
+        own_titles = [*profile.target_roles, *(
+            term["text"] for term in run.result.get("search_words", [])
+            if term.get("kind") == "job_title")]
+        checked = quick_pass(client, profile, groups, late_unchecked, on_result=keep_preliminary,
+                             job_types=form.job_types, own_titles=own_titles)
+        for index in late_unchecked:
+            job_pool.jobs[index].unrelated = index in checked.unrelated
+        for index, places in checked.places.items():
+            groups[index].place_from_text = places
+        placed = [i for i, places in checked.places.items() if places]
+        newly_out = [i for i in placed if fails_a_condition(groups[i], at_once)]
+        late_ruled_out = sorted([*late_ruled_out, *newly_out])
+        in_running = [i for i in in_running if i not in set(newly_out)]
+
+    late_unrelated = [i for i in in_running if job_pool.jobs[i].unrelated]
+    late_candidates = [i for i in in_running if not job_pool.jobs[i].unrelated]
+    if measured and late_candidates and not deferred_references:
+        travel_meter.measure(measured, groups, late_candidates)
+        too_far = {i for i in late_candidates if fails_a_condition(groups[i], measured)}
+        late_candidates = [i for i in late_candidates if i not in too_far]
+        late_ruled_out += sorted(too_far)
+    checkpoint()
+
+    for i in late_candidates:
+        points_before_details[i] = travel.job_point(groups[i])
+    if late_candidates:
+        pipeline.load_full_ads(groups, late_candidates, collected, http, keys, run)
+    checkpoint()
+
+    late_detail_rules = apply_rules(
+        [groups[i] for i in late_candidates], [None] * len(late_candidates), started_at=started_at,
+        posted_within_hours=form.posted_within_hours, job_types=form.job_types,
+        exclude_remote=form.exclude_remote, countries=plan.countries,
+    )
+    late_candidates = [late_candidates[i] for i in late_detail_rules.kept]
+    # Join late employer copies with existing jobs (keeping already-scored ones) or with each other.
+    joined_now = _join_same_jobs(groups, job_pool, [*existing_candidates, *late_candidates],
+                                 plan, points_before_details)
+    existing_candidates = [i for i in existing_candidates if i not in joined_now]
+    late_candidates = [i for i in late_candidates if i not in joined_now]
+    late_seen_again = _shown_before_in_found_town(
+        groups, job_pool, late_candidates, started_at, form.posted_within_hours,
+        joined=set(joined_now.values()) & set(late_candidates),
+    )
+    late_candidates = [i for i in late_candidates if i not in late_seen_again]
+
+    moved = [i for i in late_candidates
+             if travel.job_point(groups[i]) != points_before_details.get(i)]
+    if deferred_references and late_candidates:
+        from jobcu import reference_places
+
+        reference_places.resolve_for_jobs(client, plan, [groups[i] for i in late_candidates],
+                                          retry_unknown=run.kind == "reapply")
+        if measured:
+            travel_meter.measure(measured, groups, late_candidates)
+    elif measured and moved:
+        travel_meter.measure(measured, groups, moved)
+
+    detail_loc_fails = {i for i in late_candidates
+                        if fails_a_condition(groups[i], plan.conditions)}
+    late_ruled_out = sorted(set(late_ruled_out) | detail_loc_fails)
+    late_candidates = [i for i in late_candidates if i not in detail_loc_fails]
+    late_location_pending = {i for i in late_candidates
+                             if pipeline.unchecked_location_conditions(groups[i], plan)}
+
+    late_scored_now: dict[int, dict] = {}
+    if late_candidates:
+        run.update("scoring", "running",
+                   f"Scoring {len(late_candidates)} jobs recovered from retried sites")
+
+        def keep_late_score(index, result):
+            job_pool.jobs[index].scored = result
+            late_scored_now[index] = result
+
+        order = pipeline.newest_first(groups, late_candidates)
+        late_scored_now.update(scoring.score_groups(client, profile, plan, groups, order,
+                                                    on_result=keep_late_score))
+        for index, result in late_scored_now.items():
+            job_pool.jobs[index].scored = result
+        run.update("scoring", "done",
+                   f"{len(late_scored_now)} additional recovered jobs scored")
+
+    for index in late_candidates:
+        if job_pool.jobs[index].scored is not None:
+            job_pool.jobs[index].scored = scoring.with_location_confidence(
+                job_pool.jobs[index].scored, profile, plan, groups[index],
+            )
+    eligible = [i for i in late_candidates
+                if _ad_exclusion(groups[i], job_pool.jobs[i].scored, form) is None]
+    research_candidates = [i for i in eligible if i not in late_location_pending]
+    hard_conditions = [c for c in plan.conditions
+                       if not c.switched_off and c.kind != "about_job"]
+    needs_town = bool(hard_conditions or plan.places)
+    later_towns = [i for i in eligible if jobplace.needs_looking_up(groups[i])
+                   and (needs_town or not groups[i].best_description_copy.description_is_complete)
+                   and not travel.workplace_conflict(groups[i])
+                   and (i not in late_location_pending or reference_ready)
+                   and scoring.evidence_priority(job_pool.jobs[i].scored) >= jobplace.MIN_SCORE]
+    need_reqs = [i for i in research_candidates
+                 if jobplace.needs_requirements(groups[i], job_pool.jobs[i].scored)]
+    worth_it = sorted(set(later_towns) | set(need_reqs),
+                      key=lambda i: -scoring.evidence_priority(job_pool.jobs[i].scored))
+
+    def keep_online(index: int, evidence: dict) -> None:
+        job_pool.jobs[index].online_evidence = evidence
+
+    looked_up = jobplace.LookedUp()
+    if worth_it:
+        looked_up = _look_up_online(run, client, settings, groups, job_pool, profile, worth_it,
+                                    jobplace.LookedUp(), keep_online)
+        for index in looked_up.asked:
+            scored = job_pool.jobs[index].scored
+            found = looked_up.requirements.get(index)
+            if scored and "evidence" in scored:
+                summary = not groups[index].best_description_copy.description_is_complete
+                if found is not None and summary:
+                    scored = scoring.with_ad_read_online(
+                        scored, profile, found.languages, found.years_required,
+                        role_and_skills=found.role_and_skills, role_words=found.role_words,
+                        requirement_checks=found.requirement_checks, **found.blockers,
+                    )
+                status = ("not_found" if found is None else "complete"
+                          if found.role_and_skills is not None
+                          and found.requirement_checks is not None else "incomplete")
+                job_pool.jobs[index].scored = {**scored, "read_online": True,
+                                               "online_check": status}
+    placed_late = [i for i in later_towns if groups[i].place_from_web]
+    if placed_late and _references_needed(plan, [groups[i] for i in placed_late]):
+        from jobcu import reference_places
+
+        for condition in plan.conditions:
+            if condition.kind == "near" and condition.anchor is not None and (
+                    condition.anchor.look_up and not condition.switched_off):
+                condition.anchor.reference_deferred = True
+        reference_places.resolve_for_jobs(client, plan, [groups[i] for i in placed_late])
+    fails = [i for i in placed_late if fails_a_condition(groups[i], at_once)]
+    if measured and placed_late:
+        in_reach = [i for i in placed_late if i not in fails]
+        travel_meter.measure(measured, groups, in_reach)
+        fails += [i for i in in_reach if fails_a_condition(groups[i], measured)]
+    late_abroad = [i for i in late_candidates if i in looked_up.asked and groups[i].found_elsewhere
+                   and groups[i].found_elsewhere.get("country") not in plan.countries]
+    fails = list(dict.fromkeys([*fails, *late_abroad]))
+    late_ruled_out = sorted([*late_ruled_out, *fails])
+    late_candidates = [i for i in late_candidates if i not in set(fails)]
+    late_location_pending = {i for i in late_location_pending if i in set(late_candidates)
+                             and pipeline.unchecked_location_conditions(groups[i], plan)}
+    late_seen_again.update(_shown_before_in_found_town(
+        groups, job_pool, late_candidates, started_at, form.posted_within_hours))
+    late_candidates = [i for i in late_candidates if i not in late_seen_again]
+    need_posting = sorted(
+        (i for i in late_candidates
+         if livepostings.needs_posting(groups[i], job_pool.jobs[i].scored)),
+        key=lambda i: (i in late_location_pending, -_score(job_pool.jobs[i])),
+    )
+    if need_posting and not client.web_research_unavailable_reason():
+        livepostings.find_postings(client, groups, need_posting,
+                                   research_cache=job_pool.research_notes)
+
+    return {
+        "candidates": [*existing_candidates, *late_candidates],
+        "ruled_out": late_ruled_out,
+        "unrelated": late_unrelated,
+        "location_pending": late_location_pending,
+        "unavailable_routes": late_unavailable,
+        "original": late_original,
+        "seen_again": late_seen_again,
+        "detail_left_out": late_detail_rules.left_out,
+        "abroad": late_abroad,
+        "unchecked": late_unchecked,
+        "scored_now": late_scored_now,
+    }
 
 
 def _references_needed(plan, groups) -> bool:

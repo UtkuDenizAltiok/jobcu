@@ -8,6 +8,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
+from threading import Event
 from typing import Literal
 
 from jobcu.keystore import KeyStore
@@ -113,6 +114,9 @@ class SourceContext:
     started_at: datetime | None = None
     # The words of each request a site answered with an ad, by the ad's ID on that site.
     words_found: dict[str, list[list[str]]] = field(default_factory=dict)
+    # Optional hook for a source to retry temporarily refused sites in the background while the
+    # rest of the search runs (careers.py, pipeline.py). None outside live full searches.
+    defer_retry: Callable[[Callable[[Event], list[FoundJob]]], None] | None = None
 
     def found(self, source_job_id, words: list[str]) -> None:
         """A site answered a request for these search words (several when one request asks for

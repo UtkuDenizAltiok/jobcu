@@ -18,6 +18,7 @@ stops the others.
 import json
 import logging
 import re
+import threading
 from collections import Counter
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -266,6 +267,10 @@ class CareerSystemSource(JobSource):
     # Recruitee) can read several at once; the polite pace per server still applies.
     parallel = 1
 
+    def _order_employers(self, employers: list[Employer]) -> list[Employer]:
+        """Order employers before parallel reads. Subclasses sharing servers can interleave."""
+        return employers
+
     def search(self, query: JobQuery, ctx: SourceContext) -> Iterator[FoundJob]:
         self._budget = RequestBudget(self.id, self.name, LIMITS)
         start = window_start(query.started_at, query.posted_within_hours)
@@ -273,13 +278,19 @@ class CareerSystemSource(JobSource):
         found_gone, resting = _gone(query.started_at)
         gone = [e for e in employers
                 if not e.found_by_ai and (e.system, e.board.lower()) in resting]
-        employers = [e for e in employers if e not in gone]
+        employers = self._order_employers([e for e in employers if e not in gone])
+        state_lock = threading.Lock()
         failed: list[str] = []
         refused: list[tuple[Employer, Blocked]] = []
         stop: list[BaseException] = []  # a problem that ends reading for every company
+        retry_cancel: list[threading.Event | None] = [None]
+
+        def cancelled() -> bool:
+            cancel = retry_cancel[0]
+            return ctx.should_stop() or (cancel is not None and cancel.is_set())
 
         def read(employer: Employer) -> list[FoundJob]:
-            if stop or ctx.should_stop():
+            if stop or cancelled():
                 return []
             try:
                 jobs = [kept for job in self.list_jobs(employer, ctx, countries=query.countries,
@@ -289,7 +300,8 @@ class CareerSystemSource(JobSource):
                     _note_answered(employer)
                 return jobs
             except BudgetExhausted as exc:
-                stop.append(exc)
+                with state_lock:
+                    stop.append(exc)
             except Blocked as exc:
                 # One company's site refusing Jobcu says nothing about the others: on Workday
                 # every company has its own server, and in November 2026 half of them put their
@@ -297,8 +309,9 @@ class CareerSystemSource(JobSource):
                 # system's shared server, once it refuses, refuses each company at once without
                 # another request (http.PoliteClient), so none is asked twice.
                 log.info("%s: %s refused Jobcu's requests: %s", self.name, employer.name, exc)
-                refused.append((employer, exc))
-                failed.append(employer.name)
+                with state_lock:
+                    refused.append((employer, exc))
+                    failed.append(employer.name)
             except EmployerNotFound as exc:
                 # A list the person's AI found that no longer exists is forgotten; a
                 # directory company's is remembered as gone (GONE_CONFIRM), and the next
@@ -308,64 +321,119 @@ class CareerSystemSource(JobSource):
                 else:
                     _note_gone(employer, query.started_at)
                 log.info("%s: %s couldn't be read: %s", self.name, employer.name, exc)
-                failed.append(employer.name)
+                with state_lock:
+                    failed.append(employer.name)
             except SourceError as exc:
                 log.info("%s: %s couldn't be read: %s", self.name, employer.name, exc)
-                failed.append(employer.name)
+                with state_lock:
+                    failed.append(employer.name)
             except Exception:  # an unexpected answer from one company never stops the others
                 log.exception("%s: reading %s failed", self.name, employer.name)
-                failed.append(employer.name)
+                with state_lock:
+                    failed.append(employer.name)
             return []
+
+        def finalize_report(recovered: int, *, pending_retry: bool,
+                            raise_on_all_failed: bool) -> None:
+            ctx.report.status = "ok"
+            ctx.report.message = ""
+            if gone:
+                noun = ("1 company's job list" if len(gone) == 1
+                        else f"{len(gone)} companies' job lists")
+                verb = "wasn't" if len(gone) == 1 else "weren't"
+                ctx.report.message = (
+                    f"{self.name}: {noun} gone in earlier searches {verb} asked "
+                    f"({', '.join(e.name for e in gone[:5])}{'…' if len(gone) > 5 else ''}): moved "
+                    "or closed. Jobcu asks them again every month and finds lists that moved "
+                    "through job sites' links and your AI's employer look-up.")
+            if stop:
+                ctx.report.status = "partial"
+                ctx.report.message = f"{stop[0].message} Some companies weren't read."
+                return
+            if failed and len(failed) == len(employers):
+                if pending_retry:
+                    ctx.report.status = "partial"
+                    ctx.report.message = ((ctx.report.message + " ") if gone else "") + (
+                        f"{self.name}: {len(refused)} companies' job lists asked for a human "
+                        "check; Jobcu will try them again while the rest of the search runs."
+                    )
+                    return
+                if raise_on_all_failed:
+                    if refused:
+                        raise refused[0][1]
+                    raise SourceError(
+                        f"None of the {len(employers)} companies' job lists could be read.")
+                if refused:
+                    ctx.report.status = "unavailable"
+                    ctx.report.message = (
+                        f"{self.name}: Refused Jobcu's requests right now (human check), "
+                        "so it was skipped; Jobcu tries again in the next search."
+                    )
+                else:
+                    ctx.report.status = "failed"
+                    ctx.report.message = (
+                        f"None of the {len(employers)} companies' job lists could be read."
+                    )
+                return
+            if failed:
+                ctx.report.status = "partial"
+                retry_note = (
+                    f" {len(refused)} of them asked for a human check; Jobcu will try them "
+                    "again while the rest of the search runs."
+                    if pending_retry and refused else
+                    f" {len(refused)} of them asked for a human check, which Jobcu never "
+                    "answers; it tries them again in the next search."
+                    if refused else ""
+                )
+                ctx.report.message = ((ctx.report.message + " ") if gone else "") + (
+                    f"{self.name}: {len(failed)} of {len(employers)} companies' job lists "
+                    f"couldn't be read ({', '.join(failed[:5])}{'…' if len(failed) > 5 else ''})."
+                    + retry_note
+                    + (f" {recovered} more answered when asked again later in the search, after "
+                       "a human check." if recovered else "")
+                )
+
+        def run_retries(cancel: threading.Event | None = None) -> list[FoundJob]:
+            retry_cancel[0] = cancel
+            late: list[FoundJob] = []
+            recovered = 0
+            for _ in ASK_AGAIN_AFTER:
+                if stop or cancelled():
+                    break
+                again = [(employer, exc) for employer, exc in list(refused)
+                         if not stop and not cancelled()
+                         and ctx.http.ask_again(str(exc), cancel=cancel)]
+                if not again:
+                    break
+                for employer, exc in again:
+                    refused.remove((employer, exc))
+                    failed.remove(employer.name)
+                still = len(failed)
+                ordered = self._order_employers([employer for employer, _ in again])
+                with ThreadPoolExecutor(max_workers=self.parallel,
+                                        thread_name_prefix=self.id) as pool:
+                    for jobs in pool.map(read, ordered):
+                        late.extend(jobs)
+                answered = len(again) - (len(failed) - still)
+                recovered += answered
+                log.info("%s: %d of %d refused companies read when asked again", self.name,
+                         answered, len(again))
+            finalize_report(recovered, pending_retry=False, raise_on_all_failed=cancel is None)
+            return late
 
         with ThreadPoolExecutor(max_workers=self.parallel, thread_name_prefix=self.id) as pool:
             for jobs in pool.map(read, employers):
                 yield from jobs
-        # A human check lasts from minutes to half an hour (PoliteClient.ask_again): each
-        # refused company is asked again later in this search, and read if its site answers.
-        recovered = 0
-        for _ in ASK_AGAIN_AFTER:
-            again = [(employer, exc) for employer, exc in refused
-                     if not stop and not ctx.should_stop() and ctx.http.ask_again(str(exc))]
-            if not again:
-                break
-            for employer, exc in again:
-                refused.remove((employer, exc))
-                failed.remove(employer.name)
-            still = len(failed)
-            with ThreadPoolExecutor(max_workers=self.parallel,
-                                    thread_name_prefix=self.id) as pool:
-                for jobs in pool.map(read, [employer for employer, _ in again]):
-                    yield from jobs
-            answered = len(again) - (len(failed) - still)
-            recovered += answered
-            log.info("%s: %d of %d refused companies read when asked again", self.name,
-                     answered, len(again))
-        if gone:
-            noun = "1 company's job list" if len(gone) == 1 else f"{len(gone)} companies' job lists"
-            verb = "wasn't" if len(gone) == 1 else "weren't"
-            ctx.report.message = (
-                f"{self.name}: {noun} gone in earlier searches {verb} asked "
-                f"({', '.join(e.name for e in gone[:5])}{'…' if len(gone) > 5 else ''}): moved "
-                "or closed. Jobcu asks them again every month and finds lists that moved "
-                "through job sites' links and your AI's employer look-up.")
-        if stop:
-            ctx.report.status = "partial"
-            ctx.report.message = f"{stop[0].message} Some companies weren't read."
+        # A human check lasts from minutes to half an hour (PoliteClient.ask_again): in a live
+        # search, defer retrying refused hosts into the background so filtering, details and
+        # scoring start immediately instead of sitting idle through the retry wait.
+        if (refused and ctx.defer_retry is not None
+                and getattr(ctx.http, "_replay", None) is None
+                and not stop and not ctx.should_stop()):
+            finalize_report(0, pending_retry=True, raise_on_all_failed=False)
+            ctx.defer_retry(run_retries)
             return
-        if failed and len(failed) == len(employers):
-            if refused:
-                raise refused[0][1]
-            raise SourceError(f"None of the {len(employers)} companies' job lists could be read.")
-        if failed:
-            ctx.report.status = "partial"
-            ctx.report.message = ((ctx.report.message + " ") if gone else "") + (
-                f"{self.name}: {len(failed)} of {len(employers)} companies' job lists couldn't "
-                f"be read ({', '.join(failed[:5])}{'…' if len(failed) > 5 else ''})."
-                + (f" {len(refused)} of them asked for a human check, which Jobcu never "
-                   "answers; it tries them again in the next search." if refused else "")
-                + (f" {recovered} more answered when asked again later in the search, after "
-                   "a human check." if recovered else "")
-            )
+        yield from run_retries(None)
 
     def list_jobs(
         self,

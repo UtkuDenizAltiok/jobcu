@@ -423,13 +423,13 @@ class PoliteClient:
             log.info("%s refused %d of its sites in a row: not asked again in this search",
                      server, REFUSALS_IN_A_ROW)
 
-    def ask_again(self, host: str) -> bool:
+    def ask_again(self, host: str, *, cancel: threading.Event | None = None) -> bool:
         """Lets a site that refused Jobcu with a human check, or the shared server that refused
         it, be asked again in this search, each of ASK_AGAIN_AFTER after its first refusal:
-        waits until the next of them (Stop ends the wait). True when the site may be asked now,
-        also when it never refused or its server was already let; False when it refused again
-        at its last chance, or the search stopped. A server let again ends its turn at its next
-        refusal."""
+        waits until the next of them (Stop or `cancel` ends the wait). True when the site may be
+        asked now, also when it never refused or its server was already let; False when it refused
+        again at its last chance, or the search stopped. A server let again ends its turn at its
+        next refusal."""
         server = server_of(host)
         with self._lock:
             if server in self._blocked_servers:
@@ -447,10 +447,12 @@ class PoliteClient:
         if wait > 0 and self._on_wait is not None:
             self._on_wait(key, wait)
         # Counted down rather than read from the clock, so a stopped clock can't hold it.
+        polling = self._should_stop is not None or cancel is not None
         while wait > 0:
-            if self._should_stop is not None and self._should_stop():
+            if ((self._should_stop is not None and self._should_stop())
+                    or (cancel is not None and cancel.is_set())):
                 return False
-            step = min(wait, STOP_POLL_SECONDS if self._should_stop is not None else wait)
+            step = min(wait, STOP_POLL_SECONDS if polling else wait)
             self._sleep(step)
             wait -= step
         with self._lock:
@@ -486,6 +488,11 @@ class PoliteClient:
         search, so the site wasn't asked itself."""
         with self._lock:
             return server_of(host) in self._blocked_servers
+
+    def is_blocked(self, host: str) -> bool:
+        """Whether this site or its shared server is currently blocked by a human check."""
+        with self._lock:
+            return host in self._blocked_hosts or server_of(host) in self._blocked_servers
 
     def _exists(self, host: str) -> bool:
         """Whether the host name has an address at all (asked once per host)."""

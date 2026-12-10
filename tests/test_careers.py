@@ -1821,3 +1821,129 @@ def test_a_recruitee_career_site_on_the_employers_own_address_is_read_there():
     assert jobs[0].country == "DE" and jobs[0].source_job_id == "careers.fakeco.example/7"
     list(recruitee.RecruiteeSource().list_jobs(employer("recruitee", "fakeco"), context(answer)))
     assert asked[-1] == "https://fakeco.recruitee.com/api/offers/"
+
+
+def test_workday_caches_country_facets_skips_unfiltered_page_and_self_heals():
+    fresh = [posting("Analog Design Engineer", "Posted Today", "/job/Limerick/A_1")]
+    board = employer("workday", "https://fakeco.wd1.myworkdayjobs.com/External")
+    source = wd.WorkdaySource()
+    start = NOW - timedelta(hours=24)
+
+    # First search: cache miss -> reads unfiltered page 0, caches facets, then filtered page 0.
+    seen = []
+    ctx = context(workday_handler([fresh], seen=seen))
+    ctx.started_at = NOW
+    jobs = list(source.list_jobs(board, ctx, countries=["IE"], start=start))
+    assert len(jobs) == 1
+    assert [b["appliedFacets"] for b in seen] == [{}, {"locationCountry": ["ie-id"]}]
+
+    # Second search for the same country: cache hit -> skips unfiltered page 0 (50% fewer POSTs).
+    seen.clear()
+    ctx2 = context(workday_handler([fresh], seen=seen))
+    ctx2.started_at = NOW + timedelta(hours=12)
+    jobs2 = list(source.list_jobs(board, ctx2, countries=["IE"], start=start))
+    assert len(jobs2) == 1
+    assert [b["appliedFacets"] for b in seen] == [{"locationCountry": ["ie-id"]}]
+
+    # Search including a country absent from the cache fetches unfiltered page 0 so newly opened
+    # countries are discovered immediately.
+    seen.clear()
+    ctx3 = context(workday_handler([fresh], seen=seen))
+    ctx3.started_at = NOW + timedelta(days=1)
+    jobs3 = list(source.list_jobs(board, ctx3, countries=["IE", "DE"], start=start))
+    assert len(jobs3) == 1 and seen[0]["appliedFacets"] == {}
+
+    # Expired cache (> 14 days old) refreshes via unfiltered page 0.
+    seen.clear()
+    ctx4 = context(workday_handler([fresh], seen=seen))
+    ctx4.started_at = NOW + wd.FACET_CACHE_TTL + timedelta(days=1)
+    list(source.list_jobs(board, ctx4, countries=["IE"], start=start))
+    assert seen[0]["appliedFacets"] == {}
+
+    # Self-healing on rotated facet ID (cached ID returns 0 postings): falls back to unfiltered
+    # page 0, updates cache to the new ID, and still finds the job.
+    rotated_seen = []
+    rotated_facets = [{"facetParameter": "locationCountry", "values": [
+        {"descriptor": "Ireland", "id": "ie-v2", "count": 1}]}]
+
+    def rotated_handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        body = json.loads(request.content)
+        rotated_seen.append(body["appliedFacets"])
+        if not body["appliedFacets"]:
+            return httpx.Response(200, json={
+                "total": 1, "facets": rotated_facets, "jobPostings": [],
+            })
+        if body["appliedFacets"] == {"locationCountry": ["ie-v2"]}:
+            return httpx.Response(200, json={"total": 1, "jobPostings": fresh})
+        return httpx.Response(200, json={"total": 0, "jobPostings": []})
+
+    ctx5 = context(rotated_handler)
+    ctx5.started_at = NOW + wd.FACET_CACHE_TTL + timedelta(days=2)
+    healed = list(source.list_jobs(board, ctx5, countries=["IE"], start=start))
+    assert len(healed) == 1
+    assert rotated_seen == [{"locationCountry": ["ie-id"]}, {}, {"locationCountry": ["ie-v2"]}]
+
+    # Self-healing on changed facet parameter (cached parameter returns HTTP 400).
+    renamed_seen = []
+    renamed_facets = [{"facetParameter": "locationHierarchy1", "values": [
+        {"descriptor": "Ireland", "id": "ie-h1", "count": 1}]}]
+
+    def renamed_handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        body = json.loads(request.content)
+        renamed_seen.append(body["appliedFacets"])
+        if not body["appliedFacets"]:
+            return httpx.Response(200, json={
+                "total": 1, "facets": renamed_facets, "jobPostings": [],
+            })
+        if "locationHierarchy1" in body["appliedFacets"]:
+            return httpx.Response(200, json={"total": 1, "jobPostings": fresh})
+        return httpx.Response(400, json={"error": "unknown facet"})
+
+    ctx6 = context(renamed_handler)
+    ctx6.started_at = NOW + wd.FACET_CACHE_TTL + timedelta(days=3)
+    healed2 = list(source.list_jobs(board, ctx6, countries=["IE"], start=start))
+    assert len(healed2) == 1
+    assert renamed_seen == [{"locationCountry": ["ie-v2"]}, {}, {"locationHierarchy1": ["ie-h1"]}]
+
+
+def test_workday_interleaves_employers_round_robin_across_shards():
+    employers = [
+        employer("workday", "https://a.wd3.myworkdayjobs.com/Jobs", name="A"),
+        employer("workday", "https://b.wd3.myworkdayjobs.com/Jobs", name="B"),
+        employer("workday", "https://c.wd3.myworkdayjobs.com/Jobs", name="C"),
+        employer("workday", "https://d.wd1.myworkdayjobs.com/Jobs", name="D"),
+        employer("workday", "https://e.wd1.myworkdayjobs.com/Jobs", name="E"),
+        employer("workday", "https://f.wd5.myworkdayjobs.com/Jobs", name="F"),
+    ]
+    ordered = wd.WorkdaySource()._order_employers(employers)
+    assert [e.name for e in ordered] == ["A", "D", "F", "B", "E", "C"]
+
+
+def test_workday_load_details_skips_doomed_request_on_already_blocked_host():
+    asked = []
+    sitemap_handler = own_site_handler("Hardware Engineer")
+
+    def handler(request):
+        asked.append((request.url.host, request.url.path))
+        return sitemap_handler(request)
+
+    ctx = context(handler, "workday")
+    board = dataclasses.replace(
+        employer("workday", "https://fakeco.wd5.myworkdayjobs.com/External"),
+        ads="https://own.example/sitemap.xml",
+    )
+    source = wd.WorkdaySource()
+    [listed] = source.list_jobs(board, ctx, countries=["IE"], start=NOW - timedelta(days=7))
+    # Simulate an earlier detail refusal that already marked the host blocked.
+    ctx.http._refused("fakeco.wd5.myworkdayjobs.com")
+    asked.clear()
+    before_requests = ctx.report.requests
+    full = source.load_details(listed, ctx)
+    assert full.description_is_complete and "full fictional ad" in full.description
+    # Zero requests sent to the already-blocked Workday host; only the employer sitemap was read.
+    assert not any(host.endswith("myworkdayjobs.com") for host, _ in asked)
+    assert ctx.report.requests == before_requests + len(asked)

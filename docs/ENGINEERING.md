@@ -12,7 +12,7 @@ itself as a newly edited checkout. State-changing routes require `X-Jobcu: 1`; C
 binding constrain browser access.
 
 `paths.py` locates private data outside every checkout. SQLite migrations are additive and
-numbered; `db.py` currently includes migration 32. The database runs in WAL mode, so the
+numbered; `db.py` currently includes migration 33. The database runs in WAL mode, so the
 many parts of a search that write at once (every source counts its requests) never wait for a
 reader, and a commit doesn't wait for the disk. Keys, settings, uploaded documents, logs,
 reviews and capture files stay private. Reset actions are explicit, scoped and protect usage
@@ -297,7 +297,16 @@ cover that continuation, while usage is cumulative.
 - A Workday ad behind a human check (never passed) is read from the employer's own career site
   when the directory names that site's job sitemap (`Employer.ads`): the page whose address names
   the same vacancy number, taken only with the job's title and a full ad; its date only when
-  earlier than the list's (`WorkdaySource._from_own_site`, `sitemaps.job_pages`). Otherwise,
+  earlier than the list's (`WorkdaySource._from_own_site`, `sitemaps.job_pages`). Hosts or
+  shared servers already refusing requests skip redundant Workday detail requests and fall back
+  immediately without spending request budget. Workday's list reader also remembers each site's
+  country-filter IDs locally for 14 days (`workday_facets`, migration 33, self-healing on empty
+  or error responses and still checking unfiltered page 0 when a searched country is absent so
+  new countries are discovered on day one), interleaves employers round-robin across Workday
+  shards (`wd1`, `wd3`, `wd5`, ...) with `parallel = 6`, and defers temporary human-check
+  retries into a background thread (`Collected.pending_retries`) so filtering, details and
+  scoring run immediately during the retry wait and fold late-recovered jobs into the final
+  results. Otherwise,
   for a person who uses FreeHire, FreeHire's copy of the same vacancy (one request: the title in
   the job's country; the same address, or the same employer and title; only a copy read from
   Workday itself or from another of the employer's own career systems, as FreeHire's source list
