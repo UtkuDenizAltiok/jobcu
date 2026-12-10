@@ -7,6 +7,11 @@ done. Implementation details belong in pull requests; current behavior is descri
 
 ## Recently completed (October to December 2026)
 
+- Searches without location preferences (empty location box, country-only searches, explicit
+  "no city preference" / "anywhere" wording, or job-only preferences) never trap jobs under
+  "Location not verified yet", display job preferences separately from unchecked location errors
+  in Search details, restore legacy saved cards with missing country labels on view, and skip
+  unneeded online town look-ups when the full ad is already complete and no place filter exists.
 - Employer discovery (`employers.py`) uses search-only web research (`fetch_pages=False`)
   without fetching full HTML pages inside the AI session, since Jobcu's own polite HTTP client
   opens and verifies every candidate careers page directly, cutting plan-route token burn on
