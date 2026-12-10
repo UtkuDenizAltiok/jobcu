@@ -207,7 +207,7 @@ class SuccessFactorsSource(CareerSystemSource):
         return dataclasses.replace(
             job,
             source_context=version_of(address, page, employer_board(job)),
-            title=found.get("title") or job.title,
+            title=found.get("title") or _title_after_town(job.title),
             company=found.get("company") or job.company,
             location_text=location or job.location_text,
             country=code or job.country,
@@ -496,6 +496,13 @@ def from_feed(item, employer: Employer) -> FoundJob:
     )
 
 
+_DE_ZIP = re.compile(r"^\d{5}$")
+_DE_STATE_CODES = frozenset({
+    "BW", "BY", "BE", "BB", "HB", "HH", "HE", "MV", "NI", "NW", "NRW", "RP", "SL", "SN", "ST",
+    "SH", "TH",
+})
+
+
 def from_page_address(url: str, employer: Employer) -> FoundJob | None:
     """What a job page's address tells: "/job/Bühl-Praktikum-HR-(dmw)-77815/1108248501/".
 
@@ -507,9 +514,13 @@ def from_page_address(url: str, employer: Employer) -> FoundJob | None:
     if not match:
         return None
     words = [word for word in unquote(match.group(1)).split("-") if word]
+    had_de_zip = bool(words and _DE_ZIP.match(words[-1]))
     if words and _ZIP.match(words[-1]):
         words = words[:-1]
     town = _leading_town(words)
+    if had_de_zip and town and town.country == "DE" and len(words) > 2 and (
+            words[-1] in _DE_STATE_CODES):
+        words = words[:-1]
     return FoundJob(
         source="successfactors",
         source_job_id=f"{employer.board}/{match.group(2)}",
@@ -562,8 +573,18 @@ def _new_in_searched_country(job: FoundJob, sights: dict, countries, start) -> F
 
 
 # Addresses drop the slashes of "(m/w/d)", which the duplicate rules then took for a word of
-# the title.
-_ADDRESS_GENDER = re.compile(r"\s*\((?:[mwdfxi]){2,4}\)\s*$", re.IGNORECASE)
+# the title. Require m + (w or f) + (d or x) so technical acronyms like (WiFi) or (FW) stay.
+_ADDRESS_GENDER = re.compile(r"\s*\(([mwdfxi]{3,4})\)(?=\s|$)", re.IGNORECASE)
+
+
+def _strip_address_gender(title: str) -> str:
+    def drop(match: re.Match) -> str:
+        letters = set(match.group(1).lower())
+        if "m" in letters and ({"w", "f"} & letters) and ({"d", "x"} & letters):
+            return ""
+        return match.group(0)
+
+    return " ".join(_ADDRESS_GENDER.sub(drop, title).split())
 
 
 def _title_after_town(title: str) -> str:
@@ -572,4 +593,4 @@ def _title_after_town(title: str) -> str:
     words = title.split()
     found = _town_and_length(words)
     title = " ".join(words[found[1]:]) if found and words[found[1]:] else title
-    return _ADDRESS_GENDER.sub("", title) or title
+    return _strip_address_gender(title) or title

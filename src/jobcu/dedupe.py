@@ -61,6 +61,7 @@ _GENDER_MARKERS = re.compile(
     r"|\(gn\)|\*in\b|/in\b",
     re.IGNORECASE,
 )
+_SLASHLESS_GENDER = re.compile(r"\(([mwdfxi]{3,4})\)", re.IGNORECASE)
 # Words in company names that usually mean a staffing or recruitment agency.
 _AGENCY_WORDS = re.compile(
     r"recruit|staffing|personal(?:service|dienst|leasing|beratung| gmbh|\b)|personnel|zeitarbeit"
@@ -134,8 +135,19 @@ def normal_company(name: str | None, *, legacy_dashes: bool = False) -> str:
         " ", fold(name, legacy_dashes=legacy_dashes).replace("&", " ")).split())
 
 
+def _strip_slashless_gender(title: str) -> str:
+    def drop(match: re.Match) -> str:
+        letters = set(match.group(1).lower())
+        if "m" in letters and ({"w", "f"} & letters) and ({"d", "x"} & letters):
+            return " "
+        return match.group(0)
+
+    return _SLASHLESS_GENDER.sub(drop, title)
+
+
 def normal_title(title: str | None, *, legacy_dashes: bool = False) -> str:
-    return fold(_GENDER_MARKERS.sub(" ", title or ""), legacy_dashes=legacy_dashes)
+    cleaned = _strip_slashless_gender(_GENDER_MARKERS.sub(" ", title or ""))
+    return fold(cleaned, legacy_dashes=legacy_dashes)
 
 
 def normal_city(location: str | None, *, legacy_dashes: bool = False) -> str:
@@ -147,8 +159,9 @@ def normal_city(location: str | None, *, legacy_dashes: bool = False) -> str:
 def _title_context(job: FoundJob) -> tuple[str, place_list.Town | None]:
     """Remove non-role decorations only for evidence-backed comparison, not saved keys.
 
-    A role's specialism, level and reference numbers stay intact. A place suffix also
-    supplies a missing town, so two explicitly different workplaces cannot collapse.
+    A role's specialism, level and reference numbers stay intact. A place suffix (after a dash
+    or a trailing comma, e.g. "Hardware Engineer, Hanau") also supplies a missing town, so two
+    explicitly different workplaces cannot collapse.
     """
     title = _AD_SUFFIX.sub("", _AD_PREFIX.sub("", job.title.strip()))
     inferred = None
@@ -164,6 +177,14 @@ def _title_context(job: FoundJob) -> tuple[str, place_list.Town | None]:
             listed = place_list.locate(job.location_text, job.country)
             if town and (listed is None or place_list.distance_km(town, listed) <= NEARBY_KM):
                 inferred, title = town, " - ".join(parts[:-1])
+    if inferred is None and job.country and "," in title:
+        head, _, tail = title.rpartition(",")
+        named = re.sub(r"\s*\([^)]*\)\s*$", "", tail.strip())
+        if head.strip() and named:
+            town = place_list.locate(named, job.country, villages=False)
+            listed = place_list.locate(job.location_text, job.country)
+            if town and (listed is None or place_list.distance_km(town, listed) <= NEARBY_KM):
+                inferred, title = town, head.strip()
     return normal_title(title), inferred
 
 

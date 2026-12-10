@@ -39,6 +39,10 @@ done. Implementation details belong in pull requests; current behavior is descri
   stops at the plan's limit until it resets, and pauses before the limit when the account's extra
   usage is on. Settings says what is missing until Claude Code is installed and signed in, and
   shows the plan's usage.
+- Duplicate detection and source readers handle comma-separated town suffixes ("Engineer, Town")
+  and slashless gender markers ("(mwd)"), SuccessFactors pages without a heading strip the
+  leading town and state code from fallback URL titles, FreeHire no longer marks 200-character
+  truncated teaser snippets as complete ads, and single gone-list notes read grammatically.
 - A job whose ad offers several workplaces ("Standorte: Kassel oder Kiel") is checked at each one,
   the job site's town among them, and fits when one of them does: a power-electronics job measured
   only at its job site's town had been ruled out though it fitted from the other.

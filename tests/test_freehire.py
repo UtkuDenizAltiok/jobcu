@@ -289,3 +289,18 @@ def test_each_ad_notes_the_words_of_the_request_that_brought_it():
     assert ctx.words_found["one"] == [["Hardware Engineer", "PCB Designer"],
                                       ["power electronics"]]
     assert ctx.words_found["two"] == [["power electronics"]]
+
+
+def test_truncated_teaser_descriptions_from_employer_sources_are_not_marked_complete():
+    mid_word = ("x" * 195) + "gesta"  # exact 200-char mid-word cut
+    ellipsis = "Design power converters and validate hardware..."
+    full_200 = ("x" * 199) + "."
+    assert not freehire.to_found_job(
+        ad("cut", description=mid_word), ["DE"], frozenset({"greenhouse"})
+    ).description_is_complete
+    assert not freehire.to_found_job(
+        ad("dots", description=ellipsis), ["DE"], frozenset({"greenhouse"})
+    ).description_is_complete
+    assert freehire.to_found_job(
+        ad("sentence", description=full_200), ["DE"], frozenset({"greenhouse"})
+    ).description_is_complete

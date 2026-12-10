@@ -341,9 +341,10 @@ class CareerSystemSource(JobSource):
             log.info("%s: %d of %d refused companies read when asked again", self.name,
                      answered, len(again))
         if gone:
+            noun = "1 company's job list" if len(gone) == 1 else f"{len(gone)} companies' job lists"
+            verb = "wasn't" if len(gone) == 1 else "weren't"
             ctx.report.message = (
-                f"{self.name}: {len(gone)} compan{'ies' if len(gone) != 1 else 'y'}' job "
-                f"list{'s' if len(gone) != 1 else ''} gone in earlier searches weren't asked "
+                f"{self.name}: {noun} gone in earlier searches {verb} asked "
                 f"({', '.join(e.name for e in gone[:5])}{'…' if len(gone) > 5 else ''}): moved "
                 "or closed. Jobcu asks them again every month and finds lists that moved "
                 "through job sites' links and your AI's employer look-up.")
