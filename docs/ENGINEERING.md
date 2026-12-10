@@ -379,8 +379,9 @@ lower-qualification roles and titles that are only an unwanted job type are left
 scoring. Seniority differences within a profession still reach careful scoring.
 
 Travel can use Maps or labelled AI estimates. Unless a city centre is explicitly requested,
-public transport asks for the main station nearest the job (`data/stations.csv`; the centre where
-none is listed), then, within twice the limit, the calculated edge and next main station, then,
+public transport asks for the main station nearest the job (`data/stations.csv`, covering major
+towns across all 27 rail-served supported countries; the centre where none is listed), then,
+within twice the limit, the calculated edge and next main station, then,
 within 1.5 times the limit, the best two of those at two later departures. Other modes sample the
 edge and centre. The fastest usable route counts; this is not the fastest possible journey from
 every district. Google's transit duration holds no wait for the first vehicle, but it is the
@@ -714,4 +715,4 @@ Private-data boundaries are described in [CONTRIBUTING](../CONTRIBUTING.md#priva
 | `tools/check_employers.py` | Inspect directory entries and candidate career systems; live source checks need current terms. |
 | `tools/update_places.py` | Rebuild public GeoNames town/village/region/postcode assets. |
 | `tools/update_official_people.py` | Rebuild German towns' official populations (Destatis), which replace GeoNames' figures. |
-| `tools/update_stations.py` | Rebuild the main railway stations of the biggest towns from GeoNames. |
+| `tools/update_stations.py` | Rebuild the main railway stations of major towns across all supported countries from GeoNames. |

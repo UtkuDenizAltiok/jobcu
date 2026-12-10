@@ -34,6 +34,11 @@ done. Implementation details belong in pull requests; current behavior is descri
   pages (`fetch_pages=False` on Claude plans and Anthropic API), run at everyday effort, order
   verified high-scoring jobs first, and run remaining batches in parallel once the provider is
   confirmed to name real pages, cutting plan token burn and wall-clock time dramatically.
+- Public-transport travel times use main railway stations across all 27 rail-served European
+  countries Jobcu supports (612 stations across 555 towns in `data/stations.csv`, up from 93
+  stations in 3 countries): `tools/update_stations.py` selects main stations automatically from
+  GeoNames using multilingual central-station naming, prominence and precision filters alongside
+  curated multi-terminus hubs.
 - A day given without a time by a country's job service counts as that day in the service's own
   time zone: a 24-hour search started just after midnight no longer shows the job agency's ads
   from the day before yesterday (three such ads had been shown in one search).
