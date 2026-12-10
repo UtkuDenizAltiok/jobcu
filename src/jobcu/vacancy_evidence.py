@@ -33,8 +33,7 @@ def record(job_id: int, kind: str, source_url: str, note: str, *,
     if (not valid or not note.strip() or kind not in {"closed", "posted_before"}
             or kind == "posted_before" and (posted_before is None or posted_before.tzinfo is None)):
         raise ValueError("Verified vacancy evidence needs its source, fact and date bound.")
-    with db.connect() as conn:
-        conn.execute("BEGIN IMMEDIATE")
+    with db.connect(write=True) as conn:
         if not conn.execute("SELECT 1 FROM jobs WHERE id = ?", (job_id,)).fetchone():
             raise KeyError(job_id)
         value = posted_before.isoformat() if posted_before else None
@@ -59,7 +58,7 @@ def records() -> list[dict]:
 
 
 def undo(evidence_id: int) -> None:
-    with db.connect() as conn:
+    with db.connect(write=True) as conn:
         if not conn.execute("DELETE FROM vacancy_evidence WHERE id = ?", (evidence_id,)).rowcount:
             raise KeyError(evidence_id)
 

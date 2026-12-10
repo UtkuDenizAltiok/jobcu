@@ -60,8 +60,8 @@ def note(source: str, board: str, job_ids: Iterable[str],
     ids = list(dict.fromkeys(job_ids))
     if not ids:
         return {}  # an empty answer is no reading: after it, every job would look new
-    with db.connect() as conn:
-        conn.execute("BEGIN IMMEDIATE")  # two readings of one list never both see "no reading"
+    with db.connect(write=True) as conn:
+        # Serialized write: two readings of one list never both see "no reading".
         reading = conn.execute(
             "SELECT read_at FROM list_readings WHERE source = ? AND board = ?",
             (source, board)).fetchone()

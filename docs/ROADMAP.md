@@ -14,6 +14,10 @@ done. Implementation details belong in pull requests; current behavior is descri
   passed to scoring as intended instead of marking every job "Location not verified yet" and
   skipping online requirement look-ups; saved searches affected by the earlier bug show their
   qualifying cards back in Results on view.
+- Concurrent source writers queue through a per-database write lock (`db.connect(..., write=True)`),
+  and career-site request budgets without daily or monthly limits skip unnecessary database reads,
+  eliminating Windows "database is locked" failures during parallel source collection; a reset also
+  re-enables WAL mode for the next search in the same session.
 - Jobs new on an employer's list since its last reading count as new however long ago that
   reading was: searches four days apart had sent none of 2,388 such jobs to the title check,
   a channel that gave two of an earlier search's best cards.

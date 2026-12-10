@@ -139,7 +139,7 @@ def found_employers() -> tuple[Employer, ...]:
 
 
 def save_found_employer(employer: Employer, found_at: datetime) -> None:
-    with db.connect() as conn:
+    with db.connect(write=True) as conn:
         conn.execute(
             """INSERT OR REPLACE INTO found_employers
                (system, board, name, countries, elsewhere, towns, found_at, jobs)
@@ -151,7 +151,7 @@ def save_found_employer(employer: Employer, found_at: datetime) -> None:
 
 
 def forget_found_employer(employer: Employer) -> None:
-    with db.connect() as conn:
+    with db.connect(write=True) as conn:
         conn.execute("DELETE FROM found_employers WHERE system = ? AND board = ?",
                      (employer.system, employer.board))
 
@@ -224,7 +224,7 @@ def lists_found_gone() -> set[tuple[str, str]]:
 
 def _note_gone(employer: "Employer", now: datetime) -> None:
     stamp = now.isoformat(timespec="seconds")
-    with db.connect() as conn:
+    with db.connect(write=True) as conn:
         conn.execute(
             "INSERT INTO gone_lists (system, board, first_gone_at, last_gone_at) "
             "VALUES (?, ?, ?, ?) ON CONFLICT (system, board) DO UPDATE SET last_gone_at = "
@@ -232,7 +232,7 @@ def _note_gone(employer: "Employer", now: datetime) -> None:
 
 
 def _note_answered(employer: "Employer") -> None:
-    with db.connect() as conn:
+    with db.connect(write=True) as conn:
         conn.execute("DELETE FROM gone_lists WHERE system = ? AND board = ?",
                      (employer.system, employer.board.lower()))
 
