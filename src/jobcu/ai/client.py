@@ -454,9 +454,10 @@ class AIClient:
                 extra["prompt_prefix"] = prompt_prefix
             if waits:
                 extra["batch"] = True
-            if not can_batch and _accepts_argument(adapter.complete_json, "allow_batch"):
+            if (not can_batch and getattr(adapter, "can_batch", False)
+                    and _accepts_argument(adapter.complete_json, "allow_batch")):
                 extra["allow_batch"] = False
-            if _accepts_argument(adapter.complete_json, "cache_writes"):
+            if getattr(adapter, "supports_cache_control", False):
                 extra["cache_writes"] = bool(prompt_prefix)
             try:
                 with self._request(step, provider, model, waits=waits):

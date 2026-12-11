@@ -127,6 +127,7 @@ class GeminiAdapter(ProviderAdapter):
     can_recover_requests = True
     can_flex = True
     can_batch = True
+    supports_cache_control = True
     _genai_client: genai.Client | None = None
 
     def __init__(self, api_key: str, base_url: str = "", timeout: float = 180.0) -> None:
