@@ -69,7 +69,10 @@ def test_reads_the_window_and_keeps_the_ads_that_match():
     assert [job.source_job_id for job in jobs] == ["1", "2", "4"]
     params = requests[0].url.params
     assert params["sort"] == "pubdate-desc" and params["limit"] == "100"
-    assert 24 * 60 < int(params["published-after"]) <= 24 * 60 + 10
+    expected_after = (NOW - timedelta(hours=24, minutes=5)).astimezone(SWEDEN).strftime(
+        "%Y-%m-%dT%H:%M:%S"
+    )
+    assert params["published-after"] == expected_after
     assert "description{text}" in requests[0].headers["X-Fields"]  # only the fields Jobcu uses
     kista = jobs[1]
     assert kista.location_text == "Kista, Västra Götalands län" and kista.country == "SE"
@@ -154,3 +157,17 @@ def test_a_place_named_twice_is_written_once():
     item = ad("1", "Job", workplace_address={"city": "TÄBY", "municipality": "Täby",
                                              "region": "Stockholms län", "country": "Sverige"})
     assert jobtech.to_found_job(item).location_text == "Täby, Stockholms län"
+
+
+def test_published_after_uses_query_start_time_deterministically_for_replays():
+    seen = []
+
+    def handler(request):
+        seen.append(request.url.params["published-after"])
+        return httpx.Response(200, json={"hits": []})
+
+    fixed = datetime(2026, 12, 10, 20, 0, 0, tzinfo=UTC)
+    q = JobQuery(countries=["SE"], places=[], terms=[term("Hardware Engineer")],
+                 posted_within_hours=24, started_at=fixed)
+    list(jobtech.JobTechSource().search(q, context(handler)))
+    assert seen == ["2026-12-09T20:55:00"]  # Europe/Stockholm (UTC+1) minus 5 min margin
