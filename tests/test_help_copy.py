@@ -116,3 +116,25 @@ def test_one_click_brings_the_note_and_the_setup_and_page_errors_reach_the_log(c
         problem = {"message": "TypeError: card.parts is undefined", "where": "app.js:1290"}
         assert client.post("/api/browser-problem", headers=headers, json=problem).status_code == 200
     assert "Browser problem: TypeError: card.parts is undefined (app.js:1290)" in caplog.text
+
+
+def test_about_reports_chatgpt_sign_in_status_truthfully_after_sign_out(tmp_path):
+    # A computer that signed out keeps its host_id and client_id in chatgpt.json.
+    (tmp_path / "chatgpt.json").write_text(json.dumps({
+        "version": 1, "host_id": "urn:uuid:fictional", "active": "oaiapp_fictional",
+        "welcome": False, "welcomed": [],
+        "registrations": [{"client_id": "oaiapp_fictional", "subject": "sub_1",
+                           "email": "person@example.com", "access_token": None,
+                           "refresh_token": None, "scopes": []}],
+    }), encoding="utf-8")
+    assert "Signed in with ChatGPT: no" in helpcopy.about(tmp_path)
+
+    (tmp_path / "chatgpt.json").write_text(json.dumps({
+        "version": 1, "host_id": "urn:uuid:fictional", "active": "oaiapp_fictional",
+        "welcome": False, "welcomed": [],
+        "registrations": [{"client_id": "oaiapp_fictional", "subject": "sub_1",
+                           "email": "person@example.com", "access_token": "tok",
+                           "refresh_token": "ref",
+                           "scopes": ["openid", "chatgpt.tokens.use.direct"]}],
+    }), encoding="utf-8")
+    assert "Signed in with ChatGPT: yes" in helpcopy.about(tmp_path)

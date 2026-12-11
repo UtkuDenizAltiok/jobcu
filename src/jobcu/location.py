@@ -917,7 +917,11 @@ def _research_condition(
         log.info("Condition %r couldn't be checked: %s", text, exc)
         return Condition(text=text, understood_as=text, status="not_checked",
                          kind="could_not_check", note=exc.message)
-    sources = [Source(url=source.url, title=source.title) for source in reply.sources]
+    found_sources = reply.sources or [
+        source for source in (getattr(reply, "search_results", None) or ())
+        if source.url and source.url in reply.text
+    ]
+    sources = [Source(url=source.url, title=source.title) for source in found_sources]
     return _as_condition(text, answer, sources, countries)
 
 

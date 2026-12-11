@@ -472,7 +472,8 @@ def _look_up(client: AIClient, lines: list[str], jobs: int,
     )
     for job in answer.jobs:
         own_notes = _job_notes(reply.text, job.id, jobs)
-        if not (job.found and reply.sources and job.role_and_skills is not None
+        if not (job.found and (reply.sources or getattr(reply, "search_results", None))
+                and job.role_and_skills is not None
                 and 0 <= job.role_and_skills <= 40 and job.role_words.strip()
                 and len(job.role_words.split()) <= 20
                 and requirements._plain(job.role_words) in requirements._plain(own_notes)):

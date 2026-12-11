@@ -763,3 +763,20 @@ def test_employer_look_ups_use_search_only_without_fetching_full_pages(monkeypat
     )
     employers.find(ai_client(ai), web({}), NURSE, ["IE"], [], now=NOW)
     assert seen_fetch == [False, False]
+
+
+def test_none_employer_answer_backed_by_search_results_counts_as_complete(monkeypatch):
+    from jobcu.ai.base import ResearchReply, Source, Usage
+
+    monkeypatch.setattr(employers, "career_sources", lambda: [FakeTeamtailor()])
+
+    class SearchResultsNoneAI(SeveralAnswersAI):
+        def research(self, **request):
+            self.asked.append(request["prompt"])
+            return ResearchReply(
+                "NONE", sources=[], usage=Usage(10, 5, web_searches=1),
+                search_results=[Source("https://directory.example/ie", "Directory")],
+            )
+
+    found = employers.find(ai_client(SearchResultsNoneAI()), web({}), NURSE, ["IE"], [], now=NOW)
+    assert found.failed_countries == []

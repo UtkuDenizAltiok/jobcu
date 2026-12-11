@@ -144,11 +144,14 @@ class ChatGPTPlanAdapter(OpenAIAdapter):
     def list_models(self) -> list[str]:
         """The signed-in account's models for a model picker, in OpenAI's order."""
         client = self._client()
-        try:
-            answer = self._authorized(lambda headers: client.get(
-                "/models", cast_to=object, options={"headers": headers}))
-        except Exception as exc:
-            raise self._translate(exc) from exc
+
+        def fetch(headers: dict):
+            try:
+                return client.get("/models", cast_to=object, options={"headers": headers})
+            except Exception as exc:
+                raise self._translate(exc) from exc
+
+        answer = self._authorized(fetch)
         models = answer.get("models") if isinstance(answer, dict) else None
         listed = [item for item in models if isinstance(item, dict)
                   and item.get("visibility") == "list"
@@ -195,7 +198,7 @@ def translate_plan_error(exc: Exception) -> Exception:
         status = getattr(exc, "status_code", None)
         body = exc.body if isinstance(exc.body, dict) else {}
         inner = body.get("error") if isinstance(body.get("error"), dict) else body
-        code = str(inner.get("code") or getattr(exc, "code", None) or "")
+        code = str(inner.get("code") or getattr(exc, "code", None) or inner.get("type") or "")
         param = inner.get("param") or getattr(exc, "param", None)
         detail = (f"{status or 'stream'} {code or '-'} param={param or '-'} "
                   f"request={getattr(exc, 'request_id', None) or '-'}: {str(exc)[:300]}")

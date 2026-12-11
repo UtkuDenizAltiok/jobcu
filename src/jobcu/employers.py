@@ -218,8 +218,9 @@ def _ask(client: AIClient, profile: Profile, countries: list[str],
             # names and addresses often carries no citation; every address is checked by Jobcu
             # anyway). An uncited "NONE" proves nothing. On 2026-11-12 two countries' answers,
             # each after more than 30 searches, stayed "incomplete" and due again every search.
-            searched = bool(reply.sources) or reply.usage.web_searches > 0
-            lookup = _Lookup(code, rows, bool(reply.sources) and empty or searched and in_country)
+            has_pages = bool(reply.sources or getattr(reply, "search_results", None))
+            searched = has_pages or reply.usage.web_searches > 0
+            lookup = _Lookup(code, rows, has_pages and empty or searched and in_country)
             if lookup.complete and not empty and len(rows) < SHORT_ANSWER and not stopped.is_set():
                 try:
                     lookup.named += _more(client, person, where, code, rows)

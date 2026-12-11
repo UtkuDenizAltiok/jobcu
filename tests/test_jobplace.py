@@ -508,3 +508,22 @@ def test_jobplace_research_uses_scoring_effort():
     researcher.settings.ai.reasoning_effort = "high"
     jobplace.find_online(researcher, jobs(("Deutschland", "DE")), [0])
     assert efforts == ["low"]
+
+
+def test_online_role_reassessment_accepts_search_results_when_inline_citations_are_absent():
+    # ChatGPT plan web searches often list returned pages in search_results with empty sources.
+    class SearchResultsOnly(Researcher):
+        def research(self, **request):
+            return ResearchReply(
+                "JOB J0\nMunich. Design power converters and run lab validation on boards.",
+                sources=[],
+                usage=Usage(10, 5, web_searches=1),
+                search_results=[Source("https://careers.acme.example/jobs/7", "Acme")],
+            )
+
+    row = {**online("J0", ["Munich"]), "role_and_skills": 37,
+           "role_words": "Design power converters and run lab validation on boards"}
+    found = jobplace.find_online(SearchResultsOnly([], [[row]]), jobs(("Deutschland", "DE")), [0])
+    assert found.requirements[0].role_and_skills == 37
+    assert found.requirements[0].role_words == (
+        "Design power converters and run lab validation on boards")

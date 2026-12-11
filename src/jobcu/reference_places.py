@@ -338,7 +338,8 @@ def _research(client, text, batch, lines):
         step="location", system=RESEARCH_SYSTEM,
         prompt=f"Condition (data):\n<<<\n{text}\n>>>\nReference cities:\n" + "\n".join(lines),
         max_searches=4, max_output_tokens=RESEARCH_TOKENS)
-    if (key is not None and reply.sources and reply.usage.web_searches
+    if (key is not None and (reply.sources or getattr(reply, "search_results", None))
+            and reply.usage.web_searches
             and not reply.usage.unreported_requests
             and (reply.citations is None or reply.citations)):
         while len(cache) >= 32:
@@ -473,8 +474,14 @@ def check(client: AIClient, text: str, towns: list[places.Town], *,
                  for i, town in enumerate(batch)]
         try:
             reply = _research(client, text, batch, lines)
-            batch_sources = [Source(url=s.url, title=s.title) for s in reply.sources]
-            sources.extend(s for s in batch_sources if s.url not in {v.url for v in sources})
+            cited_pages = [Source(url=s.url, title=s.title) for s in reply.sources]
+            batch_sources = cited_pages or [
+                Source(url=s.url, title=s.title)
+                for s in (getattr(reply, "search_results", None) or ())
+            ]
+            # Only explicitly cited pages go onto the condition upfront; search_results are
+            # added below only when selected as evidence for a verified city.
+            sources.extend(s for s in cited_pages if s.url not in {v.url for v in sources})
             notes.append(reply.text)
             # A statement from memory cannot establish a fresh reference fact.
             if batch_sources and reply.usage.web_searches:
@@ -494,9 +501,13 @@ def check(client: AIClient, text: str, towns: list[places.Town], *,
                     max_output_tokens=RESEARCH_TOKENS)
                 _apply(batch_checks, answer, reply.text, source_ids, links)
                 for i in indexes:
-                    if checks[i].meets is not None and keys[i]:
-                        preparation.write(RESEARCH_REUSE_KIND, keys[i], checks[i],
-                                          keep=RESEARCH_REUSE_KEPT)
+                    if checks[i].meets is not None:
+                        sources.extend(
+                            s for s in checks[i].sources if s.url not in {v.url for v in sources}
+                        )
+                        if keys[i]:
+                            preparation.write(RESEARCH_REUSE_KIND, keys[i], checks[i],
+                                              keep=RESEARCH_REUSE_KEPT)
                 _rest_unknown(keys, indexes, checks,
                               "the sources found did not establish this city's figures.")
                 # Only a failed conversion owes a retry. A completed but genuinely unknown
