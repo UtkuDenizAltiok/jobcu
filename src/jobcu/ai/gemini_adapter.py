@@ -72,7 +72,23 @@ FLEX_RETRY_AFTER_SECONDS = 600
 FLEX_NOTICE = ("Google's half-price Flex processing was busy or failed several times, so this "
                "search used normal processing at the normal price while it was busy.")
 _REFUSAL_REASONS = {"SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION"}
+# Starting 2027-01-12, Gemini 4 models bill automatic cache writes at 1.25x base input tokens
+# (5-minute TTL, 0.05x reads), while Gemini 3 and earlier keep free implicit caching. Unique /
+# single-turn requests opt out of new cache writes; repeated-prefix bulk steps keep caching on.
+_GEMINI_MAJOR = re.compile(r"^gemini-(\d+)(?:\b|[-.])", re.IGNORECASE)
 log = logging.getLogger(__name__)
+
+
+def _is_gemini_4_or_later(model: str) -> bool:
+    match = _GEMINI_MAJOR.match(model.removeprefix("models/").strip())
+    return bool(match and int(match.group(1)) >= 4)
+
+
+def _cache_control_refused(error: Exception) -> bool:
+    if not isinstance(error, AIBadRequest):
+        return False
+    detail = f"{error.detail or ''} {error.message or ''}".lower()
+    return "cache_control" in detail or "cachecontrol" in detail
 
 
 class _FlexRefused(Exception):
@@ -127,6 +143,7 @@ class GeminiAdapter(ProviderAdapter):
         # Structured requests that can wait go to Google's Batch API while Flex is refused.
         self._batches = gemini_batch.BatchQueue(gemini_batch.BatchService(self._client))
         self._batch_told = False
+        self._cache_control_unsupported = False
 
     def configure_request_recovery(self, context: RecoveryContext) -> None:
         self._recovery_context.current = context
@@ -171,11 +188,15 @@ class GeminiAdapter(ProviderAdapter):
         max_output_tokens: int,
         batch: bool = False,
         allow_batch: bool = True,
+        cache_writes: bool = True,
     ) -> RawReply:
         if model.removeprefix("models/") in EVENT_MODELS:
             reply = self._event_stream(model, system, prompt, effort, max_output_tokens, schema,
-                                       batch=batch, allow_batch=allow_batch)
+                                       batch=batch, allow_batch=allow_batch,
+                                       cache_writes=cache_writes)
             return RawReply(reply.text, reply.usage, reply.recovery_id)
+        disable_cache = (not cache_writes and _is_gemini_4_or_later(model)
+                         and not self._cache_control_unsupported)
         config = types.GenerateContentConfig(
             system_instruction=system,
             response_mime_type="application/json",
@@ -184,25 +205,43 @@ class GeminiAdapter(ProviderAdapter):
             thinking_config=types.ThinkingConfig(thinking_level=effort.upper()) if effort else None,
             # Jobcu gives the model no tools here, so the library's tool loop stays off.
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+            http_options=(types.HttpOptions(extra_body={"cacheControl": {"mode": "OFF"}})
+                          if disable_cache else None),
         )
-        reply = self._stream(model, prompt, config)
+        reply = self._stream_with_cache_fallback(model, prompt, config)
         return RawReply(reply.text, reply.usage)
 
     def research(
         self, *, model: str, system: str, prompt: str, max_searches: int, max_output_tokens: int,
-        effort: Effort | None = None,
+        effort: Effort | None = None, cache_writes: bool = False,
     ) -> ResearchReply:
         if model.removeprefix("models/") in EVENT_MODELS:
             return self._event_stream(model, system, prompt, effort, max_output_tokens,
-                                      web_search=True)
+                                      web_search=True, cache_writes=cache_writes)
+        disable_cache = (not cache_writes and _is_gemini_4_or_later(model)
+                         and not self._cache_control_unsupported)
         config = types.GenerateContentConfig(
             system_instruction=system,
             max_output_tokens=max_output_tokens,
             thinking_config=types.ThinkingConfig(thinking_level=effort.upper()) if effort else None,
             tools=[types.Tool(google_search=types.GoogleSearch())],
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+            http_options=(types.HttpOptions(extra_body={"cacheControl": {"mode": "OFF"}})
+                          if disable_cache else None),
         )
-        return self._stream(model, prompt, config, web_search=True)
+        return self._stream_with_cache_fallback(model, prompt, config, web_search=True)
+
+    def _stream_with_cache_fallback(self, model: str, prompt: str,
+                                    config: types.GenerateContentConfig,
+                                    *, web_search: bool = False) -> ResearchReply:
+        try:
+            return self._stream(model, prompt, config, web_search=web_search)
+        except AIBadRequest as exc:
+            if not (config.http_options is not None and _cache_control_refused(exc)):
+                raise
+            self._cache_control_unsupported = True
+            return self._stream(model, prompt, config.model_copy(update={"http_options": None}),
+                                web_search=web_search)
 
     def _event_resource(self):
         client = self._client()
@@ -215,13 +254,16 @@ class GeminiAdapter(ProviderAdapter):
         return self._interactions
 
     def _event_stream(self, model, system, prompt, effort, max_tokens, schema=None,
-                      *, web_search=False, batch=False, allow_batch=True):
+                      *, web_search=False, batch=False, allow_batch=True, cache_writes=True):
         model = model.removeprefix("models/")
         generation = {"max_output_tokens": max_tokens, "thinking_summaries": "auto"}
         if effort:
             generation["thinking_level"] = effort
         request = dict(model=model, input=prompt, system_instruction=system,
                        stream=True, store=False, background=False, generation_config=generation)
+        if (not cache_writes and _is_gemini_4_or_later(model)
+                and not self._cache_control_unsupported):
+            request["extra_body"] = {"cache_control": {"mode": "off"}}
         if schema is not None:
             request["response_format"] = {
                 "type": "text", "mime_type": "application/json", "schema": schema}
@@ -377,6 +419,16 @@ class GeminiAdapter(ProviderAdapter):
             context.notify(FLEX_NOTICE)
 
     def _send_events(self, request, web_search, context):
+        try:
+            return self._send_events_once(request, web_search, context)
+        except AIBadRequest as exc:
+            if not ("extra_body" in request and _cache_control_refused(exc)):
+                raise
+            self._cache_control_unsupported = True
+            plain = {k: v for k, v in request.items() if k != "extra_body"}
+            return self._send_events_once(plain, web_search, context)
+
+    def _send_events_once(self, request, web_search, context):
         flex = request.get("service_tier") == "flex"
         state = EventAnswer(model=request["model"], web_search=web_search,
                             service_tier="flex" if flex else "")

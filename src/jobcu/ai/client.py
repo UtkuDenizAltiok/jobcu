@@ -456,6 +456,8 @@ class AIClient:
                 extra["batch"] = True
             if not can_batch and _accepts_argument(adapter.complete_json, "allow_batch"):
                 extra["allow_batch"] = False
+            if _accepts_argument(adapter.complete_json, "cache_writes"):
+                extra["cache_writes"] = bool(prompt_prefix)
             try:
                 with self._request(step, provider, model, waits=waits):
                     reply = self._call_adapter(adapter.complete_json, step, provider,
