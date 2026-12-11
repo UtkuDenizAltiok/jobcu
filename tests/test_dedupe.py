@@ -585,3 +585,33 @@ def test_a_comma_separated_town_suffix_and_slashless_gender_marker_still_match()
     assert normal_title("Firmware Engineer (mwd)") == "firmware engineer"
     assert normal_title("Firmware Engineer (FW)") == "firmware engineer fw"
     assert normal_title("Embedded Engineer (WiFi)") == "embedded engineer wifi"
+
+
+@pytest.mark.parametrize(("coded", "canonical"), [
+    ("6164 Acme Diagnostics GmbH", "Acme"),
+    ("517z Example Health Nederland B.V.", "Example Health"),
+])
+def test_a_leading_company_code_joins_the_same_ad_without_merging_different_ads(coded, canonical):
+    full = " ".join(
+        f"Task {n} covers designing, validating and documenting instrument circuit stage {n} "
+        f"for laboratory compliance verification."
+        for n in range(1, 10)
+    )
+    a = job("adzuna", "1", company=coded, title="Senior Electronics Engineer", city="Mannheim",
+            description=full, description_is_complete=True)
+    b = job("board", "2", company=canonical, title="Senior Electronics Engineer", city="Mannheim",
+            description=full[:460], description_is_complete=False)
+    assert len(group_duplicates([a, b], KINDS)) == 1
+    # Different ad texts with a leading code never merge.
+    other = job("board", "3", company=canonical, title="Senior Electronics Engineer",
+                city="Mannheim",
+                description=" ".join(
+                    f"Clinic visit {n} inspects hospital sterilization equipment unit {n} "
+                    f"and trains clinical maintenance staff."
+                    for n in range(1, 10)
+                ),
+                description_is_complete=True)
+    assert len(group_duplicates([a, other], KINDS)) == 2
+    # Real numeric company names keep their numbers in normal_company().
+    assert normal_company("50Hertz Transmission GmbH") == "50hertz transmission"
+    assert normal_company("3M Deutschland GmbH") == "3m"

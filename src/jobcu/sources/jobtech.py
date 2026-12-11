@@ -11,9 +11,8 @@ single words ("kraftelektronik" isn't found by "elektronik"), so reading the who
 more of the right jobs. Only the fields Jobcu uses are asked for, which halves the download.
 """
 
-import math
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -49,9 +48,12 @@ class JobTechSource(JobSource):
     def search(self, query: JobQuery, ctx: SourceContext) -> Iterator[FoundJob]:
         budget = RequestBudget(self.id, self.name, LIMITS)
         start = window_start(query.started_at, query.posted_within_hours)
-        # A few minutes more than the window, so no ad is lost to rounding; the exact window is
-        # applied to each ad below.
-        minutes = math.ceil((datetime.now(UTC) - start).total_seconds() / 60) + 5
+        # An absolute Swedish local timestamp (5 minutes before the window start, so no ad is
+        # lost to rounding) keeps repeated/twin queries identical regardless of wall-clock time;
+        # the exact window is still applied to each ad below.
+        published_after = (start - timedelta(minutes=5)).astimezone(SWEDISH_TIME).strftime(
+            "%Y-%m-%dT%H:%M:%S"
+        )
         languages = {"en", *COUNTRIES["SE"].ad_languages}
         seen: set[str] = set()
         before: str | None = None
@@ -61,7 +63,7 @@ class JobTechSource(JobSource):
                 for offset in range(0, MAX_OFFSET + 1, PAGE_SIZE):
                     if ctx.should_stop():
                         return
-                    hits = self._page(minutes, before, offset, budget, ctx)
+                    hits = self._page(published_after, before, offset, budget, ctx)
                     for item in hits:
                         count += 1
                         oldest = item.get("publication_date") or oldest
@@ -85,11 +87,11 @@ class JobTechSource(JobSource):
             ctx.report.status = "partial"
             ctx.report.message = exc.message
 
-    def _page(self, minutes: int, before: str | None, offset: int, budget,
+    def _page(self, published_after: str, before: str | None, offset: int, budget,
               ctx: SourceContext) -> list[dict]:
         budget.spend()
         ctx.report.requests += 1
-        params = {"published-after": minutes, "sort": "pubdate-desc", "limit": PAGE_SIZE,
+        params = {"published-after": published_after, "sort": "pubdate-desc", "limit": PAGE_SIZE,
                   "offset": offset}
         if before:
             params["published-before"] = before

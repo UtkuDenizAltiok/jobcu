@@ -82,6 +82,9 @@ _LEVEL_WORDS = re.compile(
 
 
 _REFERENCE_NUMBERS = re.compile(r"\b\d{3,}\b")
+# Leading numeric/alphanumeric entity code some job boards prepend ("6164 Acme Diagnostics",
+# "517z Example Health"): matched only inside the evidence-backed company-variant join.
+_LEADING_COMPANY_CODE = re.compile(r"^\d{3,}[a-z]?$")
 _AD_PREFIX = re.compile(r"^(?:wir\s+suchen|gesucht|we\s+are\s+hiring|wanted)\s*:?\s+", re.I)
 _AD_SUFFIX = re.compile(r"\s+(?:gesucht|wanted)\s*[!.]?$", re.I)
 
@@ -372,8 +375,14 @@ def group_duplicates(jobs: list[FoundJob], source_kinds: dict[str, str]) -> list
     # complete-text guards.
     for company, members in by_company.items():
         words = company.split()
-        for end in range(1, len(words)):
-            parent_members = by_company.get(" ".join(words[:end]), [])
+        parents = [" ".join(words[:end]) for end in range(1, len(words))]
+        if len(words) >= 2 and _LEADING_COMPANY_CODE.fullmatch(words[0]):
+            # Also match a copy whose job board prepended an internal entity/client code
+            # ("6164 Acme Diagnostics" -> "acme diagnostics" / "acme"), still requiring the
+            # same place, title and ad text below.
+            parents.extend(" ".join(words[1:end]) for end in range(2, len(words) + 1))
+        for parent_name in dict.fromkeys(parents):
+            parent_members = by_company.get(parent_name, [])
             for a in members:
                 for b in parent_members:
                     if (find(a) != find(b)
