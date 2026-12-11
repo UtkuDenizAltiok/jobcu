@@ -333,3 +333,24 @@ def test_a_service_that_won_t_list_its_searches_pages_is_asked_without_that_opti
     assert "include" in first and "include" not in second
     plan.research(**research)  # never sent the same way again
     assert "include" not in json.loads(plan.seen[2].content)
+
+
+def test_listing_models_renews_a_refused_token_once(plan):
+    plan.replies.extend([
+        refusal(401, "subscription_sharing_invalid_user"),
+        httpx.Response(200, json={"models": [
+            {"slug": "gpt-fictional-a", "display_name": "Fictional A", "visibility": "list"}]}),
+    ])
+    assert plan.list_models() == ["gpt-fictional-a"]
+    assert plan.account.renewed == 1
+    assert [req.headers["authorization"] for req in plan.seen] == [
+        "Bearer fictional-access-1", "Bearer fictional-access-2"]
+
+
+def test_a_plan_limit_reported_in_the_error_type_still_waits_for_the_plan(plan):
+    plan.replies.append(httpx.Response(429, json={"error": {
+        "type": "subscription_sharing_usage_limit_exceeded",
+        "code": None, "message": "Fictional plan limit"}}))
+    with pytest.raises(AIPlanLimit) as caught:
+        ask(plan)
+    assert caught.value.manage_url == USAGE_PAGE and caught.value.message == MSG_PLAN_LIMIT

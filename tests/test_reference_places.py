@@ -752,3 +752,32 @@ def test_only_an_earlier_wording_with_facts_for_these_cities_is_judged(cities):
                            request=REWORDED)
     assert judging.judged == []
     assert [k for k, _ in judging.calls].count("research") == 1
+
+
+def test_reference_facts_verify_from_search_results_without_dumping_uncited_links(cities):
+    from jobcu.ai.base import ResearchReply, Source, Usage
+
+    class SearchResultsClient(Client):
+        def research(self, **request):
+            self.calls.append(("research", request))
+            return ResearchReply(
+                text="CITY C0\nThe full condition is met.\nCITY C1\nThe full condition is not met.",
+                sources=[],
+                usage=Usage(10, 5, web_searches=2),
+                search_results=[
+                    Source("https://official.example/atlas", "Official Atlas"),
+                    Source("https://unrelated.example/other", "Unrelated Page"),
+                ],
+            )
+
+    client = SearchResultsClient(rows=[
+        ReferenceAnswer(id="C0", meets=True, evidence="The full condition is met.",
+                        source_ids=["S0"]),
+        ReferenceAnswer(id="C1", meets=False, evidence="The full condition is not met.",
+                        source_ids=["S0"]),
+    ])
+    result = reference_places.check(client, "City service", cities[:2])
+    assert result.status == "applied"
+    assert [c.meets for c in result.reference_checks] == [True, False]
+    # Only the source actually chosen for verified cities appears on the condition.
+    assert [s.url for s in result.sources] == ["https://official.example/atlas"]

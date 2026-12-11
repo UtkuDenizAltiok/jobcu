@@ -1990,7 +1990,7 @@ async function signInWithChatGPT(button, choice) {
   });
 }
 
-/** Back from OpenAI's sign-in page: say how it went, once. */
+/** Back from OpenAI's sign-in page: say how it went, once, and load the plan's models. */
 function showChatGPTReturn() {
   if (!new URLSearchParams(window.location.search).has("chatgpt")) return;
   history.replaceState(null, "", "/#/settings");
@@ -2003,9 +2003,14 @@ function showChatGPTReturn() {
   }
   const result = state.settings.chatgpt.last_result;
   if (result) {
-    const next = result.ok && !state.settings.ai.model.trim()
-      ? " Now load the model list, pick a model and press Save." : "";
+    const needsPick = result.ok && (
+      state.settings.ai.provider !== "chatgpt" || !state.settings.ai.model.trim()
+    );
+    const next = needsPick ? " Pick a model below and press Save." : "";
     setStatus($("chatgpt-status"), result.ok ? "ok" : "problem", result.message + next);
+    if (result.ok && state.provider === "chatgpt" && state.settings.chatgpt.plan_allowed) {
+      loadModels($("load-models"));
+    }
   }
 }
 
@@ -2194,6 +2199,31 @@ function renderKeyRow(row, status, label, editing = false) {
     );
   }
   row.replaceChildren(form, message);
+}
+
+async function loadModels(button) {
+  await busy(button, async () => {
+    const status = $("model-list-status");
+    status.textContent = "Asking the provider for its models…";
+    try {
+      const result = await api("/api/ai/models", {
+        method: "POST",
+        body: { provider: state.provider, base_url: $("base-url").value,
+          compatible_protocol: $("compatible-protocol").value },
+      });
+      if (result.error) {
+        status.textContent = result.error;
+        return;
+      }
+      $("model-list").replaceChildren(...result.models.map((name) =>
+        el("option", { value: name, label: result.labels?.[name] })));
+      status.textContent = result.models.length
+        ? `${result.models.length} models found. Click the Model box to pick one.`
+        : "The provider didn't list any models. You can type a model name instead.";
+    } catch (error) {
+      status.textContent = error.message;
+    }
+  });
 }
 
 async function saveAiChoice() {
@@ -2670,30 +2700,7 @@ function setUpSettingsActions() {
     }),
   );
 
-  $("load-models").addEventListener("click", (event) =>
-    busy(event.target, async () => {
-      const status = $("model-list-status");
-      status.textContent = "Asking the provider for its models…";
-      try {
-        const result = await api("/api/ai/models", {
-          method: "POST",
-          body: { provider: state.provider, base_url: $("base-url").value,
-            compatible_protocol: $("compatible-protocol").value },
-        });
-        if (result.error) {
-          status.textContent = result.error;
-          return;
-        }
-        $("model-list").replaceChildren(...result.models.map((name) =>
-          el("option", { value: name, label: result.labels?.[name] })));
-        status.textContent = result.models.length
-          ? `${result.models.length} models found. Click the Model box to pick one.`
-          : "The provider didn't list any models. You can type a model name instead.";
-      } catch (error) {
-        status.textContent = error.message;
-      }
-    }),
-  );
+  $("load-models").addEventListener("click", (event) => loadModels(event.target));
 
   $("check-travel").addEventListener("click", (event) =>
     busy(event.target, async () => {

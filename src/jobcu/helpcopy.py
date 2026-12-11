@@ -85,7 +85,9 @@ def about(folder: Path, now: datetime | None = None) -> str:
         keys = sorted(json.loads((folder / KEYS_FILENAME).read_text(encoding="utf-8")))
     except (OSError, ValueError, TypeError):
         keys = []
-    signed_in = (folder / chatgpt_account.FILENAME).is_file()
+    chatgpt = chatgpt_account.ChatGPTAccount(folder).status()
+    chatgpt_state = ("yes" if chatgpt["signed_in"] and chatgpt["plan_allowed"]
+                     else "signed in (plan not allowed)" if chatgpt["signed_in"] else "no")
     return "\n".join([
         f"Jobcu {__version__}, build {build_id()}, installed {install}",
         f"Computer: {platform.platform()} ({platform.machine()}), Python "
@@ -93,7 +95,7 @@ def about(folder: Path, now: datetime | None = None) -> str:
         f"Saved at {now.isoformat(timespec='seconds')} by this computer's clock, time zone "
         f"{now.tzname()} (UTC{now.strftime('%z')})",
         f"Keys saved (names only): {', '.join(keys) or 'none'}",
-        f"Signed in with ChatGPT: {'yes' if signed_in else 'no'}",
+        f"Signed in with ChatGPT: {chatgpt_state}",
     ]) + "\n"
 
 
