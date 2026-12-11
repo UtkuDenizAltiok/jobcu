@@ -520,3 +520,64 @@ def test_the_search_budget_is_said_in_billed_queries_and_an_overrun_is_logged_wi
     assert "at most 2 search queries in total" in requests[0]["body"]["system_instruction"]
     assert any("used=3 allowed=2 search_steps=1" in record.getMessage()
                for record in caplog.records)
+
+
+def test_gemini_4_opts_single_turn_requests_out_of_cache_writes_but_keeps_shared_prefixes_cached(
+        service):
+    from pydantic import BaseModel
+
+    from jobcu.ai.client import AIClient
+    from jobcu.settings import Settings
+
+    class Answer(BaseModel):
+        ok: bool
+
+    adapter, requests, _ = service(
+        [start(), text('{"ok": true}'), done()],
+        [start(), text('{"ok": true}'), done()],
+        [start(), text("Fictional finding."), done()],
+        [start(), text('{"ok": true}'), done()],
+    )
+    configured = Settings()
+    configured.ai.provider, configured.ai.model = "gemini", "gemini-4-hydrogen"
+    client = AIClient(configured, adapter=adapter)
+
+    # Unique single-turn request (no prompt_prefix): opt out of 1.25x cache writes.
+    client.generate(Answer, step="profile", system="Read CV", prompt="Unique CV text")
+    assert requests[0]["body"]["cache_control"] == {"mode": "off"}
+
+    # Repeated-prefix bulk request (prompt_prefix set): keep automatic caching on.
+    client.generate(Answer, step="scoring", system="Score jobs",
+                    prompt_prefix="Shared profile and documents\n\n", prompt="Job batch 1")
+    assert "cache_control" not in requests[1]["body"]
+
+    # One-shot web research on Gemini 4: opt out of 1.25x cache writes.
+    client.research(step="job_places", system="Look up ad", prompt="Job J0")
+    assert requests[2]["body"]["cache_control"] == {"mode": "off"}
+
+    # Gemini 3 and earlier never receive cache_control.
+    configured.ai.model = "gemini-3.8-flash"
+    client.generate(Answer, step="profile", system="Read CV", prompt="Unique CV text")
+    assert "cache_control" not in requests[3]["body"]
+
+
+def test_gemini_4_interactions_retries_without_cache_control_if_endpoint_refuses_it(service):
+    adapter, requests, _ = service(
+        httpx.Response(400, json={"error": {"code": 400,
+                                            "message": "Unknown field cache_control"}}),
+        [start(), text('{"ok": true}'), done()],
+        [start(), text('{"ok": true}'), done()],
+    )
+    reply = adapter.complete_json(
+        model="gemini-4-hydrogen", system="Rules", prompt="Unique prompt",
+        schema={"type": "object"}, schema_name="Fit", effort="low",
+        max_output_tokens=1000, cache_writes=False)
+    assert reply.text == '{"ok": true}'
+    assert requests[0]["body"]["cache_control"] == {"mode": "off"}
+    assert "cache_control" not in requests[1]["body"]
+    # Remembered for the adapter's lifetime: later requests skip it upfront.
+    adapter.complete_json(
+        model="gemini-4-hydrogen", system="Rules", prompt="Another prompt",
+        schema={"type": "object"}, schema_name="Fit", effort="low",
+        max_output_tokens=1000, cache_writes=False)
+    assert "cache_control" not in requests[2]["body"]

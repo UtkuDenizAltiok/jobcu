@@ -451,3 +451,62 @@ def test_failed_terminal_frame_retains_received_usage_and_queries_without_its_an
     assert caught.value.usage == Usage(200, 70, reasoning_tokens=50,
                                        web_searches=1, unreported_requests=1)
     assert streams[0].closed
+
+
+def test_gemini_4_generate_content_opts_unique_requests_out_of_cache_writes_with_400_fallback(
+        service):
+    # A future Gemini 4 model outside EVENT_MODELS uses generateContent with cacheControl.mode OFF.
+    adapter, requests, _ = service(
+        [chunk('{"ok": true}', finish="STOP",
+               usage={"promptTokenCount": 50, "candidatesTokenCount": 10})],
+        [chunk('{"ok": true}', finish="STOP",
+               usage={"promptTokenCount": 50, "candidatesTokenCount": 10})],
+        [chunk("Found online.", finish="STOP",
+               usage={"promptTokenCount": 50, "candidatesTokenCount": 10})],
+    )
+    adapter.complete_json(
+        model="gemini-4-neon", system="Rules", prompt="Unique CV", schema={"type": "object"},
+        schema_name="Fit", effort="low", max_output_tokens=1000, cache_writes=False)
+    assert requests[0]["body"]["cacheControl"] == {"mode": "OFF"}
+
+    adapter.complete_json(
+        model="gemini-4-neon", system="Rules", prompt="Shared prefix + batch",
+        schema={"type": "object"}, schema_name="Fit", effort="low", max_output_tokens=1000,
+        cache_writes=True)
+    assert "cacheControl" not in requests[1]["body"]
+
+    adapter.research(
+        model="gemini-4-neon", system="Look up", prompt="Job J0", max_searches=2,
+        max_output_tokens=1000, effort="low")
+    assert requests[2]["body"]["cacheControl"] == {"mode": "OFF"}
+
+    # If a model refuses cacheControl with 400, retry once cleanly without it.
+    refused = httpx.Response(400, json={"error": {"code": 400,
+                                                  "message": "Unknown name cacheControl"}})
+    adapter2, requests2, _ = service(
+        [chunk('{"ok": true}', finish="STOP",
+               usage={"promptTokenCount": 50, "candidatesTokenCount": 10})],
+    )
+    calls = 0
+
+    def handle_fallback(request):
+        nonlocal calls
+        calls += 1
+        requests2.append({"path": request.url.path, "body": json.loads(request.content)})
+        if calls == 1:
+            return refused
+        return httpx.Response(200, headers={"Content-Type": "text/event-stream"},
+                              stream=Events([chunk('{"ok": true}', finish="STOP",
+                                                   usage={"promptTokenCount": 50,
+                                                          "candidatesTokenCount": 10})]))
+
+    adapter2._genai_client = genai.Client(api_key="fictional-key", http_options=types.HttpOptions(
+        client_args={"transport": httpx.MockTransport(handle_fallback),
+                     "event_hooks": {"response": [adapter2._capture_response]}},
+        retry_options=types.HttpRetryOptions(attempts=1)))
+    reply = adapter2.complete_json(
+        model="gemini-4-neon", system="Rules", prompt="Unique CV", schema={"type": "object"},
+        schema_name="Fit", effort="low", max_output_tokens=1000, cache_writes=False)
+    assert reply.text == '{"ok": true}'
+    assert requests2[0]["body"]["cacheControl"] == {"mode": "OFF"}
+    assert "cacheControl" not in requests2[1]["body"]

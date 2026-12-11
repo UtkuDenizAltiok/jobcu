@@ -557,7 +557,13 @@ Structured answers require completion/refusal checks and schema validation. Repe
 prefixes (profile, documents and location plan across scoring, quick-pass and title-screening
 batches) pass through `AIClient.generate(..., prompt_prefix=...)`, marking an explicit ephemeral
 cache breakpoint on Anthropic Messages endpoints while preserving prefix identity for OpenAI and
-Gemini automatic prompt caching. Scoring trims standalone legal/EEO/GDPR/no-agency boilerplate
+Gemini automatic prompt caching. Starting 2027-01-12, Gemini 4 models bill automatic cache writes
+at 1.25x base input tokens (with a 5-minute TTL and 0.05x reads): for Gemini 4 and newer models,
+`GeminiAdapter` therefore opts unique/single-turn requests without a shared `prompt_prefix`
+(`profile`, `location`, `search_words`, structuring, and one-shot web research) out of new cache
+writes (`cache_control: {"mode": "off"}` on the Interactions API and `cacheControl: {"mode": "OFF"}`
+on `generateContent`, with automatic 400 fallback), while leaving automatic caching enabled on
+repeated-prefix bulk steps (`scoring`, `quick_pass`, `screen_titles`). Scoring trims standalone legal/EEO/GDPR/no-agency boilerplate
 lines (`text.trim_ad_boilerplate`) before building the prompt while protecting all requirement,
 language, clearance, visa, duty, compensation and location lines and grounding quotes against the
 full original ad text. Research additionally
