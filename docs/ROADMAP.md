@@ -7,6 +7,14 @@ done. Implementation details belong in pull requests; current behavior is descri
 
 ## Recently completed (October to December 2026)
 
+- A Gemini plan (Google AI Plus, Pro or Ultra, or a personal Google account's Antigravity quota)
+  can stand in for an API key through the person's own, unmodified Antigravity CLI (`agy`), running
+  one task at a time: every AI step, web research included, stays on the personal plan, with API
+  keys, cloud/ADC env vars and AI credit overages (`useG1Credits`) forced off per run, non-OAuth
+  or cloud-billed sign-ins rejected, local/network tools denied, saved threads cleaned up after
+  each call, and single-turn JSON prompts with `--json-schema` fallback avoiding the duplicate
+  output turn observed when `--json-schema` is passed unconditionally. Settings shows live quota
+  meters without AI requests, and searches pause until reset when the limit is reached.
 - Searches without location preferences (empty location box, country-only searches, explicit
   "no city preference" / "anywhere" wording, or job-only preferences) never trap jobs under
   "Location not verified yet", display job preferences separately from unchecked location errors

@@ -168,7 +168,9 @@ class AIClient:
         self.free_web_search_limit = (None if free_web_search_share is None
                                       else self.web_searches_used + free_web_search_share)
         # How many requests may be waiting for an answer at the same time (see `_slot`).
-        self.parallel_requests = PARALLEL_REQUESTS
+        info = PROVIDERS.get(settings.ai.provider or "")
+        cap = getattr(adapter or (info.adapter if info else None), "max_parallel_requests", None)
+        self.parallel_requests = min(PARALLEL_REQUESTS, cap) if cap else PARALLEL_REQUESTS
         self._requests_running = 0
         self._requests_waiting = 0  # sent to the batch service
         self._endpoint_running: dict[tuple[str, str, bool], int] = {}

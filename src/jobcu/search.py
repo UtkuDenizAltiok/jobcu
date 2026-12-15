@@ -2354,16 +2354,22 @@ def log_search_start(search_id: int) -> Settings | None:
 
 
 def log_plan_meters(search_id: int, moment: str, settings: Settings | None) -> None:
-    """On a Claude plan: the plan's meters as the search starts and ends. Reading them makes no
-    AI request."""
-    if settings is None or settings.ai.provider != "claude":
+    """On a CLI-backed plan (Claude or Gemini): the plan's meters as the search starts and ends.
+    Reading them makes no AI request."""
+    provider = settings.ai.provider if settings is not None else None
+    if provider not in {"claude", "gemini_plan"}:
         return
+    label = "Claude plan" if provider == "claude" else "Gemini plan"
     try:
-        from jobcu.ai.claude_code import ClaudeCode
+        if provider == "claude":
+            from jobcu.ai.claude_code import ClaudeCode
 
-        meters = ClaudeCode().status(refresh=True).get("usage") or []
+            meters = ClaudeCode().status(refresh=True).get("usage") or []
+        else:
+            from jobcu.ai.antigravity_cli import AntigravityCLI
+
+            meters = AntigravityCLI().status(refresh=True).get("usage") or []
         shown = ", ".join(f"{row['label']} {row['percent']}%" for row in meters)
     except Exception as exc:  # a meter reading never stops a search
         shown = f"not read ({type(exc).__name__})"
-    log.info("Search %s: Claude plan at the %s: %s", search_id, moment,
-             shown or "no meters shown")
+    log.info("Search %s: %s at the %s: %s", search_id, label, moment, shown or "no meters shown")

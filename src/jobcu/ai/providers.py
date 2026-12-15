@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 
 from jobcu.ai.anthropic_adapter import AnthropicAdapter
+from jobcu.ai.antigravity_cli import AntigravityCLI
+from jobcu.ai.antigravity_cli import plan_model_problem as gemini_plan_model_problem
 from jobcu.ai.base import ProviderAdapter
 from jobcu.ai.chatgpt_account import ChatGPTAccount
 from jobcu.ai.chatgpt_adapter import ChatGPTPlanAdapter
@@ -15,6 +17,7 @@ from jobcu.ai.compatible_adapter import (
     OpenRouterAdapter,
 )
 from jobcu.ai.gemini_adapter import GeminiAdapter
+from jobcu.ai.gemini_plan_adapter import GeminiPlanAdapter
 from jobcu.ai.mimo_adapter import MiMoAdapter
 from jobcu.ai.openai_adapter import OpenAIAdapter
 from jobcu.settings import PLAN_PROVIDERS, AISettings
@@ -51,6 +54,8 @@ PROVIDERS: dict[str, ProviderInfo] = {
                      key_page=""),
         ProviderInfo("claude", "Claude plan (your subscription)", ClaudePlanAdapter,
                      key_page=""),
+        ProviderInfo("gemini_plan", "Gemini plan (your subscription)", GeminiPlanAdapter,
+                     key_page=""),
         ProviderInfo(
             "gemini", "Google (Gemini)", GeminiAdapter,
             key_page="https://aistudio.google.com/apikey",
@@ -85,6 +90,10 @@ def setup_problem(provider: str, key: str, ai: AISettings) -> str | None:
         models = [model for model in (ai.model, ai.reasoning_model) if model.strip()]
         return ClaudeCode().problem() or next(
             (problem for model in models if (problem := plan_model_problem(model))), None)
+    if provider == "gemini_plan":
+        models = [model for model in (ai.model, ai.reasoning_model) if model.strip()]
+        return AntigravityCLI().problem() or next(
+            (problem for model in models if (problem := gemini_plan_model_problem(model))), None)
     if info.plan:
         return ChatGPTAccount().problem()
     if not key and not info.key_optional:

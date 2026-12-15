@@ -485,6 +485,49 @@ pauses until the reset, before Claude could bill credits; a request already coun
 stops the run at once. An "authentication failed" while Claude Code still reports a plan sign-in
 (another Claude Code renewing it) is asked again; one without a sign-in says how to sign in.
 
+The Gemini plan (`ai/antigravity_cli.py`, `ai/gemini_plan_adapter.py`, provider `gemini_plan`) runs
+the person's own, unmodified Antigravity CLI (`agy`): Google allows no unlisted app to sign in
+directly to a Gemini plan (its 30-day Google AI Ultra third-party pilot through 2027-01-09 covers
+only its listed apps and excludes Google Search grounding), and its Antigravity Terms
+(antigravity.google/terms) and FAQ (antigravity.google/docs/faq), read 2026-12-02 and re-read
+2026-12-15, forbid reusing Antigravity credentials in other software, modifying the runtime,
+repurposing the harness as a raw model proxy for an external agent loop or inference backend, or
+sharing entitlements, while explicitly permitting the unmodified CLI in headless mode (`agy -p`)
+and calling it as a tool or subagent from another harness (violations may suspend Antigravity
+access with an appeal path and do not affect the broader Google account). Jobcu finds `agy` on the
+PATH or where Google's installer puts it (refusing Windows script shims), never installs, modifies
+or ships it, and never reads its credentials; the person signs in with `agy login` in a terminal,
+and Settings checks it with zero AI requests (`--version`, minimum 1.5.22; `login --status`,
+requiring a `Google OAuth` sign-in; `usage --json`, requiring personal quota meters, which rejects
+Gemini API keys and pay-as-you-go cloud projects; `gemini_plan_api.py`). Every run strips
+`GEMINI_*`, `GOOGLE_*`, `AGY_*`, `ANTIGRAVITY_*`, `VERTEX_*` and `CLOUD_SDK_*` environment
+variables, passes a temporary `--settings` file (never saved to disk) setting
+`"modelProvider": ""`, `"useG1Credits": false`, `"agentMode": ""`, `"allowNonWorkspaceAccess":
+false`, and `permissions.deny` on `read_file(*)`, `write_file(*)`, `command(*)`, `mcp(*)`,
+`read_url(*)`, `execute_url(*)`, and `download_url(*)`, runs in an empty working folder with
+`--sandbox` and `--disable-slash-commands`, verifies `init.permission_mode` fail-closed, sends the
+prompt on standard input via `--input-format stream-json --output-format stream-json` (safe under
+Windows' command-line limit), runs one request at a time (`max_parallel_requests = 1` on
+`ProviderAdapter` plus a module lock), and deletes each saved thread afterwards with
+`agy conversations clean --yes <id>`. Only single Gemini models are listed or accepted (collapsing
+`-low`/`-medium`/`-high`/`-xhigh` variants onto base model IDs; Orchestrator and third-party
+partner models are excluded). Structured answers use `toolPermission: "strict"` and ask once for
+plain JSON matching the compact schema without `--json-schema`, checking the parsed JSON against
+the schema shape locally and falling back to `--json-schema` (`structured_output`, combining usage)
+only on mismatch: on `agy` 1.5.31 (2026-12-15), unconditional `--json-schema` adds a second turn
+that re-emits the full JSON payload (doubling visible output tokens and latency). Research uses
+`toolPermission: "request-review"` so `search_web` can run while local/browser/MCP/`read_url` stay
+denied; sources come from `tool_info.output` when present, and where `agy` omits `tool_info.output`
+after a completed `search_web` call (as in 1.5.31), only signed Google grounding redirect links
+(`vertexaisearch.cloud.google.com/grounding-api-redirect/...`) in the reply are taken, never
+ordinary URLs from prose (`livepostings.names_no_page` also treats any `applications.search_link`
+as naming no page, so direct-posting look-ups skip cleanly after one check, like the native Gemini
+API). Because `agy` reports `input_tokens` excluding `cache_read_tokens` and `output_tokens`
+including `thinking_tokens`, total input is `input_tokens + cache_read_tokens`. On a quota error,
+Jobcu refreshes `agy usage --json` (zero tokens) and pauses further runs until the exhausted
+bucket's reset time (`AIPlanLimit`); search start and end log the Gemini plan's meters alongside
+Claude plan's (`search.log_plan_meters`).
+
 Google Flex is an explicit choice for the same Gemini model at half the token price.
 A request Google refuses for capacity before accepting work (a 503 "high demand", or in background
 mode an interaction that fails at once without generating anything) is retried with backoff (30 s,
@@ -706,7 +749,7 @@ CLAUDE.md imports it), LICENSE and Python/tool configuration.
 | Area | Modules and purpose |
 |---|---|
 | Startup/server | `launcher.py`, `__main__.py`, `app.py`; local server/browser and request safety. `build.py` fingerprints code to replace an older running version. |
-| Local persistence | `paths.py` locates private data; `keystore.py` stores masked keys; `settings.py`/`settings_api.py` handle settings; `chatgpt_api.py` signs in with ChatGPT for plan usage and receives OpenAI's return; `claude_api.py` checks the person's own Claude Code for the Claude plan; `db.py` owns SQLite migrations; `logs.py` masks keys in private logs; `reset.py` owns deliberate deletion and competing-write protection; `helpcopy.py` makes the copy for help a person can send in one click (database with every score's evidence, settings, documents, log, their optional note and `about.txt`; never keys or sign-ins). |
+| Local persistence | `paths.py` locates private data; `keystore.py` stores masked keys; `settings.py`/`settings_api.py` handle settings; `chatgpt_api.py` signs in with ChatGPT for plan usage and receives OpenAI's return; `claude_api.py` checks the person's own Claude Code for the Claude plan; `gemini_plan_api.py` checks the person's own Antigravity CLI for the Gemini plan; `db.py` owns SQLite migrations; `logs.py` masks keys in private logs; `reset.py` owns deliberate deletion and competing-write protection; `helpcopy.py` makes the copy for help a person can send in one click (database with every score's evidence, settings, documents, log, their optional note and `about.txt`; never keys or sign-ins). |
 | Documents/profile | `documents.py`, `documents_api.py`, `profile.py`; uploads, text and cached structured profiles. |
 | Search preparation | `preparation.py`; bounded private reuse of exact-input location readings, search-word groups and verified reference-city facts, excluding other research, scores and journeys. |
 | Search coordination | `search.py`, `search_api.py`, `pipeline.py`, `pool.py`, `selfaudit.py`; progress, collection, decisions, cards, condition reapplication and local post-search anomaly checks. |
@@ -715,7 +758,7 @@ CLAUDE.md imports it), LICENSE and Python/tool configuration.
 | Evidence/matching | `text.py`, `jobposting.py`, `jobpage.py` (job pages without job data, read as text), `dedupe.py`, `filters.py`, `freshness.py`, `listmemory.py`, `relevance.py`, `jobplace.py`, `requirements.py`, `recheck.py`, `scoring.py`; text extraction, filtering, dates (also from a job's first sight on its employer's list), research, grounded requirements, saved-ad recovery and fit. |
 | Results/evaluation | `applications.py`, `applylink.py`, `employerpostings.py`, `livepostings.py`, `vacancy_evidence.py`, `jobidentity.py`, `jobstore.py`, `quality.py`, `quality_api.py`; application routes, apply links found on a click, employers' own postings of board-only jobs, verified original facts, remembered jobs, saved results and independent score checks. |
 | Private comparison capture | `review_capture.py`; explicitly armed one-run document/candidate/request/response evidence outside Git, without searches, timers or paid replay. `source_answers.py` keeps the job sites' answers for a twin search and gives them to it. |
-| `ai/` | `client.py` is the sole AI entry point; provider adapters, schemas, errors and token/web usage. `chatgpt_account.py` keeps the ChatGPT sign-in and `chatgpt_adapter.py` uses the person's ChatGPT plan; `claude_code.py` finds, checks and runs the person's own Claude Code and `claude_plan_adapter.py` uses their Claude plan through it. |
+| `ai/` | `client.py` is the sole AI entry point; provider adapters, schemas, errors and token/web usage. `chatgpt_account.py` keeps the ChatGPT sign-in and `chatgpt_adapter.py` uses the person's ChatGPT plan; `claude_code.py` finds, checks and runs the person's own Claude Code and `claude_plan_adapter.py` uses their Claude plan through it; `antigravity_cli.py` finds, checks and runs the person's own Antigravity CLI (`agy`) and `gemini_plan_adapter.py` uses their Gemini plan through it. |
 | `sources/` | Isolated adapters and the registry. `base.py` defines `JobSource`; `http.py` applies polite requests/robots; `budget.py` tracks limits; `matching.py` matches lists; `careers.py` uses the directory; `careerlinks.py` recognizes career hosts. See [SOURCES](SOURCES.md). |
 | `data/` | Public reference assets: `employers.json`, `places.csv.gz`, `villages.csv.gz`, `regions.csv.gz`, `postcodes.csv.gz`, `stations.csv`. User data never belongs here. |
 | `web/` | `index.html`, `app.js`, `style.css`, `favicon.svg`; plain UI, system fonts, no external scripts. |

@@ -49,8 +49,9 @@ Each search shows these steps as it works, and keeps everything it found if you 
 - Your **CV** (PDF or Word) and a **cover letter** (PDF, Word or text). The letter can describe
   the work you want in general.
 - An **AI service**, which reads your documents and judges the jobs. Either a plan you already pay
-  for, **ChatGPT** (Plus or Pro) or **Claude** (Pro, Max or Ultra), which costs nothing extra, or a
-  pay-per-use key, for example **Google Gemini** at about $1–2 for a one-day search.
+  for, **ChatGPT** (Plus or Pro), **Claude** (Pro, Max or Ultra) or **Gemini** (a personal Google
+  account or Google AI Plus, Pro or Ultra plan, through Antigravity CLI), which costs nothing
+  extra, or a pay-per-use key, for example **Google Gemini** at about $1–2 for a one-day search.
 - Optional: free keys for more job sites (**Adzuna**, **Reed**, **JSearch**) and a **Google Maps**
   key for public-transport travel times.
 
@@ -115,7 +116,7 @@ Jobcu is free. The services you connect decide the rest:
 
 | | Free | Cheap |
 |---|---|---|
-| **AI** | Your ChatGPT or Claude plan; Gemini's free tier for a first try | Google Gemini pay-per-use: about $1–2 for a one-day search |
+| **AI** | Your ChatGPT, Claude or Gemini plan; Gemini's free tier for a first try | Google Gemini pay-per-use: about $1–2 for a one-day search |
 | **Job sites** | Most sources need no key; Adzuna, Reed and JSearch Free keys are free | JSearch Pay As You Go: about $0.30 for a one-day search |
 | **Travel times** | Google Maps' 10,000 free route elements a month | $5 per 1,000 beyond them |
 

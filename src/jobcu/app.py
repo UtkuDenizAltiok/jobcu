@@ -22,6 +22,7 @@ from jobcu.build import build_id
 from jobcu.chatgpt_api import router as chatgpt_router
 from jobcu.claude_api import router as claude_router
 from jobcu.documents_api import router as documents_router
+from jobcu.gemini_plan_api import router as gemini_plan_router
 from jobcu.paths import data_dir, ensure_data_dir
 from jobcu.quality_api import router as quality_router
 from jobcu.reset import Mutations, ResetBusy
@@ -156,6 +157,7 @@ def create_app() -> FastAPI:
     app.include_router(settings_router)
     app.include_router(chatgpt_router)
     app.include_router(claude_router)
+    app.include_router(gemini_plan_router)
     app.include_router(documents_router)
     app.include_router(search_router)
     app.include_router(quality_router)

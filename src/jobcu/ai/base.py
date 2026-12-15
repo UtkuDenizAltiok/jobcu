@@ -278,6 +278,9 @@ class ProviderAdapter(ABC):
     # True when `complete_json` accepts an explicit `prompt_prefix` block for prompt caching
     # (Anthropic Messages API). Other adapters receive `prompt_prefix + prompt` seamlessly.
     supports_prompt_prefix = False
+    # Optional ceiling on concurrent requests through this adapter (e.g. 1 for a local CLI plan
+    # that should run one task at a time). None uses AIClient's default concurrency.
+    max_parallel_requests: int | None = None
 
     def __init__(self, api_key: str, base_url: str = "", timeout: float = 180.0) -> None:
         self.api_key = api_key
