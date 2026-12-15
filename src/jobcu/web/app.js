@@ -92,12 +92,14 @@ function showView() {
 const PLAN_SETUP = {
   chatgpt: "Sign in with ChatGPT and pick a model.",
   claude: "Set up Claude Code with your Claude plan and pick a model.",
+  gemini_plan: "Set up Antigravity CLI with your Google account and pick a model.",
 };
 
-/** Whether a plan provider can answer: signed in with ChatGPT, or Claude Code ready. */
+/** Whether a plan provider can answer: ChatGPT signed in, or Claude Code / Antigravity ready. */
 function planReady(providerId) {
-  return providerId === "claude" ? Boolean(state.settings.claude?.ready)
-    : Boolean(state.settings.chatgpt?.plan_allowed);
+  if (providerId === "claude") return Boolean(state.settings.claude?.ready);
+  if (providerId === "gemini_plan") return Boolean(state.settings.gemini_plan?.ready);
+  return Boolean(state.settings.chatgpt?.plan_allowed);
 }
 
 function renderChecklist() {
@@ -975,8 +977,9 @@ function showSearch(search) {
   const manage = search.manage_usage;
   $("plan-limit").hidden = !manage;
   if (manage) {
-    const plan = manage.includes("claude.ai") ? "Claude" : manage.includes("chatgpt.com")
-      ? "ChatGPT" : "";
+    const plan = manage.includes("claude.ai") ? "Claude"
+      : manage.includes("chatgpt.com") ? "ChatGPT"
+        : manage.includes("antigravity.google") ? "Gemini" : "";
     $("plan-limit-head").textContent = plan ? `${plan} · Usage limit reached`
       : "Usage limit reached";
     $("plan-limit-text").textContent = search.error || "";
@@ -1929,6 +1932,7 @@ function renderProviderDetails() {
   $("ai-key-field").hidden = Boolean(provider.plan);
   $("chatgpt-plan").hidden = provider.id !== "chatgpt";
   $("claude-plan").hidden = provider.id !== "claude";
+  $("gemini-plan").hidden = provider.id !== "gemini_plan";
   // On a plan, online research uses the plan too: never a paid key beside it.
   $("research-provider-field").hidden = Boolean(provider.plan);
   if (provider.plan) {
@@ -1941,7 +1945,11 @@ function renderProviderDetails() {
   }
   renderChatGPT();
   renderClaude();
+  renderGeminiPlan();
   if (provider.id === "claude" && !state.settings.claude?.checked) checkClaude(false);
+  if (provider.id === "gemini_plan" && !state.settings.gemini_plan?.checked) {
+    checkGeminiPlan(false);
+  }
   renderKeyRow($("ai-key-row"), provider.key, $("ai-key-label").textContent);
   renderAiWebHint();
 }
@@ -2051,6 +2059,49 @@ async function checkClaude(fresh, button) {
       setStatus($("claude-status"), "problem", error.message);
     }
     renderClaude();
+    renderChecklist();
+  };
+  if (button) await busy(button, check);
+  else await check();
+}
+
+/** The Gemini plan: the person's own Antigravity CLI (`agy`) on this computer, signed in with
+    their personal Google account. Jobcu keeps no Google sign-in. */
+function renderGeminiPlan() {
+  const status = state.settings.gemini_plan;
+  for (const [attribute, page] of [["data-gemini-plan-usage", status.usage_page],
+    ["data-gemini-plan-help", status.help_page],
+    ["data-gemini-plan-install", status.install_page]]) {
+    for (const link of document.querySelectorAll(`[${attribute}]`)) link.href = page;
+  }
+  $("gemini-plan-sign-in-command").textContent = status.sign_in_command;
+  const shown = currentProvider()?.id === "gemini_plan";
+  $("gemini-plan-in-use").hidden = !(shown && status.ready);
+  const who = status.email ? `signed in as ${status.email}` : "signed in with your Google account";
+  let line = !status.checked ? "Checking Antigravity CLI on this computer…"
+    : status.ready ? `Antigravity CLI ${status.version} is ready, ${who}.` : status.problem;
+  if (status.paused) line += ` ${status.paused}`;
+  $("gemini-plan-account").textContent = line;
+  $("gemini-plan-steps").hidden = !status.checked || status.ready;
+  const meters = (status.usage || []).map((meter) => `${meter.label} ${meter.percent}% used`
+    + (meter.resets_at ? ` (resets ${new Date(meter.resets_at).toLocaleString([],
+      { weekday: "short", hour: "2-digit", minute: "2-digit" })})` : ""));
+  $("gemini-plan-usage").hidden = !(status.ready && meters.length);
+  $("gemini-plan-usage").textContent = `Your plan now: ${meters.join(" · ")}.`;
+  $("gemini-plan-extra-usage").hidden = !(status.ready && status.extra_usage);
+}
+
+/** Checks Antigravity CLI again (`fresh`), or reads the last check when it is recent. */
+async function checkGeminiPlan(fresh, button) {
+  const check = async () => {
+    try {
+      state.settings.gemini_plan = await api(fresh ? "/api/gemini-plan/check" : "/api/gemini-plan",
+        fresh ? { method: "POST" } : {});
+      setStatus($("gemini-plan-status"), "", "");
+    } catch (error) {
+      setStatus($("gemini-plan-status"), "problem", error.message);
+    }
+    renderGeminiPlan();
     renderChecklist();
   };
   if (button) await busy(button, check);
@@ -2363,6 +2414,7 @@ const PROVIDER_NAMES = {
   chatgpt: "ChatGPT plan",
   claude: "Claude plan",
   gemini: "Google",
+  gemini_plan: "Gemini plan",
   openai: "OpenAI",
   openrouter: "OpenRouter",
   mimo: "Xiaomi",
@@ -2445,6 +2497,7 @@ function renderUsage() {
   $("usage-plan").hidden = !plans.size;
   $("usage-plan-chatgpt").hidden = !plans.has("chatgpt");
   $("usage-plan-claude").hidden = !plans.has("claude");
+  $("usage-plan-gemini").hidden = !plans.has("gemini_plan");
   $("usage-last").textContent = usage.last_search
     ? `Last search: ${tokens(usage.last_search.tokens)}, ${money(usage.last_search)}.`
     : "No search yet.";
@@ -2640,6 +2693,8 @@ function setUpSettingsActions() {
     }),
   );
   $("claude-check").addEventListener("click", (event) => checkClaude(true, event.target));
+  $("gemini-plan-check").addEventListener("click",
+    (event) => checkGeminiPlan(true, event.target));
   $("chatgpt-welcome-ok").addEventListener("click", async () => {
     $("chatgpt-welcome").close();
     try {

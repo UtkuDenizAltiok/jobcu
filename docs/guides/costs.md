@@ -12,7 +12,7 @@ linked page before you rely on one.
 
 | You want | Do this | It costs |
 |---|---|---|
-| No extra money at all, and you already pay for ChatGPT or Claude | Use your [ChatGPT plan](getting-your-keys.md#use-your-chatgpt-plan-instead-of-a-key) or [Claude plan](getting-your-keys.md#use-your-claude-plan-instead-of-a-key) instead of a key | Nothing extra: your plan's included usage |
+| No extra money at all, and you already pay for ChatGPT, Claude or Gemini | Use your [ChatGPT plan](getting-your-keys.md#use-your-chatgpt-plan-instead-of-a-key), [Claude plan](getting-your-keys.md#use-your-claude-plan-instead-of-a-key) or [Gemini plan](getting-your-keys.md#use-your-gemini-plan-instead-of-a-key) instead of a key | Nothing extra: your plan's included usage |
 | The cheapest pay-per-use setup | **Use the recommended setup** in Settings (Google Gemini 3.8 Flash at half price) | About $1–2 for a one-day search in one country (see [below](#the-ai)) |
 | More jobs for free | Add the free [Adzuna and Reed keys](getting-your-keys.md#optional-job-site-keys) and JSearch's free account | Free |
 | Travel times by public transport | Add a [Google Maps key](getting-your-keys.md#optional-google-maps) | Free within Google's monthly allowance |
@@ -26,6 +26,7 @@ titles, scores each job and looks facts up online. Choose one of these:
 |---|---|---|
 | **ChatGPT plan** (Plus or Pro) | Nothing extra | You sign in with ChatGPT; there is no key. A one-day search used about 1 million tokens of plan usage in December 2026. The plan's limits are shared with your own ChatGPT use. |
 | **Claude plan** (Pro, Max or Ultra) | Nothing extra | Jobcu runs your own Claude Code, signed in with your Claude account. The plan's limits are shared with your own Claude use; Pro's are the smallest. |
+| **Gemini plan** (personal Google account, or Google AI Plus, Pro or Ultra) | Nothing extra | Jobcu runs your own Antigravity CLI (`agy`) one request at a time, signed in with your personal Google account. Limits are shared with your own Antigravity use; `gemini-4-hydrogen` stretches the allowance furthest. |
 | **Google Gemini** key (the recommended pay-per-use choice) | Per use. [Gemini 3.8 Flash](https://ai.google.dev/gemini-api/docs/pricing): $0.75 per million tokens read and $3.75 per million written until 31 December 2026, then $1.50 and $7.50. Half price with Flex. 5,000 web searches a month free, then $14 per 1,000. | Measured on real one-day searches in December 2026, at half price: about $1.70 for one country and $3.20 for three countries on Gemini 4 Hydrogen. Gemini 3.8 Flash's prices are half of Hydrogen's until the end of 2026 and the same from January 2027. |
 | **Anthropic** key (Claude) | Per use. [Claude Haiku 5.5](https://platform.claude.com/docs/en/about-claude/pricing): $0.10 read and $0.50 written per million tokens; Sonnet 5.5 $2 and $10; web search $10 per 1,000. | Haiku is the cheapest model per token. In Jobcu's rating check (November 2026) it ordered jobs a little less well than Gemini. |
 | **OpenAI, OpenRouter, Xiaomi MiMo** or another compatible service | Per use, by model | Check the provider's own price page. |
@@ -104,7 +105,7 @@ pays for a web search.
 
 ## Keep spending under control
 
-1. **Use a plan if you have one.** A ChatGPT or Claude plan costs nothing extra.
+1. **Use a plan if you have one.** A ChatGPT, Claude or Gemini plan costs nothing extra.
 2. **Otherwise, use the recommended setup.** One click in **Settings → AI provider** sets Gemini
    3.8 Flash at half price with Google's free web searches shared across the month.
 3. **Set a monthly limit.** Under **Settings → Usage and limits**, a monthly token or cost limit

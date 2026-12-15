@@ -69,6 +69,11 @@ Open **Settings → AI provider** and read the message under **Test connection**
   `& "$env:USERPROFILE\.local\bin\claude.exe" auth login`);
   then click **Check again**. If it says Claude Code is set up to pay per use, it is signed in
   to a Claude Console account: run `claude auth login` and sign in with your Claude account.
+- For **Gemini plan**, the panel says what is missing. Install Antigravity CLI (`agy`) with
+  Google's installer, or update it with `agy update` in a terminal; sign in with `agy login` (using
+  your personal Google account, or the full command the panel shows if `agy` isn't on PATH); then
+  click **Check again**. If it says Antigravity CLI is signed in with an API key, ADC or a Google
+  Cloud account, run `agy logout` and then `agy login` with your personal Google account.
 
 After correcting setup, click **Test connection** again. This can use provider allowance or
 paid credit. See [Set up your keys](getting-your-keys.md) for the full setup steps.

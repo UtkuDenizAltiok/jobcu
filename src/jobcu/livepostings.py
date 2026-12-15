@@ -205,9 +205,12 @@ _SITE_NAME = re.compile(r"(?:[a-z0-9-]+\.)+[a-z]{2,}")
 
 
 def names_no_page(source: Source) -> bool:
-    """A source listed only as the provider's link to it: its title is a site's name, and that
-    site isn't the address's own (Gemini's sources are Google redirect links titled with the
-    page's site). Its address can never be the address an answer names."""
+    """A source listed only as the provider's link to it: its host is a known search-provider
+    redirect, or its title is a site's name and that site isn't the address's own (Gemini's
+    sources are Google redirect links titled with the page's site). Its address can never be the
+    address an answer names."""
+    if applications.search_link(source.url):
+        return True
     title = source.title.strip().lower().removeprefix("www.")
     try:
         host = (urlsplit(source.url).hostname or "").lower().removeprefix("www.")

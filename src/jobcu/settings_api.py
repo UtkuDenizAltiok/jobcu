@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from jobcu import db, travel
 from jobcu.ai import budgets
+from jobcu.ai.antigravity_cli import AntigravityCLI
 from jobcu.ai.base import AIError
 from jobcu.ai.chatgpt_account import ChatGPTAccount
 from jobcu.ai.claude_code import ClaudeCode
@@ -88,8 +89,10 @@ def get_settings() -> dict:
             for info in PROVIDERS.values()
         ],
         "chatgpt": ChatGPTAccount().status(),
-        # The last check of Claude Code, if any: Settings loads often, and a check starts it.
+        # The last check of Claude Code / Antigravity CLI, if any: Settings loads often, and a
+        # check starts the external binary.
         "claude": ClaudeCode.cached_status(),
+        "gemini_plan": AntigravityCLI.cached_status(),
         "job_site_keys": [
             {**_key_status(keys, name), "label": label,
              "key_page": jsearch.KEY_PAGE if name == jsearch.KEY_API_KEY else None}

@@ -2,7 +2,7 @@
 
 Jobcu uses an AI service to understand your documents and compare them with job ads. Before
 searching, you choose that service and connect it: with an **API key**, a secret code made on the
-service's website, or by using a ChatGPT or Claude plan you already pay for.
+service's website, or by using a ChatGPT, Claude or Gemini plan you already pay for.
 
 ## Which AI to choose
 
@@ -10,6 +10,7 @@ service's website, or by using a ChatGPT or Claude plan you already pay for.
 |---|---|---|
 | pay for ChatGPT Plus or Pro | **ChatGPT plan (your subscription)**: sign in, no key | Nothing extra |
 | pay for Claude Pro, Max or Ultra | **Claude plan (your subscription)**: through your own Claude Code | Nothing extra |
+| have a Google AI plan (Plus, Pro or Ultra) or personal Google account | **Gemini plan (your subscription)**: through your own Antigravity CLI (`agy`) | Nothing extra |
 | want the cheapest pay-per-use setup | **Google (Gemini)**, then **Use the recommended setup** | About $1–2 for a one-day search |
 | already use another AI service | **Anthropic (Claude)**, **OpenAI**, **OpenRouter**, **Xiaomi (MiMo)** or **Other API** | That service's prices |
 
@@ -125,6 +126,40 @@ plan is close to its limit, before Claude could charge you, and continues after 
 Your plan's limits are shared with your own use of Claude and Claude Code. To stop Jobcu using
 your plan, choose another provider; signing out of Claude Code (`claude auth logout`) also stops
 it.
+
+### Use your Gemini plan instead of a key
+
+With a personal Google account (Free, or a Google AI Plus, Pro or Ultra plan), Jobcu can use your
+Antigravity Gemini allowance instead of a paid API key. Jobcu does this through **Antigravity CLI**
+(`agy`), Google's own program, running on your computer and signed in with your personal Google
+account. Google does not allow unlisted apps to sign in directly to a Gemini plan, so Jobcu never
+asks for your Google password and never sees your sign-in.
+
+1. Install Antigravity CLI with [Google's installer](https://antigravity.google/docs/getting-started?tab=cli).
+   On Windows, use the installer rather than a script shim.
+2. Open a terminal (Terminal on a Mac, PowerShell on Windows), type `agy login` and press Enter.
+   Sign in with your personal Google account on the page that opens in your browser (not a Google
+   Cloud Pay As You Go project or Gemini API key). If the terminal says it can't find `agy`, type
+   the full command Jobcu's Settings shows instead.
+3. In Jobcu's **Settings**, under **AI provider**, choose **Gemini plan (your subscription)** and
+   click **Check again** if it doesn't say "ready" yet.
+4. Click **Load model list**, choose a single Gemini model (such as `gemini-4-hydrogen` to make
+   your allowance last longer, or `gemini-4-carbon` / `gemini-4-neon` on Pro or Ultra), click
+   **Save**, then **Test connection**.
+
+Every AI step then runs one at a time on your plan, web research included: Jobcu never mixes a plan
+with a paid API key, strips Google/Gemini API-key and cloud environment variables, and disables AI
+credit overages (`useG1Credits: false`) for every request it starts. To be sure nothing is ever
+billed outside Jobcu either, keep **Use AI Credits** off in Antigravity's `/config`. Jobcu deletes
+each conversation thread it creates so it doesn't clutter your Antigravity history. When a search
+reaches your plan's limit, Jobcu checks the reset time, keeps everything it found and continues by
+itself once your quota refreshes.
+
+Your allowance is shared with your own Antigravity sessions. Like the native Gemini API, Antigravity
+CLI's web search returns Google redirect links that name no page, so direct employer-posting
+look-ups are skipped automatically after one check. Under Google's consumer Antigravity terms,
+interactions may be used to improve Google's models unless you turn **Enable Telemetry** off in
+Antigravity's settings. To stop Jobcu using your plan, choose another provider or run `agy logout`.
 
 ### If you choose OpenRouter
 
