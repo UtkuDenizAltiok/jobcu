@@ -117,6 +117,10 @@ FAKE_AGY = r'''
 import json, os, sys, time
 from pathlib import Path
 
+for _stream in (sys.stdin, sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8")
+
 place = Path(os.environ["JOBCU_FAKE_AGY"])
 scenario = json.loads((place / "scenario.json").read_text(encoding="utf-8"))
 args = sys.argv[1:]
