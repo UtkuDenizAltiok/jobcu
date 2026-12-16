@@ -115,11 +115,26 @@ _ENGLISH_REGION_NAMES = frozenset(
     if code != "GB.ENG.TLI" for name in spellings)
 
 
+@cache
+def _region_parents() -> dict[str, frozenset[str]]:
+    """Enclosing region codes whose prefix differs from the child's (German `DE.K.*` districts)."""
+    parents: dict[str, set[str]] = {}
+    for towns in _towns().values():
+        for town in towns:
+            if town.district and town.region and not town.district.startswith(town.region + "."):
+                parents.setdefault(town.district, set()).add(town.region)
+    return {code: frozenset(values) for code, values in parents.items()}
+
+
 def region_inside(inner: str, outer: str) -> bool:
-    """Whether the region coded `inner` lies in `outer`: the same one, or an English county or
-    district inside one of England's nine regions."""
+    """Whether the region coded `inner` lies in `outer`: the same one, a descendant code
+    (such as a county or ITL1 region inside England), a German district inside its state, or an
+    English county/district inside one of England's nine regions."""
+    if inner == outer or inner.startswith(outer + "."):
+        return True
     district = ".".join(inner.split(".")[:3])
-    return inner == outer or district in _ENGLISH_MEMBERS.get(outer, ())
+    return district in _ENGLISH_MEMBERS.get(outer, ()) or (
+        outer in _region_parents().get(inner, ()))
 
 
 @dataclass(frozen=True)

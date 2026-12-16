@@ -26,7 +26,7 @@ from jobcu.dedupe import (
 from jobcu.filters import REASONS, condition_fit, first_posted_by_employer, job_types_of
 from jobcu.freshness import earliest_possible, freshness, parse_iso, window_start
 from jobcu.jobstore import JobState
-from jobcu.location import LocationPlan
+from jobcu.location import TOWN_KINDS, LocationPlan
 from jobcu.placenames import countries_in
 from jobcu.scoring import (
     LEGACY_ONLINE_NOTE,
@@ -776,6 +776,9 @@ def build_card(
             if location_pending and not condition.switched_off and condition.kind != "about_job":
                 checks.append({"label": condition.understood_as, "status": "unclear",
                                "source": None, "note": condition.note})
+            continue
+        if condition.kind in TOWN_KINDS and condition.countries and country and (
+                country not in condition.countries):
             continue
         answer = condition_fit(condition, group)
         # A job left out by a condition only shows what left it out.

@@ -163,6 +163,68 @@ def test_adzuna_passes_place_and_distance():
     assert seen["where"] == "München" and seen["distance"] == "50"
 
 
+def test_region_searches_query_country_wide_and_filter_locally():
+    seen_adzuna = []
+    fresh = (NOW - timedelta(hours=2)).isoformat()
+
+    def adzuna_handler(request):
+        seen_adzuna.append(dict(request.url.params))
+        return httpx.Response(200, json={"results": [
+            {**adzuna_item("1", fresh), "location": {"display_name": "Bristol, UK"}},
+            {**adzuna_item("2", fresh), "location": {"display_name": "Glasgow, UK"}},
+            {**adzuna_item("3", fresh), "location": {"display_name": "United Kingdom"}},
+        ]})
+
+    england = Place(name="England", local_name="England", country="GB", kind="region",
+                    radius_km=None)
+    query = JobQuery(["GB"], [england], [term("Nurse")], 24, NOW)
+    jobs = list(adzuna.AdzunaSource().search(query, context(adzuna_handler, "adzuna")))
+    assert seen_adzuna and "where" not in seen_adzuna[0] and "distance" not in seen_adzuna[0]
+    assert [j.source_job_id for j in jobs] == ["1", "3"]
+
+    today = NOW.strftime("%d/%m/%Y")
+    seen_reed = []
+
+    def reed_handler(request):
+        seen_reed.append(dict(request.url.params))
+        return httpx.Response(200, json={"totalResults": 2, "results": [
+            {"jobId": 10, "jobTitle": "Nurse", "employerName": "Clinic",
+             "locationName": "Leeds", "date": today, "jobDescription": "Care"},
+            {"jobId": 11, "jobTitle": "Nurse", "employerName": "Clinic",
+             "locationName": "Edinburgh", "date": today, "jobDescription": "Care"},
+        ]})
+
+    reed_jobs = list(reed.ReedSource().search(query, context(reed_handler, "reed")))
+    assert seen_reed and "locationName" not in seen_reed[0]
+    assert "distanceFromLocation" not in seen_reed[0]
+    assert [j.source_job_id for j in reed_jobs] == ["10"]
+
+    seen_ba = []
+
+    def ba_handler(request):
+        seen_ba.append(dict(request.url.params))
+        return httpx.Response(200, json={"maxErgebnisse": 2, "ergebnisliste": [
+            {"referenznummer": "ba-1", "stellenangebotsTitel": "Koch (m/w/d)",
+             "datumErsteVeroeffentlichung": NOW.date().isoformat(),
+             "stellenlokationen": [{"adresse": {"ort": "München", "land": "DEUTSCHLAND"}}]},
+            {"referenznummer": "ba-2", "stellenangebotsTitel": "Koch (m/w/d)",
+             "datumErsteVeroeffentlichung": NOW.date().isoformat(),
+             "stellenlokationen": [{"adresse": {"ort": "Hamburg", "land": "DEUTSCHLAND"}}]},
+        ]})
+
+    bavaria = Place(name="Bavaria", local_name="Bayern", country="DE", kind="region",
+                    radius_km=None)
+    http = PoliteClient(min_intervals={}, sleep=lambda s: None,
+                        transport=httpx.MockTransport(ba_handler),
+                        accepted_terms=frozenset({"bundesagentur"}))
+    ba_ctx = SourceContext(http, KeyStore(), SourceReport("bundesagentur", "BA"),
+                           lambda: False, lambda message: None)
+    ba_jobs = list(bundesagentur.BundesagenturSource().search(
+        JobQuery(["DE"], [bavaria], [term("Koch", "de")], 24, NOW), ba_ctx))
+    assert seen_ba and "wo" not in seen_ba[0] and "umkreis" not in seen_ba[0]
+    assert [j.source_job_id for j in ba_jobs] == ["ba-1"]
+
+
 def test_one_failing_adzuna_search_leaves_the_others_running():
     fresh = (NOW - timedelta(hours=2)).isoformat()
     asked = []

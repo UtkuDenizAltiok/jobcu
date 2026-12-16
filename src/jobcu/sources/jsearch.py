@@ -48,6 +48,7 @@ from jobcu.sources.budget import (
 )
 from jobcu.sources.careers import job_types_from_text
 from jobcu.sources.http import KeyCheck, PoliteClient, RequestStopped
+from jobcu.sources.matching import matches_places
 from jobcu.text import html_to_text
 
 log = logging.getLogger(__name__)
@@ -630,6 +631,9 @@ class JSearchSource(JobSource):
                     }
                     ctx.found(job.source_job_id, [current.term or current.text])
                     job.country = job.country or _country_of(job, current.country)
+                    if job.country and query.places and not matches_places(
+                            query.places, job.country, job.location_text):
+                        continue
                     fingerprint = (
                         job.source_job_id,
                         job.url,

@@ -22,6 +22,7 @@ from jobcu.freshness import day_at, days_back, freshness, window_start
 from jobcu.sources.base import FoundJob, JobQuery, JobSource, SourceContext, SourceError
 from jobcu.sources.budget import BudgetExhausted, Limits, RequestBudget
 from jobcu.sources.http import terms_denial
+from jobcu.sources.matching import matches_places, search_places
 from jobcu.text import html_to_text
 
 log = logging.getLogger(__name__)
@@ -48,7 +49,7 @@ class BundesagenturSource(JobSource):
         start = window_start(query.started_at, query.posted_within_hours)
         languages = {"en", *COUNTRIES["DE"].ad_languages}
         words = list(dict.fromkeys(t.text for t in query.terms if t.language in languages))
-        places = [p for p in query.places if p.country == "DE"] or [None]
+        places = search_places(query.places, "DE")
         seen: set[str] = set()
         try:
             for place in places:
@@ -63,7 +64,11 @@ class BundesagenturSource(JobSource):
                         ref = item.get("referenznummer")
                         if ref and ref not in seen:
                             seen.add(ref)
-                            yield to_found_job(item)
+                            job = to_found_job(item)
+                            if place is None and query.places and not matches_places(
+                                    query.places, "DE", job.location_text):
+                                continue
+                            yield job
         except BudgetExhausted as exc:
             ctx.report.status = "partial"
             ctx.report.message = exc.message
