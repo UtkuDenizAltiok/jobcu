@@ -12,6 +12,7 @@ from collections.abc import Iterable
 from jobcu import places as place_list
 from jobcu.keywords import SearchTerm
 from jobcu.location import Place
+from jobcu.placenames import countries_in, names_an_office
 from jobcu.text import normalise
 
 # Words this short must match a whole word ("IT" shouldn't match "digital").
@@ -92,13 +93,36 @@ def matches_terms(
     return False
 
 
+def search_places(places: list[Place], country: str) -> list[Place | None]:
+    """Places to send to a job site that applies a point radius around `place`.
+
+    Regions (such as England or Bavaria) have no single point, so sending them with a city
+    radius would restrict the API to a small circle around the region's centre. Search the whole
+    country instead (`[None]`) and filter the returned jobs with `matches_places`.
+    """
+    wanted = [p for p in places if p.country == country]
+    if not wanted or any(p.kind == "region" for p in wanted):
+        return [None]
+    return wanted
+
+
+def _region_code(place: Place, country: str) -> str | None:
+    if place.kind != "region":
+        return None
+    for name in dict.fromkeys((place.local_name, place.name)):
+        if (region := place_list.find_region(name, country)) is not None:
+            return region.code
+    return None
+
+
 def matches_places(places: list[Place], country: str, location_text: str | None) -> bool:
     """True when no place was named in this country, or the job is at or near one of them.
 
     A job's location often names the place itself ("Swords, Co. Dublin"). When it doesn't,
-    Jobcu looks the town up in the list it ships and measures the distance, so "Munich or
-    within 50 km" also finds a job in Garching. Jobs whose location says nothing are kept;
-    unrecognised places don't match a named place.
+    Jobcu looks the town up in the list it ships and checks whether it lies in a named region
+    (such as England or Bavaria) or within distance of a named city, so "Munich or within 50 km"
+    also finds Garching. Jobs whose location says nothing — or only the country for a region
+    filter — are kept; unrecognised places don't match a named place.
     """
     wanted = [p for p in places if p.country == country]
     if not wanted:
@@ -106,20 +130,46 @@ def matches_places(places: list[Place], country: str, location_text: str | None)
     location = normalise(location_text)
     if not location:
         return True  # unknown location: can't be proven to be elsewhere
+    wanted_regions: list[str] = []
     for place in wanted:
+        code = _region_code(place, country)
+        if code is not None:
+            wanted_regions.append(code)
+            continue
         for name in {place.name, place.local_name}:
             if normalise(name) and _contains(location, normalise(name)):
                 return True
-    job_town = place_list.locate(location_text, country)
-    if job_town is None:
+    segments = [seg.strip() for seg in re.split(r"[;|\n]", location_text or "") if seg.strip()]
+    located = [(seg, place_list.locate(seg, country)) for seg in segments]
+    found_towns = [town for _, town in located if town is not None]
+    unplaced = [seg for seg, town in located if town is None]
+    if not found_towns and (single := place_list.locate(location_text, country)) is not None:
+        found_towns = [single]
+        unplaced = []
+    if wanted_regions:
+        if any(town.lies_in(code) for town in found_towns for code in wanted_regions):
+            return True
+        parts = [part.strip() for seg in unplaced for part in re.split(r"[,()]", seg)
+                 if part.strip()]
+        part_regions = [r for part in parts
+                        if (r := place_list.find_region(part, country)) is not None]
+        if any(place_list.region_inside(r.code, code)
+               or place_list.region_inside(code, r.code)
+               for r in part_regions for code in wanted_regions):
+            return True
+        if not found_towns and not part_regions and not names_an_office(location_text) and (
+                country in countries_in(location_text)):
+            return True
+    if not found_towns:
         return False
     for place in wanted:
         if place.kind != "city":
-            continue  # a region has no single point to measure from
+            continue
         town = (place_list.find(place.local_name, country)
                 or place_list.find(place.name, country))
         if town is None:
             continue
-        if place_list.distance_km(town, job_town) <= (place.radius_km or DEFAULT_RADIUS_KM):
+        if any(place_list.distance_km(town, jt) <= (place.radius_km or DEFAULT_RADIUS_KM)
+               for jt in found_towns):
             return True
     return False

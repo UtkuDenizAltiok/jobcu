@@ -14,7 +14,9 @@ from jobcu.filters import apply_rules, condition_fit
 from jobcu.location import (
     CheckedCondition,
     Condition,
+    LocationInterpretation,
     LocationPlan,
+    Place,
     PlaceRegion,
     RegionAnswer,
     SortedCondition,
@@ -22,6 +24,7 @@ from jobcu.location import (
     TownRef,
     check_conditions,
     fits,
+    interpret_location,
     smallest_town,
 )
 from jobcu.sources.base import FoundJob
@@ -132,6 +135,43 @@ def test_a_whole_region_decides_its_small_towns_except_the_ones_named():
     fit = Condition(text="in the east", understood_as="Eastern states", status="applied",
                     kind="towns_that_fit", regions=[SAXONY])
     assert fits(fit, "DE", "Radeberg") == "yes" and fits(fit, "DE", "München") == "no"
+
+    england_only = Condition(
+        text="In England (United Kingdom)", understood_as="In England (United Kingdom)",
+        status="applied", kind="towns_that_fit",
+        regions=[PlaceRegion(code="GB.ENG", name="England", country="GB")], countries=["GB"])
+    assert fits(england_only, "GB", "Bristol, UK") == "yes"
+    assert fits(england_only, "GB", "Essex, UK") == "yes"
+    assert fits(england_only, "GB", "Edinburgh, UK") == "no"
+    assert fits(england_only, "GB", "Scotland, UK") == "no"
+    assert fits(england_only, "GB", "United Kingdom") == "unknown"
+    # Country-scoped region filters leave other searched countries unrestricted.
+    assert fits(england_only, "IE", "Cork, Ireland") == "yes"
+    assert fits(england_only, "IE", "Ireland") == "yes"
+    assert fits(england_only, None, "Cork, Ireland") == "yes"
+
+
+def test_named_region_becomes_a_local_country_scoped_condition():
+    reading = LocationInterpretation(
+        understood_as="Ireland and England",
+        limits_countries=True,
+        countries=["IE", "GB"],
+        places=[Place(name="England", local_name="England", country="GB", kind="region",
+                      radius_km=None)],
+        conditions_about_places=[],
+        conditions_about_the_job=[],
+        outside_supported_area=[],
+    )
+    plan = interpret_location(ScriptedClient(reading), "Ireland, England")
+    assert len(plan.conditions) == 1
+    cond = plan.conditions[0]
+    assert cond.kind == "towns_that_fit" and cond.status == "applied"
+    assert cond.countries == ["GB"]
+    assert [r.code for r in cond.regions] == ["GB.ENG"]
+    assert fits(cond, "GB", "Manchester") == "yes"
+    assert fits(cond, "GB", "Cardiff") == "no"
+    assert fits(cond, "GB", "United Kingdom") == "unknown"
+    assert fits(cond, "IE", "Dublin") == "yes"
 
 
 def test_council_districts_answered_as_towns_become_areas():

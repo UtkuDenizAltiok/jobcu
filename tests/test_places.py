@@ -242,11 +242,36 @@ def test_nearby_towns_count_as_the_place_someone_asked_for():
     plain = Place(name="Munich", local_name="München", country="DE", kind="city", radius_km=None)
     assert matches_places([plain], "DE", "Garching")
     assert not matches_places([plain], "DE", "Ingolstadt")
-    # A region has no single point, so only its name counts.
+    # A region matches its towns, sub-regions, parent regions and bare country, not other regions.
     bavaria = Place(name="Bavaria", local_name="Bayern", country="DE", kind="region",
                     radius_km=None)
     assert matches_places([bavaria], "DE", "Ingolstadt, Bayern")
+    assert matches_places([bavaria], "DE", "Munich, Germany")
+    assert matches_places([bavaria], "DE", "Germany")
     assert not matches_places([bavaria], "DE", "Hamburg")
+    england = Place(name="England", local_name="England", country="GB", kind="region",
+                    radius_km=None)
+    assert matches_places([england], "GB", "London, UK")
+    assert matches_places([england], "GB", "Cambridge, United Kingdom")
+    assert matches_places([england], "GB", "Essex, UK")
+    assert matches_places([england], "GB", "South East England")
+    assert matches_places([england], "GB", "United Kingdom")
+    assert matches_places([england], "GB", "England; Edinburgh")
+    assert matches_places([england], "GB", "London - UK; Edinburgh - UK")
+    assert not matches_places([england], "GB", "Edinburgh, UK")
+    assert not matches_places([england], "GB", "Cardiff, Wales")
+    assert not matches_places([england], "GB", "Belfast, Northern Ireland")
+    assert not matches_places([england], "GB", "Scotland, UK")
+    assert not matches_places([england], "GB", "Remote, Scotland")
+    assert matches_places([england], "IE", "Cork, Ireland")
+    # A broader enclosing region is not silently dropped when asking for a county.
+    essex = Place(name="Essex", local_name="Essex", country="GB", kind="region", radius_km=None)
+    assert matches_places([essex], "GB", "England")
+    assert not matches_places([essex], "GB", "Kent")
+    # A German district resolves to its enclosing state; Lower Saxony does not match Saxony.
+    saxony = Place(name="Saxony", local_name="Sachsen", country="DE", kind="region", radius_km=None)
+    assert matches_places([saxony], "DE", "Landkreis Bautzen")
+    assert not matches_places([saxony], "DE", "Lower Saxony")
     # A village is measured like a town.
     assert matches_places([munich], "DE", "Parsdorf, Bavaria, Germany")
     assert not matches_places([close], "DE", "Parsdorf")
@@ -263,6 +288,10 @@ def test_every_town_knows_its_state_and_district():
     assert radeberg.lies_in("DE.13")  # Saxony
     assert radeberg.lies_in("DE.K.14625") and not radeberg.lies_in("DE.K.14612")  # Bautzen
     assert places.find("Clacton-on-Sea", "GB").lies_in(places.find_region("Essex", "GB").code)
+    assert places.region_inside(places.find_region("Essex", "GB").code, "GB.ENG")
+    assert places.region_inside(places.find_region("South East England", "GB").code, "GB.ENG")
+    assert places.region_inside("DE.K.14625", "DE.13")
+    assert not places.region_inside("GB.SCT", "GB.ENG")
     assert places.find("Cork", "IE").lies_in(places.find_region("County Cork", "IE").code)
 
 

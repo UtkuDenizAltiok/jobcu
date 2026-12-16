@@ -989,3 +989,17 @@ def test_each_ad_notes_the_search_word_of_its_query(setup):
     found = list(source.search(query(terms=[term("Hardware Engineer")]), ctx))
     assert [job.source_job_id for job in found] == ["fictional-7"]
     assert ctx.words_found == {"fictional-7": [["Hardware Engineer"]]}
+
+
+def test_jsearch_filters_out_jobs_outside_a_named_region(setup):
+    from jobcu.location import Place
+
+    source, ctx, _ = setup(lambda request: page([
+        item("f-1", job_country="GB", job_location="Bristol, UK", job_city="Bristol"),
+        item("f-2", job_country="GB", job_location="Edinburgh, UK", job_city="Edinburgh"),
+        item("f-3", job_country="GB", job_location="United Kingdom", job_city=None),
+    ]))
+    england = Place(name="England", local_name="England", country="GB", kind="region",
+                    radius_km=None)
+    found = list(source.search(JobQuery(["GB"], [england], [term("Nurse")], 24, NOW), ctx))
+    assert [job.source_job_id for job in found] == ["f-1", "f-3"]

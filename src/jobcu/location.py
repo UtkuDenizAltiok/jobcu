@@ -252,7 +252,7 @@ class Condition(BaseModel):
     # other way ("except Leipzig").
     regions: list[PlaceRegion] = []
     exceptions: list[TownRef] = []
-    countries: list[str] = []  # for the country kinds
+    countries: list[str] = []  # for the country kinds, or countries a region filter restricts
     min_people: int | None = None
     min_share_of_country: float | None = None
     note: str = ""
@@ -540,6 +540,7 @@ def _plan_from_reading(client: AIClient, text: str,
         defer_reference_checks=defer_reference_checks, request=text,
     )
     _narrow_countries(plan)
+    plan.conditions.extend(_region_conditions(plan))
     plan.not_checked_yet = [
         condition.text for condition in plan.conditions
         if condition.status == "not_checked" and condition.kind != "about_job"
@@ -580,6 +581,41 @@ def interpret_location_reusing(client: AIClient, text: str, *,
     client.checkpoint()
     return _plan_from_reading(client, text, reading,
                               defer_reference_checks=defer_reference_checks), reused
+
+
+def _region_conditions(plan: LocationPlan) -> list[Condition]:
+    """Turn country-scoped region choices (e.g. Bavaria in "Austria, Bavaria") into local
+    filter conditions so jobs whose town is found later (in the full ad or online) are checked
+    against the region too, leaving other searched countries in the plan unrestricted."""
+    existing = {
+        frozenset(r.code for r in c.regions)
+        for c in plan.conditions
+        if c.kind == "towns_that_fit" and c.regions and not c.towns and not c.switched_off
+    }
+    added: list[Condition] = []
+    for code in plan.countries:
+        country_places = [p for p in plan.places if p.country == code]
+        if not country_places or any(p.kind != "region" for p in country_places):
+            continue
+        resolved: list[PlaceRegion] = []
+        for place in country_places:
+            found = (place_list.find_region(place.local_name, code)
+                     or place_list.find_region(place.name, code))
+            if found is None:
+                resolved = []
+                break
+            if all(r.code != found.code for r in resolved):
+                resolved.append(PlaceRegion(code=found.code, name=found.name, country=code))
+        if not resolved or frozenset(r.code for r in resolved) in existing:
+            continue
+        labels = ", ".join(r.name for r in resolved)
+        country_name = COUNTRIES[code].name if code in COUNTRIES else code
+        text = f"In {labels} ({country_name})"
+        added.append(Condition(
+            text=text, understood_as=text, status="applied", kind="towns_that_fit",
+            regions=resolved, countries=[code],
+            note="Worked out from the region list Jobcu ships."))
+    return added
 
 
 def _narrow_countries(plan: LocationPlan) -> None:
@@ -1304,6 +1340,8 @@ def fits(condition: Condition, country: str | None, location_text: str | None) -
         if town is None or not town.people:
             return "unknown"
         return "yes" if town.people >= smallest_town(condition, country) else "no"
+    if condition.countries and country and country not in condition.countries:
+        return "yes"
     wanted = {normalise(town.name) for town in condition.towns
               if country is None or town.country == country}
     regions = {region.code for region in condition.regions
@@ -1314,9 +1352,15 @@ def fits(condition: Condition, country: str | None, location_text: str | None) -
             condition.kind == "towns_that_fit" or not (condition.towns or condition.regions)):
         return "unknown"
     found = place_list.locate(location_text, country)
+    if condition.countries and found is not None and found.country not in condition.countries:
+        return "yes"
     parts = (location_text or "").replace(";", ",").split(",")
     names = {normalise(found.name)} if found else set()
     names |= {normalise(part) for part in parts}
+    part_regions = [
+        region for part in parts
+        if (region := place_list.find_region(part, country)) is not None
+    ] if found is None else []
     hit = bool(names & wanted)
     if not hit and regions:
         if found is not None:
@@ -1325,11 +1369,16 @@ def fits(condition: Condition, country: str | None, location_text: str | None) -
             hit = any(found.lies_in(code) for code in regions) and not names & excepted
         else:
             # Only a region is known ("Sachsen"): it decides when it's one of those regions.
-            hit = any((region := place_list.find_region(part, country)) is not None
-                      and any(place_list.region_inside(region.code, code) for code in regions)
-                      for part in parts)
+            hit = any(place_list.region_inside(region.code, code)
+                      for region in part_regions for code in regions)
     if condition.kind == "towns_that_fit":
-        return "yes" if hit else ("no" if found is not None else "unknown")
+        if hit:
+            return "yes"
+        if found is not None or (regions and not wanted and any(
+                not any(place_list.region_inside(code, r.code) for code in regions)
+                for r in part_regions)):
+            return "no"
+        return "unknown"
     # Towns to avoid: a place that is only a country or a region ("Deutschland", "Bayern") may
     # still be one of them.
     if not hit and found is None and (not location_text or countries_in(location_text)):

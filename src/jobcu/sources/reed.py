@@ -17,6 +17,7 @@ from jobcu.keystore import KeyStore
 from jobcu.sources.base import FoundJob, JobQuery, JobSource, SourceContext, SourceError
 from jobcu.sources.budget import BudgetExhausted, Limits, RequestBudget
 from jobcu.sources.http import KeyCheck, client
+from jobcu.sources.matching import matches_places, search_places
 from jobcu.text import html_to_text
 
 log = logging.getLogger(__name__)
@@ -44,7 +45,7 @@ class ReedSource(JobSource):
         auth = (ctx.keys.get(KEY_API_KEY), "")
         self._budget = RequestBudget(self.id, self.name, LIMITS)
         start = window_start(query.started_at, query.posted_within_hours)
-        places = [p for p in query.places if p.country == "GB"] or [None]
+        places = search_places(query.places, "GB")
         words = list(dict.fromkeys(t.text for t in query.terms if t.language == "en"))
         seen: set[int] = set()
         try:
@@ -59,7 +60,11 @@ class ReedSource(JobSource):
                             continue
                         if item["jobId"] not in seen:
                             seen.add(item["jobId"])
-                            yield to_found_job(item)
+                            job = to_found_job(item)
+                            if place is None and query.places and not matches_places(
+                                    query.places, "GB", job.location_text):
+                                continue
+                            yield job
         except BudgetExhausted as exc:
             ctx.report.status = "partial"
             ctx.report.message = exc.message

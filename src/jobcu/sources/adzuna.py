@@ -30,7 +30,7 @@ from jobcu.keywords import SearchTerm
 from jobcu.sources.base import FoundJob, JobQuery, JobSource, SourceContext, SourceError
 from jobcu.sources.budget import BudgetExhausted, Limits, RequestBudget, share_of_month
 from jobcu.sources.http import KeyCheck, client
-from jobcu.sources.matching import broadest_titles
+from jobcu.sources.matching import broadest_titles, matches_places, search_places
 from jobcu.text import normalise
 
 log = logging.getLogger(__name__)
@@ -127,7 +127,7 @@ class AdzunaSource(JobSource):
         locations = [
             (country, place)
             for country in countries
-            for place in ([p for p in query.places if p.country == country] or [None])
+            for place in search_places(query.places, country)
         ]
         if not locations:
             return
@@ -213,6 +213,9 @@ class AdzunaSource(JobSource):
                     continue
                 if job.source_job_id not in seen:
                     seen.add(job.source_job_id)
+                    if place is None and query.places and not matches_places(
+                            query.places, country, job.location_text):
+                        continue
                     yield job
             if len(results) < PAGE_SIZE or page >= pages:
                 return
