@@ -234,7 +234,7 @@ def _named_in_ad(group: JobGroup, answered: list[str]) -> list[str]:
 # Search words can miss related career titles. The preliminary check rejects only clear
 # profession mismatches; its request bound cannot establish that unseen jobs are irrelevant.
 TITLE_BATCH = 150
-MAX_TITLES = 3000
+MAX_TITLES = 6000
 # Room for one batch's answer, its list of IDs, besides the thinking room of the chosen effort
 # (client.THINKING_ROOM). A model thinks about each of a batch's titles: at low effort one
 # model's thinking reached 5,222 tokens for 150 titles, beyond its 4,000 of room, and 2 of 10

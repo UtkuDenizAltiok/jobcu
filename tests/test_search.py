@@ -2536,3 +2536,7 @@ def test_overlapped_workday_retry_runs_during_scoring_and_folds_late_jobs_into_r
                           if r["source"] == "workday")
     assert workday_report["status"] == "ok" and workday_report["jobs_found"] == 2
     assert not any("needed retry waits" in note for note in result["notes"])
+    steps = {step["id"]: step for step in result["steps"]}
+    assert steps["details"]["status"] == "done"
+    assert steps["scoring"]["status"] == "done"
+    assert "2 jobs scored (1 recovered)" in steps["scoring"]["detail"]
