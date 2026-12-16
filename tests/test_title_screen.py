@@ -198,12 +198,12 @@ def test_real_screen_bound_is_not_a_limit_on_recall():
             calls.append(ids)
             return output(clearly_unrelated=ids)
 
-    titles = [(f"Fictional unrelated role {i}", "A") for i in range(3000)]
+    titles = [(f"Fictional unrelated role {i}", "A") for i in range(6000)]
     titles.append(("Power Electronics Graduate", "B"))
     result = relevance.screen_titles(Client(), Profile.model_validate(PROFILE), titles)
-    assert len(calls) == 20 and all(len(batch) == 150 for batch in calls)
-    assert result.kept == {3000} and result.unreviewed == {3000}
-    assert len(result.reviewed) == len(result.unrelated) == 3000
+    assert len(calls) == 40 and all(len(batch) == 150 for batch in calls)
+    assert result.kept == {6000} and result.unreviewed == {6000}
+    assert len(result.reviewed) == len(result.unrelated) == 6000
 
 
 def test_parallel_batches_preserve_successes_around_an_independent_failure(monkeypatch):

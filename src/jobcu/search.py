@@ -1431,6 +1431,9 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
                          else f"{retry.report.name}: {retry.report.message}")
         late_jobs = [job for retry in collected.pending_retries if retry.done.is_set()
                      for job in retry.jobs]
+        prior_sources = next((s.detail for s in run.steps if s.id == "sources"), "")
+        sources_suffix = (prior_sources[prior_sources.index(" ("):]
+                          if " (" in prior_sources else "")
         if late_jobs and not stopped:
             with until_stopped():
                 late_result = _assess_late_jobs(
@@ -1453,7 +1456,8 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
         working_now = [r for r in collected.reports if r.status in ("ok", "partial")]
         if any(retry.done.is_set() for retry in collected.pending_retries):
             run.update("sources", "done" if working_now else "failed",
-                       f"{job_pool.ads_found} ads collected before matching and duplicate removal")
+                       f"{job_pool.ads_found} ads collected before matching and duplicate removal"
+                       + sources_suffix)
 
     # Facts only the ad text revealed can still rule a job out.
     left_out = Counter(job_pool.left_out)
@@ -1740,6 +1744,8 @@ def _assess_late_jobs(
         points_before_details[i] = travel.job_point(groups[i])
     if late_candidates:
         pipeline.load_full_ads(groups, late_candidates, collected, http, keys, run)
+        run.update("details", "interrupted" if run.stop_requested else "done",
+                   "Full ads read where available")
     checkpoint()
 
     late_detail_rules = apply_rules(
@@ -1792,8 +1798,9 @@ def _assess_late_jobs(
                                                     on_result=keep_late_score))
         for index, result in late_scored_now.items():
             job_pool.jobs[index].scored = result
+        total_scored = sum(job.scored is not None for job in job_pool.jobs)
         run.update("scoring", "done",
-                   f"{len(late_scored_now)} additional recovered jobs scored")
+                   f"{total_scored} jobs scored ({len(late_scored_now)} recovered)")
 
     for index in late_candidates:
         if job_pool.jobs[index].scored is not None:
