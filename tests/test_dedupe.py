@@ -485,6 +485,42 @@ def test_full_ads_read_later_join_two_jobs_that_looked_different_at_first():
     assert same_jobs(groups, [0, 2]) == {} and same_jobs(groups, []) == {}
 
 
+def test_same_jobs_uses_resolved_place_and_strips_publisher_job_in_suffix():
+    from dataclasses import replace
+
+    from jobcu.dedupe import JobGroup, same_jobs
+
+    first = replace(job("board", "1", title="Registered Nurse - Ward",
+                        company="Example Recruitment Ltd", city="Flockton",
+                        description=WHOLE_AD, description_is_complete=True), country="GB")
+    second = replace(job("board", "2",
+                         title="Registered Nurse - Ward. Job in Dewsbury The Daily Paper",
+                         company="Example Recruitment Ltd", city="Pool",
+                         description=WHOLE_AD, description_is_complete=True), country="GB")
+    groups = [
+        JobGroup([first], source_kinds=KINDS, place_from_text=["Dewsbury"]),
+        JobGroup([second], source_kinds=KINDS, place_from_text=["Dewsbury"]),
+    ]
+    assert same_jobs(groups, [0, 1]) == {1: 0}
+    assert first.location_text == "Flockton" and second.location_text == "Pool"
+    # A distinct role title from an agency still stays separate.
+    other = replace(job("board", "3", title="Senior Pharmacist - Ward",
+                        company="Example Recruitment Ltd", city="Pool",
+                        description=WHOLE_AD, description_is_complete=True), country="GB")
+    assert same_jobs([groups[0], JobGroup([other], source_kinds=KINDS,
+                                          place_from_text=["Dewsbury"])], [0, 1]) == {}
+
+
+def test_identical_decorated_non_agency_summaries_merge_across_boilerplate_differences():
+    a = job("board", "1", title="Primary Teacher - Berlin (m/f/d)", company="Northwind School",
+            city="Deutschland", description_is_complete=False,
+            description="Teach children in primary school. Check attachments before applying.")
+    b = job("board", "2", title="Primary Teacher - Berlin (M/F/D)", company="Northwind School",
+            city="Deutschland", description_is_complete=False,
+            description="Teach children in primary school. Read carefully and click submit now.")
+    assert len(group_duplicates([a, b], KINDS)) == 1
+
+
 def test_one_ad_listed_for_several_towns_names_the_other_towns_and_stays_separate():
     from jobcu.dedupe import same_ad_elsewhere
 
