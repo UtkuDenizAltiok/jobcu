@@ -27,7 +27,7 @@
 import math
 import re
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 
 from rapidfuzz import fuzz
@@ -86,7 +86,9 @@ _REFERENCE_NUMBERS = re.compile(r"\b\d{3,}\b")
 # "517z Example Health"): matched only inside the evidence-backed company-variant join.
 _LEADING_COMPANY_CODE = re.compile(r"^\d{3,}[a-z]?$")
 _AD_PREFIX = re.compile(r"^(?:wir\s+suchen|gesucht|we\s+are\s+hiring|wanted)\s*:?\s+", re.I)
-_AD_SUFFIX = re.compile(r"\s+(?:gesucht|wanted)\s*[!.]?$", re.I)
+_AD_SUFFIX = re.compile(
+    r"(?:\.\s+job\s+in\s+\S.*|\s+(?:gesucht|wanted)\s*[!.]?)$", re.I
+)
 
 
 def title_similarity(a: str, b: str) -> float:
@@ -350,8 +352,11 @@ def group_duplicates(jobs: list[FoundJob], source_kinds: dict[str, str]) -> list
                         and not _same_ad_listed_apart(jobs[a], jobs[b], text_cache):
                     continue
                 title_score = title_similarity(titles[a], titles[b])
-                if (decorated[a] or decorated[b]) and not _both_full_and_similar(
-                        jobs[a], jobs[b], TEXT_MATCH, text_cache):
+                same_raw_title = normal_title(jobs[a].title) == normal_title(jobs[b].title)
+                if ((decorated[a] or decorated[b])
+                        and not (same_raw_title and not is_agency(jobs[a].company))
+                        and not _both_full_and_similar(
+                            jobs[a], jobs[b], TEXT_MATCH, text_cache)):
                     continue
                 if is_agency(jobs[a].company):
                     # Agencies post near-identical ads for different clients: the text must match.
@@ -409,7 +414,6 @@ def same_jobs(groups: list[JobGroup], indexes: list[int]) -> dict[int, int]:
     matching text, and one site lists it without any)."""
     if not indexes:
         return {}
-    owner = {id(copy): index for index in indexes for copy in groups[index].copies}
     position = {index: n for n, index in enumerate(indexes)}
     leader = {index: index for index in indexes}
 
@@ -419,7 +423,19 @@ def same_jobs(groups: list[JobGroup], indexes: list[int]) -> dict[int, int]:
             index = leader[index]
         return index
 
-    copies = [copy for index in indexes for copy in groups[index].copies]
+    # Use a single resolved workplace from the ad text or web lookup when comparing copies so two
+    # listings tagged with nearby villages >20 km apart merge once both resolve to the same town.
+    owner: dict[int, int] = {}
+    copies: list[FoundJob] = []
+    for index in indexes:
+        group = groups[index]
+        resolved = group.place_from_text or group.place_from_web or []
+        place = resolved[0] if len(resolved) == 1 else None
+        for copy in group.copies:
+            proxy = (replace(copy, location_text=place, latitude=None, longitude=None)
+                     if place else copy)
+            owner[id(proxy)] = index
+            copies.append(proxy)
     for group in group_duplicates(copies, groups[indexes[0]].source_kinds):
         owners = sorted({find(owner[id(copy)]) for copy in group.copies}, key=position.get)
         for other in owners[1:]:
