@@ -916,6 +916,13 @@ def work_right(evidence: dict, profile: Profile) -> WorkRightJudgement:
         return WorkRightJudgement([{"at": LIMIT_REQUIREMENT, "why": (
             f"Needs a lasting right to work in {name} without sponsorship; yours is "
             "time-limited")}])
+    stated_any = bool(
+        profile.work_rights or profile.work_authorisation or profile.free_movement_in_eu_eea
+    )
+    if right is None and stated_any:
+        return WorkRightJudgement([{"at": LIMIT_REQUIREMENT, "why": (
+            f"Needs the right to work in {name} without visa sponsorship; your documents "
+            "don't list one there")}])
     if right is None or right.now == "unclear" or (
             asked == "now_and_later" and right.later == "unclear"):
         return WorkRightJudgement(notes=[

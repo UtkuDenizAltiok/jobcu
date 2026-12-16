@@ -815,15 +815,23 @@ def test_only_uk_jobs_lose_points_over_sponsorship():
 def test_a_right_to_work_that_is_held_or_not_asked_for_costs_nothing():
     assert placed("DE", "now")["parts"]["hard_requirements"] == 15
     assert placed("GB", "not_stated")["parts"]["hard_requirements"] == 15
-    # A lasting right that isn't stated as lasting, or a country without any stated facts: it's
-    # worth a note, and only the UK costs a point (the owner's rule, 2026-10-30).
+    assert placed("IE", "not_stated")["parts"]["hard_requirements"] == 15
+    # A lasting right that isn't stated as lasting stays a note without a penalty.
     assert placed("DE", "now_and_later")["parts"]["hard_requirements"] == 15
-    unknown = placed("IE", "now")
-    assert unknown["parts"]["hard_requirements"] == 15 and unknown["limits"] == []
-    assert "Asks for the right to work in Ireland; yours there is not stated" in unknown["notes"]
+    # When a person states their citizenship or permits without covering the job's country, an ad
+    # that explicitly requires right to work without sponsorship is capped at 55 (no need to list
+    # every country where sponsorship is needed).
+    unlisted = placed("IE", "now")
+    assert unlisted["limits"] == [{"at": 55, "why": (
+        "Needs the right to work in Ireland without visa sponsorship; your documents "
+        "don't list one there")}]
+    # When a person states no citizenship or work rights at all, keep it as an unstated note.
+    unstated = placed("IE", "now", SPEAKER)
+    assert unstated["parts"]["hard_requirements"] == 15 and unstated["limits"] == []
+    assert "Asks for the right to work in Ireland; yours there is not stated" in unstated["notes"]
     citizen = SPEAKER.model_copy(update={"free_movement_in_eu_eea": True})
     assert placed("FR", "now_and_later", citizen)["parts"]["hard_requirements"] == 15
-    assert placed("GB", "now", citizen)["parts"]["hard_requirements"] == 14
+    assert placed("GB", "now", citizen)["limits"][0]["at"] == 55
 
 
 def test_online_notes_that_omit_a_right_to_work_clause_keep_the_one_in_the_ad():
