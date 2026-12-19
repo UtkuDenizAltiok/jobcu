@@ -25,6 +25,7 @@ facts and journey measurements are not stored by this preparation cache.
 """
 
 import logging
+import math
 import re
 from collections.abc import Callable
 from typing import Literal
@@ -535,8 +536,11 @@ def _plan_from_reading(client: AIClient, text: str,
         "conditions_about_the_job": [c.text for c in reading.conditions_about_the_job],
     })
     plan = plan_from(text, plain)
+    sorted_conditions = _fill_named_anchors(
+        reading.conditions_about_places + reading.conditions_about_the_job, plan.places,
+    )
     plan.conditions = _check_sorted_conditions(
-        client, reading.conditions_about_places + reading.conditions_about_the_job, plan.countries,
+        client, sorted_conditions, plan.countries,
         defer_reference_checks=defer_reference_checks, request=text,
     )
     _narrow_countries(plan)
@@ -546,6 +550,115 @@ def _plan_from_reading(client: AIClient, text: str,
         if condition.status == "not_checked" and condition.kind != "about_job"
     ]
     return plan
+
+
+def _fill_named_anchors(
+    conditions: list[SortedCondition], places: list[Place],
+) -> list[SortedCondition]:
+    """When a travel condition refers back to the cities already named in `places` ("at most
+    40 minutes from these cities") and the AI left its anchor list empty, supply those cities
+    so the condition is checked instead of becoming `could_not_check`."""
+    cities = [
+        TownRef(name=p.local_name or p.name, country=p.country)
+        for p in places if p.kind == "city"
+    ]
+    if not cities:
+        return conditions
+    filled: list[SortedCondition] = []
+    for cond in conditions:
+        anchor = cond.anchor
+        if (cond.kind == "near" and (cond.max_minutes or cond.max_km)
+                and anchor is not None and not anchor.needs_the_web
+                and not anchor.min_people and not anchor.min_share_of_country
+                and not anchor.named):
+            cond = cond.model_copy(update={"anchor": anchor.model_copy(update={"named": cities})})
+        filled.append(cond)
+    return filled
+
+
+def _pure_named_anchor(anchor: Anchor) -> bool:
+    """True when a `near` anchor restricts strictly to its named towns without size or web rules."""
+    return bool(anchor.named) and not (
+        anchor.min_people or anchor.min_share_of_country or anchor.look_up
+        or anchor.researched or anchor.researched_regions
+        or anchor.avoided or anchor.avoided_regions
+        or anchor.countries_fit or anchor.countries_avoided
+        or anchor.reference_checks is not None or anchor.reference_deferred
+    )
+
+
+def collection_places(plan: LocationPlan) -> list[Place]:
+    """Places passed to job sources at collection time, without altering what the UI displays.
+
+    Widens named cities that participate in a `near` travel/distance condition to the exact
+    straight-line physical reach used by `travel.py` (including the city's built-up reach), so
+    fast-rail commuter towns are never dropped before Google Maps measures them. Also derives
+    collection cities from pure-named `near` anchors when the AI placed them only in the
+    condition rather than in `plan.places`.
+    """
+    from jobcu.travel import FASTEST_KMH
+
+    places = [place.model_copy() for place in plan.places]
+    near_conditions = [
+        c for c in plan.conditions
+        if c.filters and c.kind == "near" and c.anchor is not None
+        and (c.max_minutes or c.max_km)
+    ]
+    if not near_conditions:
+        return places
+
+    def town_key(name: str, country: str) -> tuple[str, str]:
+        found = place_list.find(name, country)
+        return (country, normalise(found.name if found is not None else name))
+
+    def safe_radius(town: place_list.Town | None, limit_km: float, to_centre: bool) -> float:
+        reach = 0.0 if to_centre or town is None else place_list.reach_km(town)
+        return float(math.ceil(limit_km + reach))
+
+    for cond in near_conditions:
+        anchor = cond.anchor
+        assert anchor is not None
+        limit_km = (
+            cond.max_minutes / 60 * FASTEST_KMH[cond.travel_mode or "transit"]
+            if cond.max_minutes else float(cond.max_km or 0)
+        )
+        named_keys = {town_key(ref.name, ref.country) for ref in anchor.named}
+        for place in places:
+            if place.kind != "city":
+                continue
+            if cond.countries and place.country not in cond.countries:
+                continue
+            key = town_key(place.local_name or place.name, place.country)
+            if named_keys and key not in named_keys:
+                continue
+            town = (place_list.find(place.local_name, place.country)
+                    or place_list.find(place.name, place.country))
+            needed = safe_radius(town, limit_km, anchor.to_centre)
+            if needed > (place.radius_km or 0.0):
+                place.radius_km = needed
+        if _pure_named_anchor(anchor):
+            region_countries = {p.country for p in places if p.kind == "region"}
+            present = {
+                town_key(p.local_name or p.name, p.country)
+                for p in places if p.kind == "city"
+            }
+            for ref in anchor.named:
+                if ref.country in region_countries:
+                    continue
+                key = town_key(ref.name, ref.country)
+                if key in present:
+                    continue
+                town = place_list.find(ref.name, ref.country)
+                name = town.name if town is not None else ref.name
+                places.append(Place(
+                    name=name,
+                    local_name=name,
+                    country=ref.country,
+                    kind="city",
+                    radius_km=safe_radius(town, limit_km, anchor.to_centre),
+                ))
+                present.add(key)
+    return places
 
 
 def interpret_location(client: AIClient, text: str) -> LocationPlan:
@@ -913,6 +1026,11 @@ def _near_condition(
                          status="not_checked", kind="could_not_check",
                          note="Jobcu couldn't tell which places the limit is measured to.")
     note = " ".join(part for part in notes if part)
+    scoped_countries: list[str] = []
+    if _pure_named_anchor(anchor):
+        named_countries = list(dict.fromkeys(town.country for town in anchor.named))
+        if set(named_countries) < set(countries):
+            scoped_countries = named_countries
     return Condition(
         text=text,
         understood_as=sorted_condition.understood_as or text,
@@ -920,6 +1038,7 @@ def _near_condition(
         status="estimate" if sorted_condition.max_minutes or anchor.research_status != "applied"
         else "applied",
         kind="near",
+        countries=scoped_countries,
         max_minutes=sorted_condition.max_minutes,
         travel_mode=sorted_condition.travel_mode or ("transit" if sorted_condition.max_minutes
                                                      else None),

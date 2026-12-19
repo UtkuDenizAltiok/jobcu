@@ -275,6 +275,24 @@ def test_nearby_towns_count_as_the_place_someone_asked_for():
     # A village is measured like a town.
     assert matches_places([munich], "DE", "Parsdorf, Bavaria, Germany")
     assert not matches_places([close], "DE", "Parsdorf")
+    # Named cities keep bare-country, multi-workplace and reachable-region listings so full ads
+    # can resolve the real workplace, while rejecting distant towns and unreachable regions.
+    wide_cardiff = Place(name="Cardiff", local_name="Cardiff", country="GB", kind="city",
+                         radius_km=120)
+    assert matches_places([wide_cardiff], "GB", "United Kingdom")
+    assert matches_places([wide_cardiff], "GB", "Edinburgh (+ 2 others)")
+    assert matches_places([wide_cardiff], "GB", "South West England")
+    assert matches_places([wide_cardiff], "GB", "Wales")
+    assert matches_places([wide_cardiff], "GB", "Edinburgh; Wales")
+    assert not matches_places([wide_cardiff], "GB", "Northern Ireland")
+    assert not matches_places([wide_cardiff], "GB", "Edinburgh, UK")
+    narrow_munich = Place(name="Munich", local_name="München", country="DE", kind="city",
+                          radius_km=25)
+    assert matches_places([narrow_munich], "DE", "Germany")
+    assert matches_places([narrow_munich], "DE", "Bayern")
+    assert matches_places([narrow_munich], "DE", "Stuttgart; Bayern")
+    assert matches_places([narrow_munich], "DE", "Stuttgart (+ 3 weitere Standorte)")
+    assert not matches_places([narrow_munich], "DE", "Brandenburg")
 
 
 def test_the_shipped_list_covers_every_supported_country():

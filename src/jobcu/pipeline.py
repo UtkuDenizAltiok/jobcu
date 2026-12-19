@@ -777,7 +777,7 @@ def build_card(
                 checks.append({"label": condition.understood_as, "status": "unclear",
                                "source": None, "note": condition.note})
             continue
-        if condition.kind in TOWN_KINDS and condition.countries and country and (
+        if condition.kind in (*TOWN_KINDS, "near") and condition.countries and country and (
                 country not in condition.countries):
             continue
         answer = condition_fit(condition, group)

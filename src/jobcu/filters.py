@@ -202,6 +202,52 @@ def fails_a_condition(group: JobGroup, conditions: list) -> bool:
     return any(condition_fit(condition, group) == "no" for condition in conditions)
 
 
+def fails_named_places(group: JobGroup, plan) -> bool:
+    """True when named city places in `plan.places` (with no active `near` condition covering
+    that country) prove every resolved workplace of the job is outside the wanted cities.
+
+    Sources keep bare-country, reachable-region and multi-workplace ads so their full text can
+    reveal the real town; once every workplace is placed, this checks them against the named
+    cities too.
+    """
+    from jobcu import places as place_list
+    from jobcu.sources.matching import DEFAULT_RADIUS_KM
+
+    country = travel.job_country(group)
+    if not country or not plan.places:
+        return False
+    country_places = [p for p in plan.places if p.country == country]
+    if not country_places or any(p.kind != "city" for p in country_places):
+        return False
+    if any(c.filters and c.kind == "near" and (not c.countries or country in c.countries)
+           for c in plan.conditions):
+        return False
+    if travel.workplace_conflict(group):
+        return False
+    found = travel.found_places(group)
+    if not found and any(
+            place_list.names_more_places(copy.location_text) for copy in group.copies):
+        return False
+    if any(place_list.locate(name, country) is None for name in found):
+        return False
+    wanted_cities: list[tuple[place_list.Town, float]] = []
+    for place in country_places:
+        town = (place_list.find(place.local_name, country)
+                or place_list.find(place.name, country))
+        if town is None:
+            return False  # an unrecognised wanted city cannot safely rule jobs out
+        wanted_cities.append((town, place.radius_km or DEFAULT_RADIUS_KM))
+    sites = travel.job_sites(group)
+    points = [travel.job_point(site) for site in sites]
+    if not points or any(point is None for point in points):
+        return False
+    return not any(
+        place_list.distance_km(city, point) <= radius
+        for point in points if point is not None
+        for city, radius in wanted_cities
+    )
+
+
 def condition_fit(condition, group: JobGroup) -> str:
     """"yes", "no" or "unknown" for a job and one of the conditions the person wrote. A job with
     several workplaces fits when one of them does (travel.job_sites)."""

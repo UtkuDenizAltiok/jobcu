@@ -655,8 +655,11 @@ def with_location_confidence(result: dict, profile: Profile, plan: LocationPlan,
 
     if "evidence" not in result or "location_and_preferences" not in result.get("parts", {}):
         return result  # older incomplete scoring records cannot be safely recalculated
+    job_country = travel.job_country(group)
     uncertain = (bool(plan.not_checked_yet) and not plan.conditions) or any(
-        not condition.switched_off and condition.kind != "about_job" and (
+        not condition.switched_off and condition.kind != "about_job"
+        and not (condition.countries and job_country and job_country not in condition.countries)
+        and (
             condition.status == "not_checked"
             or condition_fit(condition, group) == "unknown"
             or (condition.kind == "near" and condition.reference_status != "applied")
