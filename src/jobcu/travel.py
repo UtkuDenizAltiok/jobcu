@@ -435,13 +435,17 @@ def edge_point(point: Point, town: place_list.Town,
 
 def route_targets(point: Point, towns: list[place_list.Town],
                   to_centre: bool = False) -> list[tuple[str, tuple[float, float]]]:
-    """Sample the edge and centre: a geometric edge can have a slower transit connection."""
+    """Sample the edge and centre: a geometric edge can have a slower transit connection.
+    When the job is already inside the town's rough built-up circle, edge_point collapses onto
+    the job itself; skip that zero-metre self-route and measure to the centre instead."""
+    origin = (point.latitude, point.longitude)
     targets = []
     for town in towns:
         edge = edge_point(point, town, to_centre)
-        targets.append((town.name, edge))
         centre = (town.latitude, town.longitude)
-        if edge != centre:
+        if edge != origin:
+            targets.append((town.name, edge))
+        if edge != centre or edge == origin:
             targets.append((town.name, centre))
     return targets
 
@@ -449,14 +453,17 @@ def route_targets(point: Point, towns: list[place_list.Town],
 def transit_samples(point: Point, town: place_list.Town,
                     to_centre: bool = False) -> list[tuple[float, float]]:
     """Where in a town a public-transport journey may end, the likeliest first: the main station
-    nearest the job or else the centre, then the edge and the next main station."""
+    nearest the job or else the centre, then the edge (or the centre when the job is already
+    inside the town's rough built-up circle, so Maps isn't asked for a 0-metre self-route) and
+    the next main station."""
     centre = (town.latitude, town.longitude)
     if to_centre:
         return [centre]
     stations = sorted(place_list.main_stations(town),
                       key=lambda station: place_list.km(point.latitude, point.longitude, *station))
-    return list(dict.fromkeys([*(stations[:1] or [centre]), edge_point(point, town),
-                               *stations[1:2]]))
+    edge = edge_point(point, town)
+    second = centre if edge == (point.latitude, point.longitude) else edge
+    return list(dict.fromkeys([*(stations[:1] or [centre]), second, *stations[1:2]]))
 
 
 def anchor_towns(anchor: Anchor | None, country: str) -> list[place_list.Town]:
