@@ -35,6 +35,7 @@ from jobcu.ai.base import (
 from jobcu.ai.client import AIClient, in_parallel
 from jobcu.countries import WORLD_CODES
 from jobcu.dedupe import JobGroup
+from jobcu.placenames import countries_in
 from jobcu.profile import Profile, comparison_facts
 from jobcu.scoring import (
     CITIZENSHIP_RULES,
@@ -55,7 +56,7 @@ from jobcu.scoring import (
     sponsorship_confirmed,
     years_grounded,
 )
-from jobcu.travel import job_country, job_point, workplace_conflict
+from jobcu.travel import job_country, job_point, several_workplaces, workplace_conflict
 
 log = logging.getLogger(__name__)
 
@@ -212,7 +213,7 @@ class LookedUp:
 def needs_looking_up(group: JobGroup) -> bool:
     """True when nothing Jobcu has says which town the job is in, and it hasn't been looked up."""
     return (group.place_from_web is None and job_country(group) is not None
-            and job_point(group) is None)
+            and job_point(group) is None and not several_workplaces(group))
 
 
 def needs_requirements(group: JobGroup, scored: dict | None) -> bool:
@@ -518,6 +519,13 @@ def _job_notes(text: str, job_id: str, jobs: int) -> str:
     return text[headings[index].end():end]
 
 
+def _names_other_country(name: str, listed: str | None) -> bool:
+    """True when a place string itself names another country or foreign region (such as a US state
+    in "Washington, DC" for a listing filed under GB), so it must never match a homonym town."""
+    stated = countries_in(name)
+    return bool(stated and listed and listed not in stated)
+
+
 def found_elsewhere(group: JobGroup, answer: OnlineJob) -> dict | None:
     """Where the found ad places a job that none of its towns place in its listed country: a
     country the answer names, and towns it names that aren't in the listed country. Both are
@@ -528,7 +536,9 @@ def found_elsewhere(group: JobGroup, answer: OnlineJob) -> dict | None:
         return None
     named = [name.strip(" *.,\"'`") for entry in answer.towns for name in entry.split(";")]
     named = [name for name in named if name and name.casefold() not in ("unknown", "none")]
-    if not named or any(place_list.locate(name, listed) is not None for name in named):
+    if not named or any(
+            not _names_other_country(name, listed) and place_list.locate(name, listed) is not None
+            for name in named):
         return None
     return {"country": country, "towns": named[:MAX_PLACES]}
 
@@ -540,6 +550,7 @@ def _real_towns(group: JobGroup, answer: list[str]) -> list[str]:
     for name in (part for entry in answer for part in entry.split(";")):
         name = name.strip(" *.,\"'`")
         if (name and name.casefold() not in ("unknown", "none") and name not in towns
+                and not _names_other_country(name, country)
                 and place_list.locate(name, country) is not None):
             towns.append(name)
     return towns[:MAX_PLACES]

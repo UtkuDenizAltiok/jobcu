@@ -1669,3 +1669,35 @@ def test_a_job_whose_ad_offers_another_workplace_than_its_job_site_fits_from_tha
     job = several(["Kassel", "Kiel"], location="Kiel")
     assert [site.site for site in travel.job_sites(job)] == ["Kassel", "Kiel"]
     assert condition_fit(condition, job) == "yes"
+
+
+def test_an_employer_listing_several_semicolon_workplaces_checks_each_without_conflict():
+    from jobcu import pipeline
+    from jobcu.dedupe import JobGroup
+
+    condition = Condition(text="within 30 km of Bristol", understood_as="Within 30 km of Bristol",
+                          status="applied", kind="near", max_km=30,
+                          anchor=Anchor(named=[TownRef(name="Bristol", country="GB")]))
+    agg = FoundJob(source="board", source_job_id="1", url="https://board.example/1",
+                   title="Biologist", company="Fictional Labs", location_text="UK", country="GB")
+    emp = FoundJob(source="career", source_job_id="e1", url="https://career.example/e1",
+                   title="Biologist", company="Fictional Labs",
+                   location_text="Plymouth, United Kingdom; Bristol, United Kingdom", country="GB")
+    job = JobGroup(copies=[agg, emp], source_kinds={"board": "aggregator", "career": "employer"},
+                   place_from_text=["Plymouth"])
+    assert not travel.workplace_conflict(job)
+    assert [town.name for town in travel.several_workplaces(job)] == ["Plymouth", "Bristol"]
+    assert condition_fit(condition, job) == "yes"
+    assert pipeline.card_place(job) == "Plymouth, Bristol"
+
+    # A town in the ad outside the employer's listed sites still stays a conflict to confirm.
+    other = JobGroup(copies=[agg, emp], source_kinds={"board": "aggregator", "career": "employer"},
+                     place_from_text=["Leeds"])
+    assert travel.workplace_conflict(other)
+    assert travel.several_workplaces(other) == []
+
+
+def test_found_places_deduplicates_places_found_in_text_and_online():
+    job = several(["Kassel", "Kiel"])
+    job.place_from_web = ["Kassel", "Kiel", "Hamburg"]
+    assert travel.found_places(job) == ["Kassel", "Kiel", "Hamburg"]

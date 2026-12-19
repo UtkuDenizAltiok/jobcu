@@ -636,10 +636,30 @@ def history_view(snapshot: dict) -> None:
             counts.get("historical_copies_combined", 0) + combined)
 
 
-def card_place(group: JobGroup) -> str:
+def _bare_country(text: str | None, country: str | None) -> bool:
+    """True when a place string names only a country without any town ("UK", "Deutschland")."""
+    return bool(text and countries_in(text)) and place_list.locate(text, country) is None
+
+
+def card_place(group: JobGroup) -> str | None:
     """The place a card names: a town Jobcu found when the job sites gave only a country, in
-    the ad's text (relevance.py) or online (jobplace.py), else what the job site says."""
-    return ", ".join(travel.found_places(group)) or readable_place(group.main)
+    the ad's text (relevance.py) or online (jobplace.py), else the most specific place among the
+    job's copies (so a copy naming a town wins over a main copy that says only "UK")."""
+    if found := travel.found_places(group):
+        sites = travel.several_workplaces(group)
+        if len(sites) > len(found):
+            return ", ".join(town.name for town in sites)
+        return ", ".join(found)
+    main_place = readable_place(group.main)
+    if main_place and not _bare_country(main_place, group.main.country):
+        return main_place
+    for copy in group.copies:
+        if copy is group.main:
+            continue
+        place = readable_place(copy)
+        if place and not _bare_country(place, copy.country):
+            return place
+    return main_place
 
 
 # Words in an ad that say its poster recruits for a client, in the languages of the supported

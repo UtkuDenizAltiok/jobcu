@@ -1123,6 +1123,7 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
 
     to_score = [i for i in candidates if job_pool.jobs[i].scored is None]
     points_before_details = {i: travel.job_point(groups[i]) for i in to_score}
+    keys_before_details = {i: travel.job_key(groups[i]) for i in to_score}
     run.update("details", "running")
     # A job only job sites listed, of an employer whose career site Jobcu reads: its own posting
     # gives the employer's link, full ad and date (an older one makes it a labelled repost).
@@ -1180,11 +1181,17 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
     candidates = [i for i in candidates if i not in seen_again]
     to_score = [i for i in to_score if i not in seen_again]
 
-    # Original metadata may identify a different workplace. A journey for the earlier
-    # summary point is not evidence for that workplace; measure only changed points again.
-    moved = [i for i in candidates if i in points_before_details
-             and (i in to_score or i in joined_now.values())
-             and travel.job_point(groups[i]) != points_before_details[i]]
+    # Joining an employer's own posting or another copy can switch group.main (and thus job_key)
+    # without moving the workplace; carry the already-measured travel entry onto the new key so
+    # it stays valid without re-asking Google Maps.
+    _carry_travel_entries(plan, groups, keys_before_details, points_before_details)
+
+    # Original metadata or newly joined multi-site copies may move the workplace or leave a site
+    # without a matching travel entry; measure only those changed or missing entries again.
+    moved = [i for i in candidates if _needs_travel_measure(
+        groups[i], points_before_details.get(i), measured,
+        check_point=i in points_before_details and (i in to_score or i in joined_now.values()),
+    )]
     if deferred_references:
         from jobcu import reference_places
 
@@ -1753,8 +1760,10 @@ def _assess_late_jobs(
         late_ruled_out += sorted(too_far)
     checkpoint()
 
+    keys_before_late: dict[int, str] = {}
     for i in late_candidates:
         points_before_details[i] = travel.job_point(groups[i])
+        keys_before_late[i] = travel.job_key(groups[i])
     if late_candidates:
         pipeline.load_full_ads(groups, late_candidates, collected, http, keys, run)
         run.update("details", "interrupted" if run.stop_requested else "done",
@@ -1778,8 +1787,11 @@ def _assess_late_jobs(
     )
     late_candidates = [i for i in late_candidates if i not in late_seen_again]
 
-    moved = [i for i in late_candidates
-             if travel.job_point(groups[i]) != points_before_details.get(i)]
+    _carry_travel_entries(plan, groups, keys_before_late, points_before_details)
+
+    moved = [i for i in late_candidates if _needs_travel_measure(
+        groups[i], points_before_details.get(i), measured, check_point=True,
+    )]
     if deferred_references and late_candidates:
         from jobcu import reference_places
 
@@ -2016,12 +2028,16 @@ def _join_same_jobs(groups, job_pool, indexes, plan, points) -> dict[int, int]:
         if job_pool.jobs[kept].reposted_first_seen is None:
             job_pool.jobs[kept].reposted_first_seen = job_pool.jobs[duplicate].reposted_first_seen
     for kept, key in keys.items():
-        # Journeys are kept under the main copy's name, which a better copy can change.
+        # Journeys are kept under the main copy's name, which a better copy can change. Replace a
+        # stale entry whose stored point no longer matches the merged group's workplace point.
         now = travel.job_key(groups[kept])
-        if now != key and travel.job_point(groups[kept]) == points[kept]:
+        point = travel.job_point(groups[kept])
+        if now != key and point is not None and point == points[kept]:
             for condition in plan.conditions:
                 if key in condition.travel:
-                    condition.travel.setdefault(now, condition.travel[key])
+                    existing = condition.travel.get(now)
+                    if existing is None or existing.get("point") not in {None, point.key}:
+                        condition.travel[now] = condition.travel[key]
     if same:
         for job in job_pool.jobs:
             if job.group.possible_duplicate_of in same:
@@ -2029,6 +2045,52 @@ def _join_same_jobs(groups, job_pool, indexes, plan, points) -> dict[int, int]:
         job_pool.different_jobs -= len(same)
         log.info("Full ads showed %d jobs to be copies of others in this search", len(same))
     return same
+
+
+def _carry_travel_entries(plan, groups, before_keys: dict[int, str],
+                          before_points: dict[int, travel.Point | None]) -> None:
+    """Carry an existing travel entry onto the new `job_key` when reading full ads or joining an
+    employer copy switched `group.main` without changing the workplace point."""
+    for index, old_key in before_keys.items():
+        if index >= len(groups):
+            continue
+        group = groups[index]
+        now_key = travel.job_key(group)
+        point = travel.job_point(group)
+        if now_key == old_key or point is None or point != before_points.get(index):
+            continue
+        for condition in plan.conditions:
+            if old_key not in condition.travel:
+                continue
+            existing = condition.travel.get(now_key)
+            if existing is None or existing.get("point") not in {None, point.key}:
+                condition.travel[now_key] = condition.travel[old_key]
+
+
+def _entry_missing_or_stale(condition, group) -> bool:
+    if condition.reference_status != "applied" or travel._outside_countries(condition, group):
+        return False
+    point = travel.job_point(group)
+    if point is None:
+        return False
+    entry = condition.travel.get(travel.job_key(group))
+    return entry is None or entry.get("point") not in {None, point.key}
+
+
+def _needs_travel_measure(group, before_point, measured, *, check_point: bool) -> bool:
+    """True when a job's workplace changed, split into multiple sites, or lost its travel entry."""
+    if not measured:
+        return False
+    sites = travel.job_sites(group)
+    if sites[0] is not group:
+        return any(_entry_missing_or_stale(condition, site)
+                   for site in sites for condition in measured)
+    point = travel.job_point(group)
+    if point is None:
+        return False
+    if check_point and point != before_point:
+        return True
+    return any(_entry_missing_or_stale(condition, group) for condition in measured)
 
 
 def _ad_exclusion(group, scored, form: SearchForm) -> str | None:
