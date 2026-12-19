@@ -861,6 +861,23 @@ def test_a_town_with_no_listed_station_starts_at_its_centre():
     assert travel.transit_samples(point, town) == [(50, 8), travel.edge_point(point, town)]
 
 
+def test_a_suburb_inside_a_city_circle_samples_the_centre_not_itself():
+    dublin = places.find("Dublin", "IE")
+    sandyford = places.find("Sandyford", "IE")
+    point = travel.Point(sandyford.latitude, sandyford.longitude, "IE", "town", sandyford.name)
+    origin = (point.latitude, point.longitude)
+    centre = (dublin.latitude, dublin.longitude)
+    assert travel.edge_point(point, dublin) == origin
+    samples = travel.transit_samples(point, dublin)
+    assert origin not in samples
+    assert centre in samples
+    assert travel.route_targets(point, [dublin]) == [(dublin.name, centre)]
+    # A town with no listed stations inside its rough circle also avoids a zero-metre self-route.
+    no_stations = places.Town("Example City", "IE", 52.0, -8.0, 400_000)
+    near_point = travel.Point(52.02, -8.0, "IE", "town", "Example Suburb")
+    assert travel.transit_samples(near_point, no_stations) == [(52.0, -8.0)]
+
+
 def test_a_village_named_like_a_listed_city_has_no_main_station():
     assert places.main_stations(places.Town("Luton", "GB", 50.59, -3.51, 1_000)) == ()
 
