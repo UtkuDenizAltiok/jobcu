@@ -128,6 +128,14 @@ def test_a_robots_txt_the_site_cannot_serve_allows_nothing_this_time():
     ctx = context(handler)
     ctx.http._sleep = lambda seconds: None
     assert not source._allowed(f"{euraxess.SITE}/jobs/search", ctx)
+    query = JobQuery(["DE"], [], [SearchTerm(text="electronics", language="en",
+                                             kind="field_or_skill")], 24, NOW)
+    try:
+        list(source.search(query, ctx))
+    except euraxess.SourceError as exc:
+        assert "couldn't be reached to check its robots rules" in str(exc)
+    else:
+        raise AssertionError("an unreachable robots.txt must report the connection problem")
 
 
 # EURAXESS's robots.txt as read on 2026-12-03 at night (the lines that decide /jobs addresses).

@@ -146,8 +146,7 @@ class PhenomSource(CareerSystemSource):
     def _ask(self, site: Site, ctx: SourceContext, selected: dict, offset: int,
              size: int = PAGE_SIZE) -> dict:
         address = f"https://{site.host}/widgets"
-        if not self.allowed(address, ctx):
-            raise SourceError(f"{site.host} asks automated tools not to read its job list.")
+        self.require_allowed(address, ctx, subject=site.host)
         body = {**site.body, "selected_fields": selected, "all_fields": ["country"],
                 "from": offset, "size": size}
         answer = self.get_json(address, ctx, method="POST", json=body, headers=HEADERS)

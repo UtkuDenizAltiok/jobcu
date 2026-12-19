@@ -50,8 +50,7 @@ class OracleSource(CareerSystemSource):
                   terms=None) -> Iterator[FoundJob]:
         host, site = _board(employer)
         address = LIST.format(host=host)
-        if not self.allowed(address, ctx):
-            raise SourceError(f"{host} asks automated tools not to read its job list.")
+        self.require_allowed(address, ctx, subject=host)
         for page in range(MAX_PAGES):
             finder = (f"findReqs;siteNumber={site},limit={PAGE_SIZE},offset={page * PAGE_SIZE},"
                       "sortBy=POSTING_DATES_DESC")
@@ -80,8 +79,7 @@ class OracleSource(CareerSystemSource):
         from every country: one request."""
         host, site = _board(employer)
         address = LIST.format(host=host)
-        if not self.allowed(address, ctx):
-            raise SourceError(f"{host} asks automated tools not to read its job list.")
+        self.require_allowed(address, ctx, subject=host)
         # The finder separates its fields with commas and quotes the keyword.
         keyword = " ".join(title.replace('"', " ").replace(",", " ").split())
         data = self.get_json(address, ctx, params={

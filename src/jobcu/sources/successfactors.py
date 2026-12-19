@@ -66,8 +66,7 @@ class SuccessFactorsSource(CareerSystemSource):
     def list_jobs(self, employer: Employer, ctx: SourceContext, *, countries=None, start=None,
                   terms=None) -> Iterator[FoundJob]:
         sitemap = f"https://{employer.board}/sitemap.xml"
-        if not self.allowed(sitemap, ctx):
-            raise SourceError(f"{employer.board} asks automated tools not to read its job list.")
+        self.require_allowed(sitemap, ctx, subject=employer.board)
         response = self.get(sitemap, ctx, cache=False)
         try:
             root = ElementTree.fromstring(response.content)

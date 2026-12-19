@@ -43,8 +43,7 @@ class SoftgardenSource(CareerSystemSource):
     def list_jobs(self, employer: Employer, ctx: SourceContext, *, countries=None, start=None,
                   terms=None) -> Iterator[FoundJob]:
         address = f"https://{host(employer.board)}/de/vacancies"
-        if not self.allowed(address, ctx):
-            raise SourceError(f"{employer.name} asks automated tools not to read its job list.")
+        self.require_allowed(address, ctx, subject=employer.name)
         page = self.get(address, ctx, cache=False).text
         yield from parse_list(page, employer)
 

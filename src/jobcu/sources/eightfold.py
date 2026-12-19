@@ -69,8 +69,7 @@ class EightfoldSource(CareerSystemSource):
                   terms=None) -> Iterator[FoundJob]:
         host, _, domain = employer.board.partition("/")
         sitemap = f"https://{host}/careers/sitemap.xml?domain={domain or host}"
-        if not self.allowed(sitemap, ctx):
-            raise SourceError(f"{employer.name}'s career site doesn't allow automated reading.")
+        self.require_allowed(sitemap, ctx, subject=f"{employer.name}'s career site")
         try:
             root = ElementTree.fromstring(self.get(sitemap, ctx).text)
         except ElementTree.ParseError:

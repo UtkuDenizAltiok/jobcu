@@ -112,9 +112,7 @@ class SmartRecruitersSource(CareerSystemSource):
         """Every listed job once, with its group's place: one in several places is kept with the
         first place in a supported country."""
         address = LIST.format(board=employer.board)
-        if not self.allowed(address, ctx):
-            raise SourceError(f"{employer.name}'s career page asks automated tools not to read "
-                              "it.")
+        self.require_allowed(address, ctx, subject=f"{employer.name}'s career page")
         # A company whose page leads to its own site isn't followed there (its robots.txt may
         # close it: Bosch's does); any answer but the page itself stops this company.
         response = self.get(address, ctx, follow_redirects=False)
