@@ -143,9 +143,9 @@ asks for your Google password and never sees your sign-in.
    the full command Jobcu's Settings shows instead.
 3. In Jobcu's **Settings**, under **AI provider**, choose **Gemini plan (your subscription)** and
    click **Check again** if it doesn't say "ready" yet.
-4. Click **Load model list**, choose a single Gemini model (such as `gemini-4-hydrogen` to make
-   your allowance last longer, or `gemini-4-carbon` / `gemini-4-neon` on Pro or Ultra), click
-   **Save**, then **Test connection**.
+4. Click **Load model list**, choose a single Gemini model (such as `gemini-helium` or
+   `gemini-4-hydrogen` to make your allowance last longer, or `gemini-4-carbon` / `gemini-4-neon` on
+   Pro or Ultra), click **Save**, then **Test connection**.
 
 Every AI step then runs one at a time on your plan, web research included: Jobcu never mixes a plan
 with a paid API key, strips Google/Gemini API-key and cloud environment variables, and disables AI
