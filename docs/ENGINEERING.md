@@ -367,7 +367,18 @@ cover that continuation, while usage is cumulative.
 public GeoNames assets resolve places/postcodes. Districts and similarly named towns are not
 interchangeable. Villages (`villages.csv.gz`) count only when a piece of a job's location is their
 whole name, are never reference places, and a name several far-apart places share is left out.
-Job-specific workplace evidence can contain multiple alternatives.
+Job-specific workplace evidence can contain multiple alternatives. At source-collection time,
+`location.collection_places` widens named cities that participate in a travel/distance (`near`)
+condition to the full straight-line reach `travel.py` uses (and derives collection cities from
+pure-named `near` anchors when omitted from `plan.places`), without altering what the UI displays;
+`sources/matching.search_places` queries point-radius boards (Adzuna, Reed, Bundesagentur)
+country-wide and filters locally whenever a country has a region, several named cities, or a wide
+radius (`> 80 km`), avoiding per-city query multiplication and cap exhaustion. `matches_places`
+keeps bare-country, multi-workplace (`names_more_places`) and reachable-region listings so full
+ads can resolve the real town (`filters.fails_named_places` checks resolved towns when no `near`
+condition covers that country). Pure-named `near` conditions covering a subset of searched
+countries scope `Condition.countries` to those countries so per-country travel conditions never
+exclude jobs in other searched countries.
 
 Reference-place facts and journey confidence remain separate. Research requires relevant
 sources, supported quotes, the correct geographic scope and comparable units. Local CSV

@@ -393,3 +393,155 @@ def test_scoring_still_hears_about_conditions_jobcu_could_not_apply():
     assert "Towns with Turkish supermarkets" in background
     # The size condition is already applied when filtering, so scoring isn't asked to judge it.
     assert "250,000" not in background
+
+
+def test_collection_places_widens_named_cities_for_travel_and_fills_empty_anchors():
+    from jobcu import places as place_list
+    from jobcu.location import SortedAnchor, collection_places
+    from jobcu.travel import FASTEST_KMH
+
+    # 1. AI leaves anchor.named empty because the cities are already in `places`: filled locally.
+    reading = LocationInterpretation(
+        understood_as="Within 40 minutes by public transport of Nantes or Rennes",
+        limits_countries=True,
+        countries=["FR"],
+        places=[
+            Place(name="Nantes", local_name="Nantes", country="FR", kind="city", radius_km=None),
+            Place(name="Rennes", local_name="Rennes", country="FR", kind="city", radius_km=60),
+        ],
+        conditions_about_places=[SortedCondition(
+            text="at most 40 minutes by public transport from these cities",
+            understood_as="Within 40 minutes by public transport of Nantes or Rennes",
+            kind="near", max_minutes=40, travel_mode="transit",
+            anchor=SortedAnchor(description="these cities"),
+        )],
+        conditions_about_the_job=[],
+        outside_supported_area=[],
+    )
+    plan = interpret_location(ScriptedClient(reading), "Nantes or Rennes, max 40 min by transit")
+    assert len(plan.conditions) == 1 and plan.conditions[0].kind == "near"
+    assert sorted(t.name for t in plan.conditions[0].anchor.named) == ["Nantes", "Rennes"]
+    # UI-facing plan.places keeps its original radii, while collection_places uses physical reach.
+    assert [p.radius_km for p in plan.places] == [None, 60]
+    collected = collection_places(plan)
+    nantes = place_list.find("Nantes", "FR")
+    rennes = place_list.find("Rennes", "FR")
+    assert collected[0].radius_km >= 40 / 60 * FASTEST_KMH["transit"] + place_list.reach_km(nantes)
+    assert collected[1].radius_km >= 40 / 60 * FASTEST_KMH["transit"] + place_list.reach_km(rennes)
+
+    # 2. AI lists cities only inside anchor.named (plan.places empty): collection_places
+    # derives them.
+    only_anchor = LocationInterpretation(
+        understood_as="Within 30 km of Lyon",
+        limits_countries=True,
+        countries=["FR"],
+        places=[],
+        conditions_about_places=[SortedCondition(
+            text="within 30 km of Lyon",
+            understood_as="Within 30 km of Lyon",
+            kind="near", max_km=30,
+            anchor=SortedAnchor(description="Lyon", named=[TownRef(name="Lyon", country="FR")]),
+        )],
+        conditions_about_the_job=[],
+        outside_supported_area=[],
+    )
+    plan2 = interpret_location(ScriptedClient(only_anchor), "France, within 30 km of Lyon")
+    derived = collection_places(plan2)
+    assert len(derived) == 1 and derived[0].name == "Lyon" and derived[0].radius_km >= 30
+
+
+def test_country_scoped_named_near_conditions_leave_other_countries_unrestricted():
+    from jobcu import travel
+    from jobcu.location import SortedAnchor
+    from jobcu.pipeline import build_card
+    from jobcu.profile import Profile
+    from jobcu.scoring import with_location_confidence
+
+    reading = LocationInterpretation(
+        understood_as="Within 40 minutes of Lyon or within 40 minutes of Salzburg",
+        limits_countries=True,
+        countries=["FR", "AT"],
+        places=[
+            Place(name="Lyon", local_name="Lyon", country="FR", kind="city", radius_km=None),
+            Place(name="Salzburg", local_name="Salzburg", country="AT", kind="city",
+                  radius_km=None),
+        ],
+        conditions_about_places=[
+            SortedCondition(
+                text="within 40 minutes of Lyon",
+                understood_as="Within 40 minutes of Lyon",
+                kind="near", max_minutes=40, travel_mode="transit",
+                anchor=SortedAnchor(description="Lyon",
+                                    named=[TownRef(name="Lyon", country="FR")]),
+            ),
+            SortedCondition(
+                text="within 40 minutes of Salzburg",
+                understood_as="Within 40 minutes of Salzburg",
+                kind="near", max_minutes=40, travel_mode="transit",
+                anchor=SortedAnchor(description="Salzburg",
+                                    named=[TownRef(name="Salzburg", country="AT")]),
+            ),
+        ],
+        conditions_about_the_job=[],
+        outside_supported_area=[],
+    )
+    plan = interpret_location(ScriptedClient(reading), "Lyon or Salzburg, max 40 min")
+    fr_cond, at_cond = plan.conditions
+    assert fr_cond.countries == ["FR"] and at_cond.countries == ["AT"]
+
+    lyon_job = job(title="Chef", location="Lyon, France", country="FR")
+    assert travel.answer(at_cond, lyon_job) == "yes"
+    assert travel.detail(at_cond, lyon_job) is None
+    fr_cond.travel[travel.job_key(lyon_job)] = {
+        "minutes": {"Lyon": 0}, "by": "distance", "from": "town",
+    }
+    assert condition_fit(fr_cond, lyon_job) == "yes"
+    card = build_card(lyon_job, job_id=1, is_new=True, state=None, scored=None, plan=plan,
+                      source_names={"s": "Board"}, possible_duplicate_of=None, started_at=NOW,
+                      posted_within_hours=24)
+    labels = [check["label"] for check in card["location_checks"]]
+    assert "Within 40 minutes of Lyon" in labels
+    assert "Within 40 minutes of Salzburg" not in labels
+
+    profile = Profile.model_validate({
+        "summary": "x", "current_or_last_role": None, "field": "Culinary", "skills": [],
+        "technical_areas": [], "years_full_time_experience": 0,
+        "years_student_or_part_time_experience": 0, "experience_note": "", "seniority": "junior",
+        "education": [], "languages": [], "target_roles": ["Chef"], "target_fields": ["Culinary"],
+        "preferences": [], "work_mode_preference": "not_stated", "dealbreakers": [],
+        "work_authorisation": None, "ignored_as_application_specific": [],
+    })
+    scored = {
+        "parts": {"role_and_skills": 38, "seniority": 18, "languages": 15,
+                  "hard_requirements": 15, "location_and_preferences": 10},
+        "evidence": {"ad_language": "English", "languages_asked": [], "years_required": None,
+                     "years_words": "", "doctorate": "not_required",
+                     "citizenship_or_clearance": "no_such_requirement",
+                     "citizenship_or_clearance_words": ""},
+        "notes": [], "reasons": [],
+    }
+    updated = with_location_confidence(scored, profile, plan, lyon_job)
+    assert updated["parts"]["location_and_preferences"] == 10
+
+
+def test_named_city_without_near_condition_rules_out_distant_discovered_town():
+    from jobcu.filters import fails_named_places
+
+    plan = LocationPlan(
+        text="Lyon", understood_as="Lyon", countries=["FR"],
+        places=[Place(name="Lyon", local_name="Lyon", country="FR", kind="city", radius_km=None)],
+        conditions=[], not_checked_yet=[], outside_supported_area=[], broad=False,
+    )
+    bare = job(title="Chef", location="France", country="FR")
+    assert not fails_named_places(bare, plan)
+    bare.place_from_text = ["Marseille"]
+    assert fails_named_places(bare, plan)
+    near_lyon = job(title="Chef", location="France", country="FR")
+    near_lyon.place_from_text = ["Villeurbanne"]
+    assert not fails_named_places(near_lyon, plan)
+    # Multi-workplace ad with unnamed or unresolved sites stays (never drop when uncertain).
+    more = job(title="Chef", location="Marseille (+ 2 others)", country="FR")
+    assert not fails_named_places(more, plan)
+    partial = job(title="Chef", location="France", country="FR")
+    partial.place_from_text = ["Marseille", "Unknownhamlet"]
+    assert not fails_named_places(partial, plan)

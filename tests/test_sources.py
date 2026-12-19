@@ -225,6 +225,75 @@ def test_region_searches_query_country_wide_and_filter_locally():
     assert [j.source_job_id for j in ba_jobs] == ["ba-1"]
 
 
+def test_multiple_named_cities_or_wide_radius_query_country_wide_and_filter_locally():
+    from jobcu.sources.matching import search_places
+
+    fresh = (NOW - timedelta(hours=2)).isoformat()
+    bristol = Place(name="Bristol", local_name="Bristol", country="GB", kind="city", radius_km=40)
+    leeds = Place(name="Leeds", local_name="Leeds", country="GB", kind="city", radius_km=40)
+    wide = Place(name="Bristol", local_name="Bristol", country="GB", kind="city", radius_km=120)
+    assert search_places([bristol], "GB") == [bristol]
+    assert search_places([bristol, leeds], "GB") == [None]
+    assert search_places([wide], "GB") == [None]
+
+    seen_adzuna = []
+
+    def adzuna_handler(request):
+        seen_adzuna.append(dict(request.url.params))
+        return httpx.Response(200, json={"results": [
+            {**adzuna_item("1", fresh), "location": {"display_name": "Bristol, UK"}},
+            {**adzuna_item("2", fresh), "location": {"display_name": "Edinburgh, UK"}},
+            {**adzuna_item("3", fresh), "location": {"display_name": "United Kingdom"}},
+            {**adzuna_item("4", fresh), "location": {"display_name": "Edinburgh (+ 2 others)"}},
+        ]})
+
+    query = JobQuery(["GB"], [bristol, leeds], [term("Nurse")], 24, NOW)
+    jobs = list(adzuna.AdzunaSource().search(query, context(adzuna_handler, "adzuna")))
+    assert len(seen_adzuna) == 1 and "where" not in seen_adzuna[0]
+    assert [j.source_job_id for j in jobs] == ["1", "3", "4"]
+
+    today = NOW.strftime("%d/%m/%Y")
+    seen_reed = []
+
+    def reed_handler(request):
+        seen_reed.append(dict(request.url.params))
+        return httpx.Response(200, json={"totalResults": 2, "results": [
+            {"jobId": 20, "jobTitle": "Nurse", "employerName": "Clinic",
+             "locationName": "Leeds", "date": today, "jobDescription": "Care"},
+            {"jobId": 21, "jobTitle": "Nurse", "employerName": "Clinic",
+             "locationName": "Plymouth", "date": today, "jobDescription": "Care"},
+        ]})
+
+    reed_jobs = list(reed.ReedSource().search(query, context(reed_handler, "reed")))
+    assert len(seen_reed) == 1 and "locationName" not in seen_reed[0]
+    assert [j.source_job_id for j in reed_jobs] == ["20"]
+
+    seen_ba = []
+
+    def ba_handler(request):
+        seen_ba.append(dict(request.url.params))
+        return httpx.Response(200, json={"maxErgebnisse": 2, "ergebnisliste": [
+            {"referenznummer": "ba-10", "stellenangebotsTitel": "Koch (m/w/d)",
+             "datumErsteVeroeffentlichung": NOW.date().isoformat(),
+             "stellenlokationen": [{"adresse": {"ort": "Hamburg", "land": "DEUTSCHLAND"}}]},
+            {"referenznummer": "ba-11", "stellenangebotsTitel": "Koch (m/w/d)",
+             "datumErsteVeroeffentlichung": NOW.date().isoformat(),
+             "stellenlokationen": [{"adresse": {"ort": "München", "land": "DEUTSCHLAND"}}]},
+        ]})
+
+    hamburg = Place(name="Hamburg", local_name="Hamburg", country="DE", kind="city", radius_km=40)
+    bremen = Place(name="Bremen", local_name="Bremen", country="DE", kind="city", radius_km=40)
+    http = PoliteClient(min_intervals={}, sleep=lambda s: None,
+                        transport=httpx.MockTransport(ba_handler),
+                        accepted_terms=frozenset({"bundesagentur"}))
+    ba_ctx = SourceContext(http, KeyStore(), SourceReport("bundesagentur", "BA"),
+                           lambda: False, lambda message: None)
+    ba_jobs = list(bundesagentur.BundesagenturSource().search(
+        JobQuery(["DE"], [hamburg, bremen], [term("Koch", "de")], 24, NOW), ba_ctx))
+    assert len(seen_ba) == 1 and "wo" not in seen_ba[0]
+    assert [j.source_job_id for j in ba_jobs] == ["ba-10"]
+
+
 def test_one_failing_adzuna_search_leaves_the_others_running():
     fresh = (NOW - timedelta(hours=2)).isoformat()
     asked = []

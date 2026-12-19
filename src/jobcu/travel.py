@@ -457,8 +457,15 @@ def unchecked_reference_towns(anchor: Anchor | None, country: str) -> list[place
             if (country, normalise(town.name), town.latitude, town.longitude) not in checked]
 
 
+def _outside_countries(condition: Condition, group: JobGroup) -> bool:
+    return bool(condition.countries and (country := job_country(group))
+                and country not in condition.countries)
+
+
 def unchecked_reference_in_reach(condition: Condition, group: JobGroup) -> bool:
     if condition.anchor is None or condition.anchor.reference_checks is None:
+        return False
+    if _outside_countries(condition, group):
         return False
     if (sites := job_sites(group))[0] is not group:
         return any(unchecked_reference_in_reach(condition, site) for site in sites)
@@ -554,6 +561,8 @@ def answer(condition: Condition, group: JobGroup) -> str:
         return "unknown"
     if condition.reference_status != "applied":
         return "unknown"
+    if _outside_countries(condition, group):
+        return "yes"
     if (sites := job_sites(group))[0] is not group:
         return combined([answer(condition, site) for site in sites])
     if condition.max_km:
@@ -629,6 +638,8 @@ def detail(condition: Condition, group: JobGroup) -> tuple[str, str] | None:
     "Google Maps"). For a job with several workplaces, the one that fits (else the first with
     something found), named first: ("From Filton: Bristol, 12 min ...")."""
     if condition.reference_status != "applied":
+        return None
+    if _outside_countries(condition, group):
         return None
     if (sites := job_sites(group))[0] is not group:
         found = [(site, answer(condition, site), detail(condition, site)) for site in sites]
@@ -1101,6 +1112,8 @@ class TravelMeter:
         for group in (site for index in indexes for site in job_sites(groups[index])):
             key, point = job_key(group), job_point(group)
             if point is None:
+                continue
+            if condition.countries and point.country not in condition.countries:
                 continue
             towns = anchors.setdefault(point.country,
                                        anchor_towns(condition.anchor, point.country))

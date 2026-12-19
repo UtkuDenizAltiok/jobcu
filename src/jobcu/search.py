@@ -54,7 +54,13 @@ from jobcu.ai.usage import (
 )
 from jobcu.countries import COUNTRIES, LANGUAGE_NAMES, languages_for
 from jobcu.documents import DocumentError
-from jobcu.filters import REASONS, apply_rules, fails_a_condition, leaves_for_job_type
+from jobcu.filters import (
+    REASONS,
+    apply_rules,
+    fails_a_condition,
+    fails_named_places,
+    leaves_for_job_type,
+)
 from jobcu.freshness import window_start
 from jobcu.keystore import KeyStore
 from jobcu.keywords import (
@@ -69,6 +75,7 @@ from jobcu.location import (
     LocationPlan,
     apply_edits,
     check_edits,
+    collection_places,
     condition_warnings,
     interpret_location_reusing,
     needs_checking,
@@ -672,7 +679,7 @@ def run_search(run: SearchRun) -> None:
     started_at = datetime.fromisoformat(run.started_at)
     query = JobQuery(
         countries=plan.countries,
-        places=plan.places,
+        places=collection_places(plan),
         terms=terms,
         posted_within_hours=run.form.posted_within_hours,
         started_at=started_at,
@@ -1091,7 +1098,9 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
             groups[index].place_from_text = places
         # Where the ad's text named the town, the conditions about places can decide now.
         placed = [i for i, places in checked.places.items() if places]
-        newly_out = [i for i in placed if fails_a_condition(groups[i], at_once)]
+        newly_out = [i for i in placed
+                     if fails_a_condition(groups[i], at_once)
+                     or fails_named_places(groups[i], plan)]
         ruled_out = sorted([*ruled_out, *newly_out])
         in_running = [i for i in in_running if i not in set(newly_out)]
     unrelated = [i for i in in_running if job_pool.jobs[i].unrelated]
@@ -1194,7 +1203,8 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
         run.update("eligibility", "running", "Measuring travel times")
         travel_meter.measure(measured, groups, moved)
     detail_location_failures = {i for i in candidates
-                                if fails_a_condition(groups[i], plan.conditions)}
+                                if fails_a_condition(groups[i], plan.conditions)
+                                or fails_named_places(groups[i], plan)}
     ruled_out = sorted(set(ruled_out) | detail_location_failures)
     candidates = [i for i in candidates if i not in detail_location_failures]
     location_pending = {i for i in candidates
@@ -1353,7 +1363,8 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
             checkpoint()
             reference_places.resolve_for_jobs(client, plan, [groups[i] for i in placed])
         run.set_result("location", plan.model_dump())
-    fails = [i for i in placed if fails_a_condition(groups[i], at_once)]
+    fails = [i for i in placed
+             if fails_a_condition(groups[i], at_once) or fails_named_places(groups[i], plan)]
     if measured and placed:
         in_reach = [i for i in placed if i not in fails]
         with until_stopped():
@@ -1727,7 +1738,9 @@ def _assess_late_jobs(
         for index, places in checked.places.items():
             groups[index].place_from_text = places
         placed = [i for i, places in checked.places.items() if places]
-        newly_out = [i for i in placed if fails_a_condition(groups[i], at_once)]
+        newly_out = [i for i in placed
+                     if fails_a_condition(groups[i], at_once)
+                     or fails_named_places(groups[i], plan)]
         late_ruled_out = sorted([*late_ruled_out, *newly_out])
         in_running = [i for i in in_running if i not in set(newly_out)]
 
@@ -1778,7 +1791,8 @@ def _assess_late_jobs(
         travel_meter.measure(measured, groups, moved)
 
     detail_loc_fails = {i for i in late_candidates
-                        if fails_a_condition(groups[i], plan.conditions)}
+                        if fails_a_condition(groups[i], plan.conditions)
+                        or fails_named_places(groups[i], plan)}
     late_ruled_out = sorted(set(late_ruled_out) | detail_loc_fails)
     late_candidates = [i for i in late_candidates if i not in detail_loc_fails]
     late_location_pending = {i for i in late_candidates
@@ -1855,7 +1869,8 @@ def _assess_late_jobs(
                     condition.anchor.look_up and not condition.switched_off):
                 condition.anchor.reference_deferred = True
         reference_places.resolve_for_jobs(client, plan, [groups[i] for i in placed_late])
-    fails = [i for i in placed_late if fails_a_condition(groups[i], at_once)]
+    fails = [i for i in placed_late
+             if fails_a_condition(groups[i], at_once) or fails_named_places(groups[i], plan)]
     if measured and placed_late:
         in_reach = [i for i in placed_late if i not in fails]
         travel_meter.measure(measured, groups, in_reach)
