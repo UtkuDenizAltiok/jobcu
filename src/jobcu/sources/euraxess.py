@@ -63,6 +63,8 @@ class EuraxessSource(JobSource):
         words = list(dict.fromkeys(t.text for t in terms))[:MAX_WORDS]
         seen: set[str] = set()
         if words and not self._allowed(f"{SITE}/jobs/search", ctx):
+            if self._robots.unreachable:
+                raise SourceError("EURAXESS couldn't be reached to check its robots rules.")
             raise SourceError("EURAXESS asks automated tools not to read its job search.")
         try:
             for word in words:
@@ -127,7 +129,7 @@ class EuraxessSource(JobSource):
             elif response is not None and 400 <= response.status_code < 500:
                 rules = RobotsRules(allow_all=True)
             else:
-                rules = RobotsRules(disallow_all=True)
+                rules = RobotsRules(disallow_all=True, unreachable=True)
             self._robots = rules
         return rules.allows(url)
 

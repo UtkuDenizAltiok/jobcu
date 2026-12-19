@@ -87,8 +87,7 @@ class ListPageSource(SitemapSource):
         if not employer.jobs:
             raise SourceError(f"{employer.name}: the directory doesn't say which links are jobs.")
         pattern = re.compile(employer.jobs)
-        if not self.allowed(employer.board, ctx):
-            raise SourceError(f"{employer.name} asks automated tools not to read its job list.")
+        self.require_allowed(employer.board, ctx, subject=employer.name)
         found: dict[str, Listed] = {}
         pages, seen = [employer.board], {without_session(employer.board)}
         number = 1

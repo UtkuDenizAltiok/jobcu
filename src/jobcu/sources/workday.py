@@ -511,8 +511,7 @@ class WorkdaySource(CareerSystemSource):
         return self.json_of(response), answered_on(response)
 
     def _check_robots(self, site: Site, ctx: SourceContext) -> None:
-        if not self.allowed(f"{site.api}/jobs", ctx):
-            raise SourceError(f"{site.host} asks automated tools not to read its job list.")
+        self.require_allowed(f"{site.api}/jobs", ctx, subject=site.host)
 
 
 def _all_facets(facets: list) -> Iterator[tuple[str, list[dict]]]:

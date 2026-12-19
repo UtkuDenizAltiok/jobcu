@@ -99,9 +99,7 @@ class PinpointSource(CareerSystemSource):
 
     def _list(self, employer: Employer, ctx: SourceContext) -> list[FoundJob]:
         address = FEED.format(host=host_of(employer.board))
-        if not self.allowed(address, ctx):
-            raise SourceError(f"{employer.name}'s career site asks automated tools not to read "
-                              "its job list.")
+        self.require_allowed(address, ctx, subject=f"{employer.name}'s career site")
         try:
             postings = self.get(address, ctx).json().get("data") or []
         except ValueError as exc:

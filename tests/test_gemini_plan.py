@@ -690,3 +690,27 @@ def test_base_adapter_generate_validates_strict_schema_end_to_end(tmp_path, monk
     answer = AIClient(_settings(), KeyStore()).generate(
         Pair, step="scoring", system="Sys", prompt="P", max_output_tokens=200)
     assert answer == Pair(ok=True, word="hi", note="x")
+
+
+def test_structured_calls_use_shorter_idle_timeout_than_research_calls(tmp_path, monkeypatch):
+    from jobcu.ai import antigravity_cli
+
+    script = tmp_path / "slow-agy.py"
+    script.write_text(
+        "import json, sys, time\n"
+        "delay = float(sys.argv[sys.argv.index('--delay') + 1])\n"
+        "sys.stdin.read()\n"
+        "time.sleep(delay)\n"
+        "print(json.dumps({'event': 'init', 'conversation_id': 'conv-slow0001',"
+        " 'init': {'permission_mode': 'request-review'}}), flush=True)\n"
+        "print(json.dumps({'event': 'result', 'conversation_id': 'conv-slow0001',"
+        " 'result': {'status': 'SUCCESS', 'response': 'ok'}}), flush=True)\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(antigravity_cli, "STRUCTURED_IDLE_SECONDS", 0.4)
+    monkeypatch.setattr(antigravity_cli, "IDLE_SECONDS", 5.0)
+    cli = AntigravityCLI(command=[sys.executable, str(script)])
+    with pytest.raises(AIUnavailable):
+        cli.run(["--delay", "1.5"], prompt="hi", research=False)
+    report = cli.run(["--delay", "0.7"], prompt="hi", research=True)
+    assert (report.result or {}).get("response") == "ok"

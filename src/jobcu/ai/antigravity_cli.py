@@ -87,6 +87,10 @@ _GEMINI_SLUG = re.compile(r"gemini-[a-z0-9][a-z0-9.-]*")
 CHECK_SECONDS = 25
 CLEAN_SECONDS = 10
 STATUS_SECONDS = 300
+# Non-research structured calls run no tools or web searches and typically finish in 10-40 s;
+# a shorter idle ceiling lets a silently stalled CLI process recover promptly without risking
+# slower multi-search research calls.
+STRUCTURED_IDLE_SECONDS = 150
 IDLE_SECONDS = 360
 TASK_SECONDS = 20 * 60
 EXIT_SECONDS = 30
@@ -759,6 +763,7 @@ class AntigravityCLI:
         for thread in threads:
             thread.start()
         started = heard = checked = time.monotonic()
+        idle_limit = IDLE_SECONDS if research else STRUCTURED_IDLE_SECONDS
         try:
             while True:
                 try:
@@ -772,7 +777,7 @@ class AntigravityCLI:
                 if raw is None:
                     break
                 if not raw:
-                    if now - heard > IDLE_SECONDS or now - started > TASK_SECONDS:
+                    if now - heard > idle_limit or now - started > TASK_SECONDS:
                         raise AIUnavailable(MSG_TIMEOUT, f"no answer after {now - started:.0f} s")
                     continue
                 heard = now

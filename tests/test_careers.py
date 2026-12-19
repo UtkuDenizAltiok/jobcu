@@ -461,6 +461,11 @@ def test_robots_txt_follows_the_standard_for_each_answer():
     assert source.allowed("https://rules.example/jobs", ctx)
     assert not source.allowed("https://rules.example/private/x", ctx)
 
+    with pytest.raises(SourceError, match="couldn't be reached to check its robots rules"):
+        source.require_allowed("https://failing.example/jobs", ctx, subject="failing.example")
+    with pytest.raises(SourceError, match="asks automated tools not to read its job list"):
+        source.require_allowed("https://rules.example/private/x", ctx, subject="rules.example")
+
 
 def test_the_crawl_delay_a_site_s_robots_txt_asks_for_is_kept_between_its_requests():
     from jobcu.sources.http import RobotsRules

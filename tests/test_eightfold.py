@@ -178,7 +178,7 @@ def test_a_site_whose_robots_txt_forbids_it_is_skipped():
         list(eightfold.EightfoldSource().list_jobs(EMPLOYER, context(handler), start=NOW,
                                                    terms=[term("Engineer")]))
     except eightfold.SourceError as exc:
-        assert "doesn't allow" in str(exc)
+        assert "asks automated tools not to read" in str(exc)
     else:
         raise AssertionError("a closed site must raise SourceError")
 

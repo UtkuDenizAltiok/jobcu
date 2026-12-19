@@ -82,8 +82,7 @@ class JibeSource(CareerSystemSource):
               limit: int = PAGE_SIZE) -> dict:
         address = (f"https://{host}/api/jobs?country={quote(COUNTRIES[code].name)}&page={page}"
                    f"&limit={limit}&sortBy=posted_date&descending=true")
-        if not self.allowed(address, ctx):
-            raise SourceError(f"{host} asks automated tools not to read its job list.")
+        self.require_allowed(address, ctx, subject=host)
         answer = self.get_json(address, ctx, headers=HEADERS)
         if not isinstance(answer, dict):
             raise SourceError(f"{self.name} didn't answer with a job list.")

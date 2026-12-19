@@ -56,8 +56,7 @@ class PersonioSource(CareerSystemSource):
     def list_jobs(self, employer: Employer, ctx: SourceContext, *, countries=None, start=None,
                   terms=None) -> Iterator[FoundJob]:
         address = f"https://{host(employer.board)}/search.json"
-        if not self.allowed(address, ctx):
-            raise SourceError(f"{employer.name} asks automated tools not to read its job list.")
+        self.require_allowed(address, ctx, subject=employer.name)
         data = self.get_json(address, ctx)
         languages = {"en"}
         for code in countries or ():

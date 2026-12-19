@@ -17,7 +17,7 @@ Engines' portal, with eMoSys and 3D.aero, 2026-09-30); such a board is written a
 from collections.abc import Iterator
 
 from jobcu.freshness import parse_iso
-from jobcu.sources.base import FoundJob, SourceContext, SourceError
+from jobcu.sources.base import FoundJob, SourceContext
 from jobcu.sources.careers import CareerSystemSource, Employer
 from jobcu.text import html_to_text, tidy
 
@@ -34,8 +34,7 @@ class DvinciSource(CareerSystemSource):
     def list_jobs(self, employer: Employer, ctx: SourceContext, *, countries=None, start=None,
                   terms=None) -> Iterator[FoundJob]:
         address = API.format(host=host(employer.board))
-        if not self.allowed(address, ctx):
-            raise SourceError(f"{employer.name} asks automated tools not to read its job list.")
+        self.require_allowed(address, ctx, subject=employer.name)
         data = self.get_json(address, ctx)
         for item in data if isinstance(data, list) else []:
             job = to_found_job(item, employer)

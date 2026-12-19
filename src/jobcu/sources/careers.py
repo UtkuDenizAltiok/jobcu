@@ -536,8 +536,21 @@ class CareerSystemSource(JobSource):
             elif unavailable or response is not None and 400 <= response.status_code < 500:
                 robots[host] = RobotsRules(allow_all=True)
             else:
-                robots[host] = RobotsRules(disallow_all=True)
+                robots[host] = RobotsRules(disallow_all=True, unreachable=True)
         return robots[host].allows(url)
+
+    def require_allowed(self, url: str, ctx: SourceContext, *,
+                        subject: str | None = None) -> None:
+        """Raise SourceError when robots.txt disallows `url` or couldn't be fetched (RFC 9309),
+        distinguishing an unreachable/5xx robots check from an explicit disallow rule."""
+        if self.allowed(url, ctx):
+            return
+        host = urlsplit(url).hostname or ""
+        who = subject or host or self.name
+        rules = self.__dict__.get("_robots", {}).get(host)
+        if rules is not None and rules.unreachable:
+            raise SourceError(f"{who} couldn't be reached to check its robots rules.")
+        raise SourceError(f"{who} asks automated tools not to read its job list.")
 
     def get_json(self, url: str, ctx: SourceContext, **kwargs):
         return self.json_of(self.get(url, ctx, **kwargs))

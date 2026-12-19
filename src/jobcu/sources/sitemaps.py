@@ -440,9 +440,7 @@ def job_pages(source: CareerSystemSource, board: str, ctx: SourceContext,
     budget and report (the Workday reader looks an ad up on the employer's own site this way).
     Job pages are the addresses that speak of jobs, or those `pattern` finds where the
     directory gives the site's own pattern."""
-    if not source.allowed(board, ctx):
-        raise SourceError(f"{source.name}: {urlsplit(board).hostname} asks automated tools "
-                          "not to read its job list.")
+    source.require_allowed(board, ctx, subject=f"{source.name}: {urlsplit(board).hostname}")
     text = _read(source, board, ctx)
     children = _INDEX.findall(text)
     if children:

@@ -121,9 +121,7 @@ class AvatureSource(CareerSystemSource):
         (a sample: not recorded as all the towns it hires in)."""
         survey = Survey(sample=True)
         for code, address in employer.lists.items():
-            if not self.allowed(address, ctx):
-                raise SourceError(f"{urlsplit(address).hostname} asks automated tools not to "
-                                  "read its job list.")
+            self.require_allowed(address, ctx, subject=urlsplit(address).hostname)
             page = self._page_text(address, ctx)
             listed = items(page, employer, code)
             total = _TOTAL.search(page)
@@ -145,9 +143,7 @@ class AvatureSource(CareerSystemSource):
     def _list(self, employer: Employer, code: str, ctx: SourceContext) -> list[FoundJob]:
         """One country's whole list, page by page, as the site shows it."""
         address = employer.lists[code]
-        if not self.allowed(address, ctx):
-            raise SourceError(f"{urlsplit(address).hostname} asks automated tools not to read "
-                              "its job list.")
+        self.require_allowed(address, ctx, subject=urlsplit(address).hostname)
         listed: dict[str, FoundJob] = {}
         url, read = address, set()
         for _ in range(MAX_LIST_PAGES):

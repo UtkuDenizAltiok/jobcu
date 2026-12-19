@@ -152,8 +152,10 @@ class RobotsRules:
     so "Disallow: /" followed by "Allow: /careers" wrongly shut Jobcu out of pages the site
     allows. The group's "Crawl-delay", which many sites add, is kept too (`crawl_delay`)."""
 
-    def __init__(self, text: str = "", *, allow_all: bool = False, disallow_all: bool = False):
+    def __init__(self, text: str = "", *, allow_all: bool = False, disallow_all: bool = False,
+                 unreachable: bool = False):
         self.allow_all, self.disallow_all = allow_all, disallow_all
+        self.unreachable = unreachable
         self._rules: list[tuple[bool, str]] = []
         groups: list[tuple[list[str], list[tuple[bool, str]], float | None]] = []
         agents: list[str] = []
