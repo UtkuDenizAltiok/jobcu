@@ -527,3 +527,24 @@ def test_online_role_reassessment_accepts_search_results_when_inline_citations_a
     assert found.requirements[0].role_and_skills == 37
     assert found.requirements[0].role_words == (
         "Design power converters and run lab validation on boards")
+
+
+@pytest.mark.parametrize("country,towns", [
+    ("US", ["Washington, DC"]),
+    ("US", ["Cambridge, MA"]),
+    ("CA", ["London, Ontario"]),
+])
+def test_a_foreign_qualified_homonym_town_is_found_abroad_not_in_the_listed_country(
+        country, towns):
+    group = _listed("GB", "UK")
+    looked_up = jobplace.LookedUp()
+    jobplace._keep_answer(group, 0, _answer(country, towns), looked_up)
+    assert group.place_from_web == []
+    assert group.found_elsewhere == {"country": country, "towns": towns}
+    assert looked_up.towns_found == 0
+
+
+def test_a_job_with_several_known_workplaces_does_not_need_town_lookup():
+    group = _listed("DE", "Deutschland")
+    group.place_from_text = ["Munich", "Berlin"]
+    assert not jobplace.needs_looking_up(group)

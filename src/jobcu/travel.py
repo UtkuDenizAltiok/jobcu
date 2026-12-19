@@ -209,6 +209,23 @@ def job_point(group: JobGroup) -> Point | None:
     return None
 
 
+def _listed_sites(copy, country: str | None) -> list[place_list.Town]:
+    """Distinct far-apart workplaces an employer's own career site lists together, separated by
+    semicolons, pipes or newlines ("Plymouth, UK; Bristol, UK" or "Bristol; Stevenage")."""
+    text = copy.location_text or ""
+    if not any(sep in text for sep in (";", "|", "\n")):
+        return []
+    towns = _distinct([
+        town for part in re.split(r"[;|\n]", text)
+        if (town := place_list.locate(part, country)) is not None
+    ])
+    if len(towns) < 2 or not any(
+            place_list.km(a.latitude, a.longitude, b.latitude, b.longitude) > HOME_TOWN_KM
+            for a in towns for b in towns):
+        return []
+    return towns
+
+
 def employers_town(group: JobGroup, country: str) -> place_list.Town | None:
     """The one town the employer's own career site names for the job, or None.
 
@@ -217,8 +234,9 @@ def employers_town(group: JobGroup, country: str) -> place_list.Town | None:
     Bristol) at Stockland Bristol, a village near Bridgwater 46 km away, and the job was ruled out
     at 933 minutes by public transport from Bristol (search 23)."""
     own = [copy for copy in group.copies if group.source_kinds.get(copy.source) == "employer"]
-    if any(place_list.names_more_places(copy.location_text) for copy in own):
-        return None  # "Bristol (+2 others)": the job site's point may be another workplace
+    if any(place_list.names_more_places(copy.location_text) or _listed_sites(copy, country)
+           for copy in own):
+        return None  # "Bristol (+2 others)" or "Bristol; Derby": several workplaces
     towns = _distinct([town for copy in own
                        if (town := place_list.locate(copy.location_text, country)) is not None])
     return towns[0] if len(towns) == 1 else None
@@ -262,24 +280,48 @@ def job_places(group: JobGroup) -> list[str]:
     return [*first, *found_places(group), *rest]
 
 
+def _employer_multi_sites(group: JobGroup, country: str | None) -> list[place_list.Town]:
+    """Far-apart workplaces explicitly listed together on an employer's own career site."""
+    return _distinct([
+        town for copy in group.copies
+        if group.source_kinds.get(copy.source) == "employer"
+        for town in _listed_sites(copy, country)
+    ])
+
+
+def _near_any(town: place_list.Town, others: list[place_list.Town]) -> bool:
+    return any(place_list.km(town.latitude, town.longitude, other.latitude, other.longitude)
+               <= HOME_TOWN_KM for other in others)
+
+
+def _copy_towns(copy, country: str | None) -> list[place_list.Town]:
+    if multi := _listed_sites(copy, country):
+        return multi
+    found = place_list.locate(copy.location_text, country)
+    return [found] if found is not None else []
+
+
 def several_workplaces(group: JobGroup) -> list[place_list.Town]:
-    """The towns of a job whose ad, or the ad found online, names several far apart ("Bristol,
-    Filton or Derby"): the person may work at any of them, so each is checked (job_sites). The
-    places a job site gives that count stand beside them. [] for a job with one workplace, and
-    for one whose places only contradict each other (a job site's town against the one town the
-    ad names), which stays to be confirmed."""
+    """The towns of a job whose ad, online listing or employer career site names several far apart
+    ("Bristol, Filton or Derby", or "Edinburgh, UK; Newcastle upon Tyne, UK"): the person may work
+    at any of them, so each is checked (job_sites). The places a job site gives that count stand
+    beside them. [] for a job with one workplace, and for one whose places only contradict each
+    other (a job site's town against a different town the ad names), which stays to be confirmed."""
     if group.site is not None:
         return []
     country = job_country(group)
     named = _distinct([town for name in found_places(group)
                        if (town := place_list.locate(name, country)) is not None])
-    if len(named) < 2 or not any(
+    employer_sites = _employer_multi_sites(group, country)
+    if len(named) >= 2 and any(
             place_list.km(a.latitude, a.longitude, b.latitude, b.longitude) > HOME_TOWN_KM
             for a in named for b in named):
-        return []
-    stated = [town for copy in group.copies if _counts(group, copy)
-              if (town := place_list.locate(copy.location_text, country)) is not None]
-    return _distinct([*named, *stated])[:MAX_SITES]
+        stated = [town for copy in group.copies if _counts(group, copy)
+                  for town in _copy_towns(copy, country)]
+        return _distinct([*named, *stated])[:MAX_SITES]
+    if employer_sites and (not named or all(_near_any(town, employer_sites) for town in named)):
+        return employer_sites[:MAX_SITES]
+    return []
 
 
 def _distinct(towns: list[place_list.Town]) -> list[place_list.Town]:
@@ -312,22 +354,39 @@ def workplace_conflict(group: JobGroup) -> bool:
              if (town := place_list.locate(name, country)) is not None]
     if not named:
         return False
-    counted = [copy for copy in group.copies if _counts(group, copy)]
-    stated = [town for copy in counted
-              if (town := place_list.locate(copy.location_text, country)) is not None]
+    if any(place_list.km(a.latitude, a.longitude, b.latitude, b.longitude) > HOME_TOWN_KM
+           for a in named for b in named):
+        return True
     if _maybe_another_town_of_that_name(group, named, country):
         return True
-    points = [(c.latitude, c.longitude) for c in counted
-              if c.latitude is not None and c.longitude is not None]
-    return any(place_list.km(a.latitude, a.longitude, b.latitude, b.longitude) > HOME_TOWN_KM
-               for a in named for b in [*stated, *named]) or any(
-        place_list.km(a.latitude, a.longitude, lat, lon) > HOME_TOWN_KM
-        for a in named for lat, lon in points)
+    counted = [copy for copy in group.copies if _counts(group, copy)]
+    for copy in counted:
+        if (multi := _listed_sites(copy, country)):
+            # An employer listing several sites ("Town A; Town B") matches an ad naming one of them.
+            if all(_near_any(town, multi) for town in named):
+                continue
+            return True
+        if (stated := place_list.locate(copy.location_text, country)) is not None and any(
+                place_list.km(a.latitude, a.longitude, stated.latitude, stated.longitude)
+                > HOME_TOWN_KM for a in named):
+            return True
+        if copy.latitude is not None and copy.longitude is not None and any(
+                place_list.km(a.latitude, a.longitude, copy.latitude, copy.longitude)
+                > HOME_TOWN_KM for a in named):
+            return True
+    return False
 
 
 def found_places(group: JobGroup) -> list[str]:
     """Places Jobcu found itself when the job sites gave none: in the ad's text, or online."""
-    return (group.place_from_text or []) + (group.place_from_web or [])
+    seen: set[str] = set()
+    kept: list[str] = []
+    for name in (group.place_from_text or []) + (group.place_from_web or []):
+        key = normalise(name)
+        if key and key not in seen:
+            seen.add(key)
+            kept.append(name)
+    return kept
 
 
 def job_country(group: JobGroup) -> str | None:

@@ -2540,3 +2540,84 @@ def test_overlapped_workday_retry_runs_during_scoring_and_folds_late_jobs_into_r
     assert steps["details"]["status"] == "done"
     assert steps["scoring"]["status"] == "done"
     assert "2 jobs scored (1 recovered)" in steps["scoring"]["detail"]
+
+
+def test_travel_entries_stay_valid_when_employer_copy_or_join_switches_main_key():
+    from jobcu import dedupe, location, pipeline, pool, travel
+
+    plan = location.LocationPlan(
+        text="Ireland, Germany. Within 40 minutes of Dublin or Hamburg.",
+        understood_as="Ireland, Germany",
+        countries=["IE", "DE"],
+        places=[],
+        not_checked_yet=[],
+        outside_supported_area=[],
+        broad=False,
+        conditions=[location.Condition(
+            text="at most 40 minutes by public transport from Dublin or Hamburg",
+            understood_as="Within 40 minutes of Dublin or Hamburg",
+            status="applied",
+            reference_status="applied",
+            kind="near",
+            max_minutes=40,
+            travel_mode="transit",
+            anchor=location.Anchor(named=[
+                location.TownRef(name="Dublin", country="IE"),
+                location.TownRef(name="Hamburg", country="DE"),
+            ]),
+        )],
+    )
+    cond = plan.conditions[0]
+
+    # Case 1: employerpostings appends an employer copy after travel measurement, switching main.
+    agg = FoundJob(source="board", source_job_id="b1", url="https://board.example/b1",
+                   title="Nurse", company="Fictional Hospital", location_text="Dublin, Ireland",
+                   country="IE")
+    emp = FoundJob(source="career", source_job_id="e1", url="https://career.example/e1",
+                   title="Nurse", company="Fictional Hospital", location_text="Dublin, Ireland",
+                   country="IE")
+    g_emp = dedupe.JobGroup(
+        copies=[agg], source_kinds={"board": "aggregator", "career": "employer"})
+    before_keys = {0: travel.job_key(g_emp)}
+    before_points = {0: travel.job_point(g_emp)}
+    cond.travel[before_keys[0]] = {"minutes": {"Dublin": 0}, "by": "distance", "from": "town"}
+    g_emp.copies.append(emp)
+    assert travel.job_key(g_emp) == "career:e1"
+    assert search._needs_travel_measure(g_emp, before_points[0], [cond], check_point=True)
+    search._carry_travel_entries(plan, [g_emp], before_keys, before_points)
+    assert travel.answer(cond, g_emp) == "yes"
+    assert not search._needs_travel_measure(g_emp, before_points[0], [cond], check_point=True)
+
+    # Case 2: _join_same_jobs joins two copies whose coordinates differ slightly. The winning
+    # job_key already held an entry for the duplicate's point; it must be updated to match the
+    # merged group's active point so the card is not left pending.
+    c_agg = FoundJob(source="board", source_job_id="w1", url="https://board.example/w1",
+                     title="Chef", company="Fictional Kitchen", location_text="Wedel",
+                     country="DE", latitude=53.5837, longitude=9.6987,
+                     description="Cook seasonal meals in Wedel every weekday morning.")
+    c_jb = FoundJob(source="jobboard", source_job_id="w2", url="https://jb.example/w2",
+                    title="Chef", company="Fictional Kitchen", location_text="Wedel",
+                    country="DE", latitude=53.5908, longitude=9.7076,
+                    description="Cook seasonal meals in Wedel every weekday morning.")
+    kinds = {"board": "aggregator", "jobboard": "job_board"}
+    g1 = dedupe.JobGroup(copies=[c_agg], source_kinds=kinds)
+    g2 = dedupe.JobGroup(copies=[c_jb], source_kinds=kinds)
+    cond.travel["board:w1"] = {"minutes": {"Hamburg": 37}, "by": travel.MAPS,
+                               "point": "53.584,9.699", "timing_profile": travel.TRAVEL_TIMING}
+    cond.travel["jobboard:w2"] = {"minutes": {"Hamburg": 38}, "by": travel.MAPS,
+                                  "point": "53.591,9.708", "timing_profile": travel.TRAVEL_TIMING}
+    jp = pool.Pool(1, [pool.PoolJob(g1), pool.PoolJob(g2)], {})
+    pts = {0: travel.job_point(g1), 1: travel.job_point(g2)}
+    joined = search._join_same_jobs([g1, g2], jp, [0, 1], plan, pts)
+    assert joined == {1: 0}
+    assert travel.job_key(g1) == "jobboard:w2"
+    assert travel.answer(cond, g1) == "yes"
+
+    # Case 3: card_place picks a copy naming a town when main only says the country.
+    bare = FoundJob(source="board", source_job_id="u1", url="https://board.example/u1",
+                    title="Teacher", company="Fictional School", location_text="UK", country="GB")
+    specific = FoundJob(source="board", source_job_id="u2", url="https://board.example/u2",
+                        title="Teacher", company="Fictional School",
+                        location_text="Gateshead, Tyne & Wear", country="GB")
+    g_bare = dedupe.JobGroup(copies=[bare, specific], source_kinds={"board": "aggregator"})
+    assert pipeline.card_place(g_bare) == "Gateshead, Tyne & Wear"
