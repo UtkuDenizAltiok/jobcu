@@ -75,6 +75,8 @@ MODELS_TEXT = (
     "\r⠋ Fetching available models...\rgemini-4-neon-high             Gemini 4 Neon (High)\n"
     "gemini-4-neon-xhigh            Gemini 4 Neon (XHigh)\n"
     "gemini-4-carbon-medium         Gemini 4 Carbon (Medium)\n"
+    "gemini-helium-low              Gemini Helium (Low)\n"
+    "gemini-helium-high             Gemini Helium (High)\n"
     "gemini-4-hydrogen-low          Gemini 4 Hydrogen (Low)\n"
     "gemini-4-hydrogen-high         Gemini 4 Hydrogen (High)\n"
     "gemini-pro-orchestrator-neon   Orchestrator (Neon)\n"
@@ -322,11 +324,12 @@ def test_terminal_command_uses_full_path_when_not_on_path(monkeypatch):
 
 def test_parse_models_collapses_effort_suffixes_and_skips_orchestrator_and_third_party():
     assert parse_models(MODELS_TEXT) == {
+        "gemini-helium": "Gemini Helium",
         "gemini-4-hydrogen": "Gemini 4 Hydrogen",
         "gemini-4-carbon": "Gemini 4 Carbon",
         "gemini-4-neon": "Gemini 4 Neon",
     }
-    assert list(parse_models(MODELS_TEXT))[0] == "gemini-4-hydrogen"
+    assert list(parse_models(MODELS_TEXT))[0] == "gemini-helium"
 
 
 def test_check_handles_missing_old_signed_out_paid_and_ready_states(tmp_path, monkeypatch):
@@ -560,7 +563,8 @@ def test_errors_map_to_jobcu_ai_errors(tmp_path, monkeypatch, events, stderr, ex
 
 def test_orchestrator_and_third_party_models_are_refused():
     adapter = GeminiPlanAdapter()
-    for bad in ("gemini-pro-orchestrator-neon", "claude-sonnet-5-5", "gpt-6.2-sol", ""):
+    for bad in ("gemini-pro-orchestrator-neon", "gemini-low", "claude-sonnet-5-5",
+                "gpt-6.2-sol", ""):
         with pytest.raises(AIModelNotFound) as exc:
             adapter.complete_json(model=bad, system="", prompt="P", schema=SCHEMA,
                                   schema_name="P", effort="low", max_output_tokens=100)
@@ -570,7 +574,10 @@ def test_orchestrator_and_third_party_models_are_refused():
 def test_list_models_falls_back_to_plan_models_when_empty(tmp_path, monkeypatch):
     cli, _ = _fake_agy(tmp_path, monkeypatch, {"models_stdout": MODELS_TEXT})
     adapter = GeminiPlanAdapter(cli=cli)
-    assert adapter.list_models() == ["gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-neon"]
+    assert adapter.list_models() == [
+        "gemini-helium", "gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-neon",
+    ]
+    assert adapter.model_labels["gemini-helium"] == "Gemini Helium"
     assert adapter.model_labels["gemini-4-hydrogen"] == "Gemini 4 Hydrogen"
 
     cli, _ = _fake_agy(tmp_path, monkeypatch, {"models_stdout": ""})
@@ -647,7 +654,10 @@ def test_settings_api_models_setup_check_usage_and_meter_logging(tmp_path, monke
     assert http.get("/api/gemini-plan").json()["ready"] is True
 
     listed = http.post("/api/ai/models", json={"provider": "gemini_plan"}, headers=HEADERS).json()
-    assert listed["models"] == ["gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-neon"]
+    assert listed["models"] == [
+        "gemini-helium", "gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-neon",
+    ]
+    assert listed["labels"]["gemini-helium"] == "Gemini Helium"
     assert listed["labels"]["gemini-4-neon"] == "Gemini 4 Neon"
 
     usage_log = UsageLog()

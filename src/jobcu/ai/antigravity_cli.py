@@ -66,8 +66,10 @@ SIGN_IN_COMMAND = "agy login"
 MIN_VERSION = (1, 5, 22)
 
 # Fallback Gemini models shown only when `agy models` returns an empty list on a working sign-in.
-# Hydrogen is first because it is included on every tier (including Free/Plus) and uses less quota.
+# Helium and Hydrogen are first because they are included on every tier (including Free/Plus) and
+# stretch the plan's quota furthest.
 PLAN_MODELS = {
+    "gemini-helium": "Gemini Helium",
     "gemini-4-hydrogen": "Gemini 4 Hydrogen",
     "gemini-4-carbon": "Gemini 4 Carbon",
     "gemini-4-neon": "Gemini 4 Neon",
@@ -80,7 +82,7 @@ _SIGNED_IN_LINE = re.compile(r"signed in as\s+([^\s()]+)\s*\(([^)]+)\)", re.IGNO
 _CONVERSATION_ID = re.compile(r"[A-Za-z0-9-]{8,128}")
 _MARKDOWN_LINK = re.compile(r"\[([^\]]{1,200})\]\((https?://[^\s)]+)\)")
 _BARE_URL = re.compile(r"https?://[^\s<>)\"']+")
-_GEMINI_SLUG = re.compile(r"gemini-[0-9][a-z0-9.-]*")
+_GEMINI_SLUG = re.compile(r"gemini-[a-z0-9][a-z0-9.-]*")
 
 CHECK_SECONDS = 25
 CLEAN_SECONDS = 10
@@ -136,9 +138,9 @@ MSG_SIGN_IN_AGAIN = (f"Your Google sign-in in Antigravity CLI has ended. In a te
                      f"\"{SIGN_IN_COMMAND}\" to sign in again, then continue the search.")
 MSG_PERMISSIONS = ("Antigravity CLI didn't apply Jobcu's safe permission mode, so Jobcu stopped "
                    "the request before it could run tools. Update Antigravity CLI and try again.")
-MSG_MODEL = ("On a Gemini plan Jobcu uses single Gemini models (such as Gemini 4 Hydrogen, Carbon "
-             "or Neon), not Orchestrator or third-party models. Please pick one from the model "
-             "list.")
+MSG_MODEL = ("On a Gemini plan Jobcu uses single Gemini models (such as Gemini Helium, Hydrogen, "
+             "Carbon or Neon), not Orchestrator or third-party models. Please pick one from the "
+             "model list.")
 MSG_LIMIT = ("Your Gemini plan's usage limit is reached{until}. Jobcu keeps what it found and "
              "continues by itself once your quota resets. This allowance is shared with your own "
              "Antigravity sessions.")
@@ -266,7 +268,9 @@ def session_settings(*, research: bool = False) -> dict:
 def plan_model_problem(model: str) -> str | None:
     """Why `model` isn't one Jobcu uses on a Gemini plan, or None."""
     name = model.strip().lower()
-    if (not name or "orchestrator" in name or not _GEMINI_SLUG.fullmatch(name)):
+    base = _EFFORT_SUFFIX.sub("", name)
+    if (not name or "orchestrator" in name or not _GEMINI_SLUG.fullmatch(name)
+            or not _GEMINI_SLUG.fullmatch(base)):
         return MSG_MODEL
     return None
 
@@ -287,7 +291,7 @@ def parse_models(text: str) -> dict[str, str]:
             continue
         parts = line.split(None, 1)
         slug = parts[0].strip().lower()
-        if "orchestrator" in slug or not _GEMINI_SLUG.fullmatch(slug):
+        if plan_model_problem(slug) is not None:
             continue
         base = _EFFORT_SUFFIX.sub("", slug)
         raw_label = parts[1].strip() if len(parts) > 1 else slug
