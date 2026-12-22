@@ -123,7 +123,8 @@ def searches_a_day(now: datetime) -> float:
     since = (now - timedelta(days=HABIT_DAYS)).strftime("%Y-%m-%dT%H:%M:%S")
     with db.connect() as conn:
         searches = conn.execute(
-            "SELECT COUNT(*) FROM searches WHERE started_at >= ?", (since,)
+            "SELECT COUNT(*) FROM searches WHERE status = 'finished' AND started_at >= ?",
+            (since,),
         ).fetchone()[0]
     return max(1.0, searches / HABIT_DAYS)
 

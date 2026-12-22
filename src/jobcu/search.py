@@ -311,6 +311,22 @@ def _resumable(run: "SearchRun") -> bool:
             and search_pool.exists(run.id))
 
 
+def _close_orphaned_searches(conn=None, *, keep_id: int | None = None) -> int:
+    """Mark leftover DB rows stuck in 'running' (e.g. after a crash or closed terminal) as
+    'stopped' so they don't linger indefinitely."""
+    finished_at = datetime.now(UTC).isoformat(timespec="seconds")
+    sql = ("UPDATE searches SET status = 'stopped', finished_at = COALESCE(finished_at, ?) "
+           "WHERE status = 'running'")
+    params: tuple = (finished_at,)
+    if keep_id is not None:
+        sql += " AND id != ?"
+        params = (finished_at, keep_id)
+    if conn is not None:
+        return conn.execute(sql, params).rowcount
+    with db.connect(write=True) as own:
+        return own.execute(sql, params).rowcount
+
+
 class SearchManager:
     """Keeps track of the current search. One per running Jobcu."""
 
@@ -343,7 +359,10 @@ class SearchManager:
                      budget_id=budget_id).check_search_budget()
             budgets.check_preparation(budget_id)
             started = (started_at or datetime.now(UTC)).astimezone(UTC)
-            with db.connect() as conn:
+            with db.connect(write=True) as conn:
+                if closed := _close_orphaned_searches(conn):
+                    log.info("Closed %d unfinished search record(s) from an earlier session",
+                             closed)
                 cursor = conn.execute(
                     "INSERT INTO searches (status, form_json, budget_id, started_at) "
                     "VALUES ('running', ?, ?, ?)",
@@ -499,7 +518,14 @@ class SearchManager:
             self._wait_for_provider(run.id)
 
     def continue_waiting_search(self) -> None:
-        """At Jobcu's start: a saved search waiting for its AI provider goes on waiting."""
+        """At Jobcu's start: clean up any search left marked 'running' when Jobcu previously
+        closed, and resume waiting if a saved search is waiting for its AI provider."""
+        with self._lock:
+            keep_id = (self._current.id
+                       if self._current is not None and self._current.status == "running"
+                       else None)
+        if closed := _close_orphaned_searches(keep_id=keep_id):
+            log.info("Closed %d unfinished search record(s) from an earlier session", closed)
         saved = jobstore.latest_results()
         if saved and self._waiting_until(saved[0]) is not None:
             self._wait_for_provider(saved[0])

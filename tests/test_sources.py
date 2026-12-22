@@ -628,6 +628,15 @@ def test_the_share_follows_how_often_this_person_really_searches():
                          ((now - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%S.000Z"),))
     assert searches_a_day(now) == 6.0
     assert share_of_month("adzuna", limits, now=lambda: now).per_search == 25
+    # Stopped, failed, or orphaned running attempts never dilute the person's search allowance.
+    with db.connect(write=True) as conn:
+        for status in ("stopped", "failed", "running"):
+            for hours in range(1, 20):
+                conn.execute(
+                    "INSERT INTO searches (started_at, status, form_json) VALUES (?, ?, '{}')",
+                    ((now - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%S.000Z"), status),
+                )
+    assert searches_a_day(now) == 6.0
 
 
 def test_a_planned_number_of_searches_a_month_shares_free_allowances_equally():
