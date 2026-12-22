@@ -70,7 +70,7 @@ Countries below describe the adapter's scope, not complete market coverage.
 | Gradcracker | Opt-in: off unless the person accepts its terms; UK (a few Irish jobs) graduate lists of the areas the search words name | No dates: a job new on a list since the last reading counts as posted that day, and only such jobs are passed on ([record](#gradcracker--2026-11-25)). |
 | EURAXESS | Supported countries; research-job pages | Throttling and per-search request limits apply. Since 12 Nov 2026 its search answered Jobcu with a "Sorry" page (403), and by 3 Dec 2026 its robots.txt said `Disallow: /jobs/*` (search and job pages; `Allow: /jobs` is shorter, so it loses). Jobcu reads robots.txt in every search and asks for nothing there while it closes them; the search's notes say so. On the night of 3 Dec 2026 robots.txt allowed `/jobs` again (`Disallow: /*?` is shorter than `Allow: /jobs`), but the site's CloudFront firewall answered 403 even for the paging address robots.txt names (`/jobs/search?page=0`): a refusal of Jobcu. The note says so; the first refusal ends the source's search (two requests a search). |
 | JobTech | Sweden; public JobSearch API | Full text; local timestamps and paging limits need handling. |
-| service.bund.de | Germany; RSS and job pages | Feed has a bounded recent window. |
+| service.bund.de | Germany; RSS and job pages | Feed has a bounded recent window. Robots rules are checked before fetching the feed or job pages, honouring `Crawl-delay`. Checked 2026-12-22: site migrated to TYPO3 (`https://service.bund.de/robots.txt` sets `Disallow: /stellenangebote` and `Crawl-delay: 30`), and the legacy RSS feed redirects to `/export/job.rss` which currently times out; Jobcu respects robots rules and skips disallowed detail pages. |
 | Teaching Vacancies | England; API and job pages | OGL attribution applies; page text adds requirements. |
 | NHS Jobs | England/Wales; XML search and job pages | Full person specifications need page parsing. |
 | Le Forem | Belgium; open structured dataset | CC BY-SA attribution; summary evidence, blocked job pages. |
@@ -2108,6 +2108,29 @@ not of the job. Its UK pages' text is a rewritten summary (a reworded title; one
 town in its heading than in its text) and holds no link to the original. So its UK pages come
 last among a job's links, the job stays, and for a good job the person's AI looks for the
 employer's own posting online (`livepostings.py`).
+
+## Directory & source hygiene — 2026-12-22
+
+- **service.bund.de**: Checked live `robots.txt` on 2026-12-22 (`https://www.service.bund.de/robots.txt`
+  redirects to `https://service.bund.de/robots.txt`, HTTP 200): `Disallow: /stellenangebote`,
+  `Crawl-delay: 30`. The legacy RSS endpoint redirects to `https://service.bund.de/export/job.rss?...`,
+  which currently times out on the portal server. `ServiceBundSource` now checks `robots.txt`
+  (RFC 9309, honouring `Crawl-delay`) before fetching the feed or opening any job detail page, so
+  disallowed `/stellenangebote` pages are never requested.
+- **HP (Eightfold duplicate removed)**: `apply.hp.com/hp.com` had its newest Eightfold sitemap entry
+  frozen at `2024-06-13`; HP's active jobs are already covered by its Workday entry
+  (`hp.wd5.myworkdayjobs.com/ExternalCareerSite`) in `employers.json`.
+- **SAP (`jobs.sap.com` directory entry removed)**: SAP's own website terms prohibit automated
+  reading (checked 2026-10-15 and enforced by `http.terms_denial`). Keeping `jobs.sap.com` in
+  `employers.json` caused a permanent partial-failure warning on every search; it is removed from the
+  directory and permanently terms-denied career hosts are skipped in `CareerSystemSource.employers()`,
+  while `http.terms_denial` continues to block any direct or redirected request to `*.sap.com`.
+- **Eightfold stale-sitemap threshold**: Raised `STALE_SITEMAP_MARGIN` from 2 days to 5 days because
+  healthy Eightfold sites with date-only Friday `<lastmod>` entries triggered false Monday stale
+  warnings.
+- **TLS/SSL certificate errors (`http.py`)**: Expired or invalid server certificates (for example
+  `ssl.SSLCertVerificationError`) now fail immediately without retries and are never counted toward
+  local internet-outage detection.
 
 ## Native Xiaomi interface — recorded 2026-10-22
 

@@ -194,9 +194,12 @@ def test_stale_eightfold_sitemaps_are_noted_on_the_report_and_search_notes(monke
 
     stale_employer = Employer("Example Stale Co", "eightfold", "stale.example.test/stale.test",
                               ("DE",))
+    weekend_employer = Employer("Example Weekend Co", "eightfold",
+                                "weekend.example.test/weekend.test", ("DE",))
     fresh_employer = Employer("Example Fresh Co", "eightfold", "fresh.example.test/fresh.test",
                               ("DE",))
-    monkeypatch.setattr(careers, "load_directory", lambda: (stale_employer, fresh_employer))
+    monkeypatch.setattr(careers, "load_directory",
+                        lambda: (stale_employer, weekend_employer, fresh_employer))
     monkeypatch.setattr(careers, "found_employers", lambda: ())
 
     def handler(request):
@@ -204,8 +207,13 @@ def test_stale_eightfold_sitemaps_are_noted_on_the_report_and_search_notes(monke
             return httpx.Response(200, text=ROBOTS)
         if request.url.host == "stale.example.test":
             return httpx.Response(200, text=sitemap(
-                entry(1, "hardware-engineer-munich", hours_ago=24 * 6),
-                entry(2, "firmware-engineer-dresden", hours_ago=24 * 5),
+                entry(1, "hardware-engineer-munich", hours_ago=24 * 8),
+                entry(2, "firmware-engineer-dresden", hours_ago=24 * 7),
+            ))
+        if request.url.host == "weekend.example.test":
+            # A Friday update checked on Monday/Tuesday is within the weekend margin, not stale.
+            return httpx.Response(200, text=sitemap(
+                entry(4, "hardware-engineer-munich", hours_ago=24 * 3),
             ))
         return httpx.Response(200, text=sitemap(
             entry(3, "hardware-engineer-munich", hours_ago=4),
@@ -222,6 +230,7 @@ def test_stale_eightfold_sitemaps_are_noted_on_the_report_and_search_notes(monke
     source.parallel = 1
     list(source.search(query, ctx))
     assert "Example Stale Co" in ctx.report.message
+    assert "Example Weekend Co" not in ctx.report.message
     assert "Example Fresh Co" not in ctx.report.message
     assert "1 company's job list had no updates" in ctx.report.message
     assert any("Example Stale Co" in note for note in notes)

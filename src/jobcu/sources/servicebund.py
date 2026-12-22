@@ -29,7 +29,7 @@ from lxml.etree import ParserError
 from jobcu.freshness import day_at, end_of_day, freshness, window_start
 from jobcu.placenames import OTHER, countries_in
 from jobcu.sources.base import FoundJob, JobQuery, JobSource, SourceContext, SourceError
-from jobcu.sources.http import Blocked
+from jobcu.sources.http import Blocked, RobotsRules
 from jobcu.sources.matching import matches_places, matches_terms
 from jobcu.text import html_to_text, tidy
 
@@ -54,6 +54,10 @@ class ServiceBundSource(JobSource):
         self._full_ads_read = 0
 
     def search(self, query: JobQuery, ctx: SourceContext) -> Iterator[FoundJob]:
+        if not self._allowed(FEED, ctx):
+            if self._robots.unreachable:
+                raise SourceError("service.bund.de couldn't be reached to check its robots rules.")
+            raise SourceError("service.bund.de asks automated tools not to read its job feed.")
         start = window_start(query.started_at, query.posted_within_hours)
         items = parse_feed(self._get(FEED, ctx))
         jobs = [job for job in (to_found_job(item, query.countries) for item in items) if job]
@@ -77,7 +81,7 @@ class ServiceBundSource(JobSource):
             yield job
 
     def load_details(self, job: FoundJob, ctx: SourceContext) -> FoundJob:
-        if self._full_ads_read >= MAX_FULL_ADS:
+        if self._full_ads_read >= MAX_FULL_ADS or not self._allowed(job.url, ctx):
             return job
         self._full_ads_read += 1
         try:
@@ -85,6 +89,29 @@ class ServiceBundSource(JobSource):
         except (SourceError, Blocked):
             return job
         return apply_details(job, page)
+
+    def _allowed(self, url: str, ctx: SourceContext) -> bool:
+        """Whether service.bund.de's robots.txt lets automated tools read this address (RFC 9309):
+        read once per search, honouring any Crawl-delay it sets."""
+        rules = self.__dict__.get("_robots")
+        if rules is None:
+            try:
+                response = ctx.http.get(f"{SITE}/robots.txt", blocks_host=False)
+                ctx.report.requests += 1
+            except (httpx.HTTPError, Blocked):
+                response = None
+            if response is not None and response.status_code == 200:
+                rules = RobotsRules(response.text)
+                if rules.crawl_delay:
+                    host = urlsplit(str(response.url)).hostname or urlsplit(SITE).hostname or ""
+                    if host:
+                        ctx.http.keep_pace(host, rules.crawl_delay)
+            elif response is not None and 400 <= response.status_code < 500:
+                rules = RobotsRules(allow_all=True)
+            else:
+                rules = RobotsRules(disallow_all=True, unreachable=True)
+            self._robots = rules
+        return rules.allows(url)
 
     def _get(self, url: str, ctx: SourceContext) -> str:
         ctx.report.requests += 1
