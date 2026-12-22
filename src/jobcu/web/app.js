@@ -67,6 +67,7 @@ const VIEWS = ["search", "review", "settings"];
 const state = {
   settings: null, documents: null, provider: null, search: null, usage: null, quality: null,
   latestSearchId: null,  // the newest search; an older one picked from the list is read-only
+  renderedJobsKey: null,
 };
 
 function showView() {
@@ -941,22 +942,25 @@ function showSearch(search) {
   const running = search.status === "running";
   for (const button of document.querySelectorAll("[data-reset]")) button.disabled = running;
   $("progress-card").hidden = false;
-  $("progress-title").textContent = (search.kind === "resume" ? {
-    running: "Continuing your saved search…", finished: "Search finished",
-    failed: "The search stopped because of a problem", stopped: "Search stopped",
-  } : search.kind === "reapply"
-    ? {
-        running: "Applying your changes…",
-        finished: "Your changes are applied",
-        failed: "Your changes couldn't be applied",
-        stopped: "Stopped. Your earlier results are unchanged",
-      }
-    : {
-        running: "Searching…",
-        finished: "Search finished",
-        failed: "The search stopped because of a problem",
-        stopped: "Search stopped",
-      })[search.status];
+  const preliminary = Boolean(running && search.result.jobs?.preliminary);
+  $("progress-title").textContent = preliminary
+    ? "Waiting to retry refused sites — results found so far are shown below"
+    : (search.kind === "resume" ? {
+        running: "Continuing your saved search…", finished: "Search finished",
+        failed: "The search stopped because of a problem", stopped: "Search stopped",
+      } : search.kind === "reapply"
+        ? {
+            running: "Applying your changes…",
+            finished: "Your changes are applied",
+            failed: "Your changes couldn't be applied",
+            stopped: "Stopped. Your earlier results are unchanged",
+          }
+        : {
+            running: "Searching…",
+            finished: "Search finished",
+            failed: "The search stopped because of a problem",
+            stopped: "Search stopped",
+          })[search.status];
   $("stop-search").hidden = !running;
   $("resume-search").hidden = !search.can_resume;
   renderChecklist();
@@ -1045,7 +1049,17 @@ function showSearch(search) {
 
   const jobs = search.result.jobs;
   $("results").hidden = !jobs;
-  if (jobs) renderResults();
+  if (jobs) {
+    // While polling a running search with preliminary results, avoid rebuilding identical DOM
+    // every second so open "Needs checks" or "Left out" sections stay open.
+    const jobsKey = running ? `${search.id}:${JSON.stringify(jobs)}` : null;
+    if (!running || jobsKey !== state.renderedJobsKey) {
+      state.renderedJobsKey = jobsKey;
+      renderResults();
+    }
+  } else {
+    state.renderedJobsKey = null;
+  }
 
   // An earlier search is shown as it finished: what can be done applies to the latest one only.
   const latest = !state.latestSearchId || search.id >= state.latestSearchId;
@@ -1148,15 +1162,16 @@ function postedWindow(search) {
 const STRONG_MATCH = 70;
 
 function renderResults() {
-  $("retry-checks").hidden = !state.search.can_edit_conditions;
   const jobs = state.search.result.jobs;
+  $("retry-checks").hidden = !state.search.can_edit_conditions || Boolean(jobs.preliminary);
   const pendingLocation = jobs.location_unchecked || [];
   const shown = jobs.cards.length + jobs.date_unknown.length + pendingLocation.length;
   const newCount = jobs.new_count;
   $("results-summary").textContent =
     `${shown} ${shown === 1 ? "job" : "jobs"} found` +
     (newCount ? `, ${newCount} new since your last search` : "") +
-    postedWindow(state.search);
+    postedWindow(state.search) +
+    (jobs.preliminary ? " (so far — still retrying refused sites)" : "");
 
   const dismissedNow = [...jobs.cards, ...jobs.date_unknown, ...pendingLocation]
     .filter((c) => c.state.dismissed);
@@ -1417,11 +1432,13 @@ function renderCard(card) {
     }));
   }
   actions.append(el("span", { class: "spacer" }));
-  actions.append(
-    stateButton(card, "saved", card.state.saved ? "Saved" : "Save"),
-    stateButton(card, "applied", "Applied"),
-    stateButton(card, "dismissed", card.state.dismissed ? "Undo Not interested" : "Not interested"),
-  );
+  if (card.job_id) {
+    actions.append(
+      stateButton(card, "saved", card.state.saved ? "Saved" : "Save"),
+      stateButton(card, "applied", "Applied"),
+      stateButton(card, "dismissed", card.state.dismissed ? "Undo Not interested" : "Not interested"),
+    );
+  }
 
   return el(
     "article",
