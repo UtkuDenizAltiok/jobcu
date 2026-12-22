@@ -23,6 +23,17 @@ _LEFTOVER_TAG = re.compile(
 _UNUSABLE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff￾￿]")
 
 
+# Invisible formatting marks (soft hyphens, zero-width spaces/joiners, BOM) that job feeds
+# embed inside words ("Teil\xadkonzernen", "Team\u200b (m/f/d)"), breaking search-word
+# matching, duplicate comparison, and clean display.
+_INVISIBLE = re.compile(r"[\u00ad\u200b-\u200d\ufeff]")
+
+
+def strip_invisible(text: str) -> str:
+    """Remove invisible formatting characters without altering visible text or spaces."""
+    return _INVISIBLE.sub("", text)
+
+
 # A character reference: "&amp;", "&#038;", "&#x2013;". Only whole ones, with their ";": in
 # plain text "R&D" or "AT&T" is written as it is meant.
 _REFERENCE = re.compile(r"&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});")
@@ -75,6 +86,7 @@ def _to_text(markup: str) -> str:
 
 
 def tidy(text: str) -> str:
+    text = _INVISIBLE.sub("", text)
     text = _UNUSABLE.sub(" ", text).replace("\r\n", "\n").replace("\r", "\n").replace(" ", " ")
     text = re.sub(r"[ \t]+", " ", text)
     text = "\n".join(line.strip() for line in text.split("\n"))
@@ -85,7 +97,8 @@ def tidy(text: str) -> str:
 def normalise(text: str | None) -> str:
     """For comparing words: lower case, accents removed ("München" → "munchen"), punctuation as
     spaces."""
-    text = unicodedata.normalize("NFKD", (text or "").replace("ß", "ss"))
+    text = _INVISIBLE.sub("", text or "")
+    text = unicodedata.normalize("NFKD", text.replace("ß", "ss"))
     text = "".join(c for c in text if not unicodedata.combining(c)).casefold()
     return " ".join(re.sub(r"[^\w]+", " ", text).split())
 

@@ -60,3 +60,26 @@ def test_a_control_character_in_an_ad_is_dropped_instead_of_failing_its_reading(
         "• Design power boards\n• Lab work")
     assert html_to_text("<p>Bring\x00 up boards</p>") == "Bring up boards"
     assert html_to_text("Plain\x0ctext &amp; tabs\tstay") == "Plain text & tabs stay"
+
+
+def test_invisible_soft_hyphens_and_zero_width_marks_are_removed_without_splitting_words():
+    from jobcu.text import normalise, tidy
+
+    assert tidy("Teil\u00adkonzernen & Team\u200b (m/f/d)\ufeff") == "Teilkonzernen & Team (m/f/d)"
+    assert normalise("Schaltungs\u00adentwicklung und Leiter\u200bplattenlayout") == (
+        "schaltungsentwicklung und leiterplattenlayout"
+    )
+    assert html_to_text("<p>Service&shy;techniker&#8203; (w/m/d)</p>") == (
+        "Servicetechniker (w/m/d)"
+    )
+    job = FoundJob(
+        "fictional", "8", "https://jobs.example.test/8",
+        title="Ward\u200b Nurse &shy;(f/m/d)",
+        company="North\u00adClinic",
+        location_text="Mün\u00adchen",
+        description="Care for Teil\u00adstationäre patients.",
+    )
+    assert job.title == "Ward Nurse (f/m/d)"
+    assert job.company == "NorthClinic"
+    assert job.location_text == "München"
+    assert job.description == "Care for Teilstationäre patients."

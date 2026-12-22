@@ -16,7 +16,7 @@ from jobcu.keywords import SearchTerm
 from jobcu.location import Place
 from jobcu.settings import JobType
 from jobcu.sources.http import PoliteClient
-from jobcu.text import decode_references
+from jobcu.text import decode_references, strip_invisible
 
 DatePrecision = Literal["exact", "day", "unknown"]
 WorkMode = Literal["remote", "hybrid", "on_site"]
@@ -73,8 +73,11 @@ class FoundJob:
         # otherwise show the reference, and one job's copies would differ in title.
         for name in _PLAIN_TEXT:
             value = getattr(self, name)
-            if value and "&" in value:
-                setattr(self, name, decode_references(value))
+            if value:
+                cleaned = decode_references(value) if "&" in value else value
+                cleaned = strip_invisible(cleaned)
+                if cleaned != value:
+                    setattr(self, name, cleaned)
 
 
 _PLAIN_TEXT = ("title", "company", "location_text", "description", "salary_text")
