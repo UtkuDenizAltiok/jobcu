@@ -484,10 +484,13 @@ def test_a_search_provider_s_own_link_is_never_shown_as_a_job_s_page():
     ("https://de.jobted.com/job/fictional-2", True, True),
     ("https://www.misujob.com/de/job/fictional-3", True, True),
     ("https://www.kimeta.de/stelle/fictional-4", True, True),
+    ("https://drimble.nl/vacature/fictional/100/job.html", True, True),
+    ("https://www.werkzoeken.nl/vacature/101-fictional/", True, True),
     ("https://magnet.me/en/jobs/fictional-5", True, False),
     ("https://www.get-in-it.de/jobsuche/p12345", True, False),
     ("https://remotely.de/jobs/fictional-6", True, False),
     ("https://startup.jobs/fictional-role-7", True, False),
+    ("https://www.stellenonline.de/stellenangebote/fictional-102", True, False),
     ("https://www.workwise.io/jobs/fictional-8", True, False),
     ("https://www.efinancialcareers.co.uk/jobs-fictional-9", True, False),
     # Real employer domains sharing a common word must never be misclassified.
@@ -517,6 +520,8 @@ def test_domain_matched_job_boards_and_aggregators_are_not_mistaken_for_employer
     "https://wd3.myworkday.com/acme/d/inst/107",
     "https://acme.pinpointhq.com/en/postings/108",
     "https://acme.jobs.hr.cloud.sap/job/109",
+    "https://www.careers-page.com/acme/job/110",
+    "https://acme-fictional.onlyfy.jobs/job/111",
 ])
 def test_hosted_employer_application_systems_count_as_direct_links(url):
     assert applications.application_system(url)

@@ -27,7 +27,9 @@ REPEATS_ADS = frozenset({
     "jobrapido", "jobted", "jooble", "jora", "learn4good", "metajob", "neuvoo", "simplyhired",
     "talent", "trabajo", "whatjobs",
 })
-REPEATS_ADS_DOMAINS = frozenset({"kimeta.de", "misujob.com", "usemimi.com"})
+REPEATS_ADS_DOMAINS = frozenset({
+    "drimble.nl", "kimeta.de", "misujob.com", "usemimi.com", "werkzoeken.nl",
+})
 # Job sites a person applies through, or that show others' ads: a job whose links are all on them
 # has no direct link to the employer yet, so a good one has the employer's posting looked up
 # (livepostings.py). Search 18's best jobs had only Adzuna, Arbeitsagentur and trabajo links: one
@@ -39,8 +41,8 @@ MIDDLEMEN = REPEATS_ADS | frozenset({
 MIDDLEMAN_DOMAINS = REPEATS_ADS_DOMAINS | frozenset({
     "cwjobs.co.uk", "get-in-engineering.de", "get-in-it.de", "intermediair.nl", "irishjobs.ie",
     "jobs.ie", "magnet.me", "meinestadt.de", "nationalevacaturebank.nl", "remotely.de",
-    "startup.jobs", "stellenanzeigen.de", "technojobs.co.uk", "welcometothejungle.com",
-    "workwise.io",
+    "startup.jobs", "stellenanzeigen.de", "stellenonline.de", "technojobs.co.uk",
+    "welcometothejungle.com", "workwise.io",
 })
 FOUND_EMPLOYER = "Employer's site, found online"
 EXCLUSION_REASON = "CV-Library application route, with no other saved link"
