@@ -245,6 +245,7 @@ class PoliteClient:
         clock: Callable[[], float] = time.monotonic,
         wall_clock: Callable[[], float] = time.time,
         on_wait: Callable[[str, float], None] | None = None,
+        on_human_check_wait: Callable[[str, float], None] | None = None,
         accepted_terms: frozenset[str] = frozenset(),
         record: source_answers.Recorder | None = None,
         replay: source_answers.Replay | None = None,
@@ -279,6 +280,7 @@ class PoliteClient:
         self._clock = clock
         self._wall_clock = wall_clock
         self._on_wait = on_wait
+        self._on_human_check_wait = on_human_check_wait
         self.request_count: dict[str, int] = {}
         self._resolve = resolve or (lambda host: socket.getaddrinfo(host, 443))
         self._hosts_exist: dict[str, bool] = {}
@@ -480,14 +482,25 @@ class PoliteClient:
             log.info("%s refused %d of its sites in a row: not asked again in this search",
                      server, REFUSALS_IN_A_ROW)
 
-    def ask_again(self, host: str, *, cancel: threading.Event | None = None) -> bool:
+    def refusal_key(self, host: str) -> str:
+        """The shared server or standalone host currently holding a human-check refusal."""
+        server = server_of(host)
+        with self._lock:
+            return server if server in self._blocked_servers else host
+
+    def ask_again(self, host: str, *, cancel: threading.Event | None = None,
+                  max_attempts: int | None = None) -> bool:
         """Lets a site that refused Jobcu with a human check, or the shared server that refused
         it, be asked again in this search, each of ASK_AGAIN_AFTER after its first refusal:
         waits until the next of them (Stop or `cancel` ends the wait). True when the site may be
         asked now, also when it never refused or its server was already let; False when it refused
-        again at its last chance, or the search stopped. A server let again ends its turn at its
-        next refusal."""
+        again at its last chance, or the search stopped. `max_attempts` caps how many retries a
+        caller will wait through (a single standalone company retries once at 10 minutes instead of
+        stalling a finished search for 30 minutes, while shared servers blocking many companies keep
+        every chance). A server let again ends its turn at its next refusal."""
         server = server_of(host)
+        limit = (len(ASK_AGAIN_AFTER) if max_attempts is None
+                 else min(max_attempts, len(ASK_AGAIN_AFTER)))
         with self._lock:
             if server in self._blocked_servers:
                 key = server
@@ -496,13 +509,15 @@ class PoliteClient:
             else:
                 return True
             asks = self._asked_again.get(key, 0)
-            if asks >= len(ASK_AGAIN_AFTER):
+            if asks >= limit:
                 return False
             self._asked_again[key] = asks + 1
             wait = max(0.0, self._refused_at.get(key, self._clock()) + ASK_AGAIN_AFTER[asks]
                        - self._clock())
-        if wait > 0 and self._on_wait is not None:
-            self._on_wait(key, wait)
+        if wait > 0:
+            notify = self._on_human_check_wait or self._on_wait
+            if notify is not None:
+                notify(key, wait)
         # Counted down rather than read from the clock, so a stopped clock can't hold it.
         polling = self._should_stop is not None or cancel is not None
         while wait > 0:
@@ -521,7 +536,7 @@ class PoliteClient:
             else:
                 self._blocked_hosts.discard(host)
         log.info("Asking %s again after its human check (%d of %d)", key,
-                 self._asked_again[key], len(ASK_AGAIN_AFTER))
+                 self._asked_again[key], limit)
         return True
 
     def _answered(self, host: str) -> None:

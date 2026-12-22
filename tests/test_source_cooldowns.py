@@ -259,7 +259,7 @@ def test_cancelled_collection_keeps_already_found_ads(title, monkeypatch):
         assert collected.reports[0].status == "partial"
         assert collected.reports[0].jobs_found == 1
         assert calls == [1]
-        assert len(notes) == 1 and HOST in notes[0] and "600 seconds" in notes[0]
+        assert len(notes) == 1 and HOST in notes[0] and "10 minutes" in notes[0]
         assert "Stop" in notes[0] and "https://" not in notes[0]
     finally:
         http.close()
