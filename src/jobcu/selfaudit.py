@@ -11,7 +11,7 @@ import json
 import logging
 from statistics import median
 
-from jobcu import db
+from jobcu import db, jobplace
 
 log = logging.getLogger(__name__)
 
@@ -49,10 +49,27 @@ def _scored_cards(jobs_result: dict) -> list[dict]:
     ]
 
 
+def _intentionally_unlooked_up(card: dict) -> bool:
+    """True when a low-scoring card (< jobplace.MIN_SCORE) waits only because its source named no
+    town and Jobcu intentionally skips paid online town look-ups below MIN_SCORE."""
+    if not isinstance(card, dict):
+        return False
+    score = card.get("score")
+    if score is None or score >= jobplace.MIN_SCORE:
+        return False
+    checks = card.get("location_checks") or []
+    unclear = [c.get("label") or "" for c in checks
+               if isinstance(c, dict) and c.get("status") == "unclear"]
+    return (any("doesn't say which town this job is in" in label for label in unclear)
+            and all("doesn't say which town this job is in" in label
+                    or label == "Location unclear" for label in unclear))
+
+
 def _waiting_share(jobs_result: dict) -> tuple[int, int, float]:
     cards = jobs_result.get("cards") or []
     date_unknown = jobs_result.get("date_unknown") or []
-    waiting = jobs_result.get("location_unchecked") or []
+    waiting = [card for card in (jobs_result.get("location_unchecked") or [])
+               if not _intentionally_unlooked_up(card)]
     total = len(cards) + len(date_unknown) + len(waiting)
     return len(waiting), total, (len(waiting) / total if total else 0.0)
 
