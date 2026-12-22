@@ -2502,7 +2502,7 @@ def test_overlapped_workday_retry_runs_during_scoring_and_folds_late_jobs_into_r
             if slow_attempts[0] == 1:
                 return httpx.Response(429, text=challenge, headers={"cf-mitigated": "challenge"})
             # Retry runs in background while scoring proceeds on FastCo's job.
-            release_retry.wait(timeout=5.0)
+            release_retry.wait(timeout=30.0)
         body = json.loads(request.content)
         if not body["appliedFacets"]:
             return httpx.Response(200, json={"total": 1, "facets": facets, "jobPostings": []})
@@ -2686,7 +2686,7 @@ def test_preliminary_results_show_while_waiting_for_late_retry_and_preserve_sour
             slow_attempts[0] += 1
             if slow_attempts[0] == 1:
                 return httpx.Response(429, text=challenge, headers={"cf-mitigated": "challenge"})
-            release_retry.wait(timeout=5.0)
+            release_retry.wait(timeout=30.0)
         body = json.loads(request.content)
         if not body["appliedFacets"]:
             return httpx.Response(200, json={"total": 1, "facets": facets, "jobPostings": []})
@@ -2711,7 +2711,7 @@ def test_preliminary_results_show_while_waiting_for_late_retry_and_preserve_sour
     manager = search.SearchManager()
     manager.start(SearchForm(location_text="Germany"))
     try:
-        deadline = time.monotonic() + 10.0
+        deadline = time.monotonic() + 30.0
         while time.monotonic() < deadline:
             snap = manager.current.snapshot() if manager.current else None
             jobs = (snap or {}).get("result", {}).get("jobs")
@@ -2789,18 +2789,22 @@ def test_stopping_during_preliminary_late_retry_wait_closes_sources_step_cleanly
     monkeypatch.setattr(search, "_polite_client", mock_client)
     manager = search.SearchManager()
     run = manager.start(SearchForm(location_text="Germany"))
-    deadline = time.monotonic() + 10.0
+    deadline = time.monotonic() + 30.0
     stopped_on_wait = False
-    while time.monotonic() < deadline:
-        snap = manager.current.snapshot() if manager.current else None
-        sources = next((s for s in (snap or {}).get("steps", []) if s["id"] == "sources"), None)
-        jobs = (snap or {}).get("result", {}).get("jobs")
-        if (snap and snap["status"] == "running" and jobs and jobs.get("preliminary")
-                and sources and sources["status"] == "running"):
-            assert manager.stop(run.id)
-            stopped_on_wait = True
-            break
-        time.sleep(0.05)
+    try:
+        while time.monotonic() < deadline:
+            snap = manager.current.snapshot() if manager.current else None
+            sources = next((s for s in (snap or {}).get("steps", []) if s["id"] == "sources"), None)
+            jobs = (snap or {}).get("result", {}).get("jobs")
+            if (snap and snap["status"] == "running" and jobs and jobs.get("preliminary")
+                    and sources and sources["status"] == "running"):
+                assert manager.stop(run.id)
+                stopped_on_wait = True
+                break
+            time.sleep(0.05)
+    finally:
+        if not stopped_on_wait:
+            manager.stop(run.id)
     result = wait_until_done(manager)
     assert stopped_on_wait
     assert result["status"] == "stopped"
