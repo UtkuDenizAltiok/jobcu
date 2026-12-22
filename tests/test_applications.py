@@ -477,3 +477,47 @@ def test_a_search_provider_s_own_link_is_never_shown_as_a_job_s_page():
     cleaned = applications.clean_card(saved)
     assert cleaned["main_link"]["url"] == board and cleaned["also_on"] == []
     assert not cleaned["application_link_unavailable"]
+
+
+@pytest.mark.parametrize(("url", "is_middleman", "is_repeater"), [
+    ("https://app.usemimi.com/jobs/fictional-1", True, True),
+    ("https://de.jobted.com/job/fictional-2", True, True),
+    ("https://www.misujob.com/de/job/fictional-3", True, True),
+    ("https://www.kimeta.de/stelle/fictional-4", True, True),
+    ("https://magnet.me/en/jobs/fictional-5", True, False),
+    ("https://www.get-in-it.de/jobsuche/p12345", True, False),
+    ("https://remotely.de/jobs/fictional-6", True, False),
+    ("https://startup.jobs/fictional-role-7", True, False),
+    ("https://www.workwise.io/jobs/fictional-8", True, False),
+    ("https://www.efinancialcareers.co.uk/jobs-fictional-9", True, False),
+    # Real employer domains sharing a common word must never be misclassified.
+    ("https://careers.magnet.example.com/jobs/1", False, False),
+    ("https://jobs.startup.example.org/openings/2", False, False),
+])
+def test_domain_matched_job_boards_and_aggregators_are_not_mistaken_for_employer_sites(
+        url, is_middleman, is_repeater):
+    assert applications.middleman(url) is is_middleman
+    assert applications.repeats_ads(url) is is_repeater
+    if is_middleman:
+        group = JobGroup([FoundJob("adzuna", "1", OPAQUE_LINK, "Pastry Chef",
+                                   company="North Bakery")],
+                         source_kinds={"adzuna": "aggregator"}, link_from_web=url)
+        main, _ = applications.links(group, {"adzuna": "Adzuna"}, set())
+        assert main["source"] == "Found online"
+        assert main["source"] != applications.FOUND_EMPLOYER
+
+
+@pytest.mark.parametrize("url", [
+    "https://acme.dvinci-hr.com/en/jobs/101/fictional-role",
+    "https://acme.eightfold.ai/careers/job/102",
+    "https://fa-acme.fa.em2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX/job/103",
+    "https://careers-acme.icims.com/jobs/104/fictional-role/job",
+    "https://acme.avature.net/careers/JobDetail/105",
+    "https://acme.bamboohr.com/careers/106",
+    "https://wd3.myworkday.com/acme/d/inst/107",
+    "https://acme.pinpointhq.com/en/postings/108",
+    "https://acme.jobs.hr.cloud.sap/job/109",
+])
+def test_hosted_employer_application_systems_count_as_direct_links(url):
+    assert applications.application_system(url)
+    assert not applications.middleman(url)

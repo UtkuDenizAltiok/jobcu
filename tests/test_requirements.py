@@ -479,7 +479,9 @@ def test_online_structure_checks_quotes_in_research_notes_and_full_profile(suppo
                                    usage=Usage(1, 1, web_searches=1))
 
         def generate(self, schema, **kwargs):
-            assert "Registration is pending" in kwargs["prompt"]
+            assert "Registration is pending" in (
+                kwargs.get("prompt_prefix", "") + kwargs["prompt"]
+            )
             return jobplace.OnlineAnswer(jobs=[jobplace.OnlineJob(
                 id="J0", found=True, towns=[], languages_asked=[], years_required=None,
                 doctorate="not_required", citizenship_or_clearance="no_such_requirement",
