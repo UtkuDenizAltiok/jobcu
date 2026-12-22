@@ -1485,6 +1485,9 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
                         )
                         while not retry.done.wait(timeout=0.25):
                             checkpoint()
+                # The background retry thread can observe stop_requested and set retry.done
+                # before wait() times out; check once more so Stop always records stopped status.
+                checkpoint()
         _forget_source_waits(run)
         for retry in collected.pending_retries:
             if (retry.done.is_set() and retry.report.message
@@ -1513,7 +1516,11 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
                 unchecked = [*unchecked, *late_result["unchecked"]]
                 scored_now.update(late_result["scored_now"])
         working_now = [r for r in collected.reports if r.status in ("ok", "partial")]
-        if any(retry.done.is_set() for retry in collected.pending_retries):
+        unfinished_retries = [retry for retry in collected.pending_retries
+                              if not retry.done.is_set()]
+        if stopped and unfinished_retries:
+            run.note("Late retries of refused sites were skipped when you stopped the search.")
+        if any(retry.done.is_set() for retry in collected.pending_retries) or unfinished_retries:
             run.update("sources", "done" if working_now else "failed",
                        f"{job_pool.ads_found} ads collected before matching and duplicate removal"
                        + sources_suffix)
@@ -1586,7 +1593,7 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
             reported_links=reported_links,
             reposted_first_seen=job_pool.jobs[index].reposted_first_seen,
             same_ad_in=[place for other in elsewhere.get(index, [])
-                        if (place := pipeline.card_place(groups[other]))],
+                        if (place := pipeline.card_place(groups[other], plan.countries))],
             same_vacancy_posters=posters.get(index),
         )
 
@@ -1737,7 +1744,7 @@ def _publish_preliminary_results(
             reported_links=reported_links,
             reposted_first_seen=job_pool.jobs[index].reposted_first_seen,
             same_ad_in=[place for other in elsewhere.get(index, [])
-                        if (place := pipeline.card_place(groups[other]))],
+                        if (place := pipeline.card_place(groups[other], plan.countries))],
             same_vacancy_posters=posters.get(index),
         )
 
