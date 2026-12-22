@@ -275,8 +275,8 @@ class ProviderAdapter(ABC):
     # True when the provider has a batch service for work that can wait (`batch` allows it).
     can_batch = False
     batch = False
-    # True when `complete_json` accepts an explicit `prompt_prefix` block for prompt caching
-    # (Anthropic Messages API). Other adapters receive `prompt_prefix + prompt` seamlessly.
+    # True when `complete_json` accepts `prompt_prefix` for prompt caching (Anthropic Messages
+    # cache blocks, OpenAI Responses `prompt_cache_key`). Others receive `prompt_prefix + prompt`.
     supports_prompt_prefix = False
     # Optional ceiling on concurrent requests through this adapter (e.g. 1 for a local CLI plan
     # that should run one task at a time). None uses AIClient's default concurrency.
