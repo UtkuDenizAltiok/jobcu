@@ -68,6 +68,7 @@ class _Unauthorized(AIAuthError):
 class ChatGPTPlanAdapter(OpenAIAdapter):
     can_search_the_web = True
     stream_requests = True  # plan usage takes streamed requests only
+    supports_prompt_cache_key = False
     _http = None  # tests give the library a fictional OpenAI
 
     def __init__(self, api_key: str = "", base_url: str = "", timeout: float = 180.0, *,

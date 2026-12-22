@@ -249,8 +249,10 @@ class CompatibleResponsesAdapter(_CustomEndpoint, OpenAIAdapter):
 
     can_search_the_web = False
     strict_reasoning = True
-    # Other Responses-format services are not assumed to report usage in OpenAI's stream events.
+    # Other Responses-format services are not assumed to report usage in OpenAI's stream events
+    # or accept OpenAI's `prompt_cache_key`.
     stream_requests = False
+    supports_prompt_cache_key = False
 
     def _client(self) -> openai.OpenAI:
         with self._client_lock:

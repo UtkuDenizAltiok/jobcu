@@ -1,6 +1,8 @@
 """OpenAI through the official `openai` library (Responses API), plus shared helpers
 for "Other API" providers."""
 
+import hashlib
+
 import openai
 
 from jobcu.ai.base import (
@@ -60,6 +62,11 @@ class OpenAIAdapter(ProviderAdapter):
     # Requests stream: a streamed answer keeps the connection busy, while a plain request can
     # wait silently past a network's idle limit (cut at 60.0 s on 2026-10-24, see Claude's).
     stream_requests = True
+    supports_prompt_prefix = True
+    # Pin parallel batches that share a large static prefix (scoring, quick_pass, title screening)
+    # to the same OpenAI cache shard via `prompt_cache_key` (off on subclasses targeting third-party
+    # or plan endpoints).
+    supports_prompt_cache_key = True
     _sdk_client: openai.OpenAI | None = None
 
     def _client(self) -> openai.OpenAI:
@@ -80,15 +87,20 @@ class OpenAIAdapter(ProviderAdapter):
         schema_name: str,
         effort: Effort | None,
         max_output_tokens: int,
+        prompt_prefix: str = "",
     ) -> RawReply:
         extra: dict = {}
         if effort:
             extra["reasoning"] = {"effort": effort}
+        if self.supports_prompt_cache_key and prompt_prefix:
+            extra["prompt_cache_key"] = hashlib.sha256(
+                f"{model}\0{schema_name}\0{system}\0{prompt_prefix}".encode()
+            ).hexdigest()[:32]
         try:
             response = self._create(**self._shape(dict(
                 model=model,
                 instructions=system,
-                input=prompt,
+                input=prompt_prefix + prompt,
                 text={
                     "format": {
                         "type": "json_schema",

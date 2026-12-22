@@ -176,3 +176,37 @@ def test_native_responses_stream_and_other_addresses_stay_plain(service, custom)
     reply = ask(adapter)
     assert reply.usage.output_tokens == 5 and not reply.usage.unreported_requests
     assert requests[0].get("stream") is (None if custom else True)
+
+
+def test_openai_sends_stable_prompt_cache_key_for_shared_prefixes_only(service):
+    class Fit(BaseModel):
+        ok: bool
+
+    adapter, requests = service([response(), response(), response(), response()])
+    configured = Settings()
+    configured.ai.provider, configured.ai.model = "openai", "fictional-model"
+    client = AIClient(configured, adapter=adapter, sleep=lambda s: None)
+
+    prefix = "Shared fictional profile and documents\n\n"
+    client.generate(Fit, step="scoring", system="Judge fit", prompt_prefix=prefix, prompt="Job 1")
+    client.generate(Fit, step="scoring", system="Judge fit", prompt_prefix=prefix, prompt="Job 2")
+    client.generate(Fit, step="scoring", system="Judge fit", prompt_prefix="Other\n\n",
+                    prompt="Job 3")
+    client.generate(Fit, step="profile", system="Read CV", prompt="Unique CV")
+
+    assert requests[0]["input"] == prefix + "Job 1"
+    assert requests[1]["input"] == prefix + "Job 2"
+    assert requests[0]["prompt_cache_key"] == requests[1]["prompt_cache_key"]
+    assert len(requests[0]["prompt_cache_key"]) == 32
+    assert requests[2]["prompt_cache_key"] != requests[0]["prompt_cache_key"]
+    assert "prompt_cache_key" not in requests[3]
+
+    # Third-party Responses services do not receive OpenAI's prompt_cache_key.
+    custom_adapter, custom_requests = service(response(), custom=True)
+    custom_adapter.complete_json(
+        model="fictional-model", system="Judge fit", prompt="Job 1",
+        prompt_prefix=prefix, schema={"type": "object"}, schema_name="Fit",
+        effort="low", max_output_tokens=4000,
+    )
+    assert custom_requests[0]["input"] == prefix + "Job 1"
+    assert "prompt_cache_key" not in custom_requests[0]
