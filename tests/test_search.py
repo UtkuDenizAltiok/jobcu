@@ -2622,6 +2622,29 @@ def test_travel_entries_stay_valid_when_employer_copy_or_join_switches_main_key(
     g_bare = dedupe.JobGroup(copies=[bare, specific], source_kinds={"board": "aggregator"})
     assert pipeline.card_place(g_bare) == "Gateshead, Tyne & Wear"
 
+    # Case 4: long multi-office location lists are shortened with searched countries first,
+    # without altering the raw location text used by filtering or travel checks.
+    many_places = (
+        "Leuven, Belgium; Zurich, Switzerland; Munich, Germany; Eindhoven, Netherlands; "
+        "Paris, France; Madrid, Spain; Milan, Italy; Berlin, Germany"
+    )
+    multi = FoundJob(source="ashby", source_job_id="m1", url="https://ashby.example/m1",
+                     title="Hardware Engineer", company="Fictional Semi",
+                     location_text=many_places, country="DE")
+    g_multi = dedupe.JobGroup(copies=[multi], source_kinds={"ashby": "employer"})
+    short = pipeline.card_place(g_multi, countries=["DE", "NL"])
+    assert short == "Munich, Germany; Eindhoven, Netherlands; Berlin, Germany (+5 more locations)"
+    assert g_multi.main.location_text == many_places
+    # Short lists (up to 4 entries within 140 chars) remain verbatim.
+    three = FoundJob(source="ashby", source_job_id="m2", url="https://ashby.example/m2",
+                     title="Hardware Engineer", company="Fictional Semi",
+                     location_text="Berlin, Germany; Munich, Germany; Hamburg, Germany",
+                     country="DE")
+    assert pipeline.card_place(
+        dedupe.JobGroup(copies=[three], source_kinds={"ashby": "employer"}),
+        countries=["DE"],
+    ) == "Berlin, Germany; Munich, Germany; Hamburg, Germany"
+
 
 def test_preliminary_results_show_while_waiting_for_late_retry_and_preserve_sources_detail(
         monkeypatch, ready):

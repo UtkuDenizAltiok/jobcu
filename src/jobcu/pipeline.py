@@ -641,25 +641,71 @@ def _bare_country(text: str | None, country: str | None) -> bool:
     return bool(text and countries_in(text)) and place_list.locate(text, country) is None
 
 
-def card_place(group: JobGroup) -> str | None:
+_MAX_CARD_PLACES = 4
+_SHOWN_CARD_PLACES = 3
+_MAX_CARD_PLACE_CHARS = 140
+
+
+def _format_place_list(items: list[str], separator: str, max_chars: int | None = None) -> str:
+    if len(items) <= _SHOWN_CARD_PLACES or (
+            len(items) <= _MAX_CARD_PLACES
+            and (max_chars is None or len(separator.join(items)) <= max_chars)):
+        return separator.join(items)
+    shown = items[:_SHOWN_CARD_PLACES]
+    extra = len(items) - len(shown)
+    noun = "location" if extra == 1 else "locations"
+    return f"{separator.join(shown)} (+{extra} more {noun})"
+
+
+def _shorten_card_place(place: str | None,
+                        countries: list[str] | tuple[str, ...] | set[str] | None = None
+                        ) -> str | None:
+    """Summarise long semicolon-separated multi-office location strings for card display,
+    putting offices in searched countries first, without changing the job's stored location text."""
+    if not place or ";" not in place:
+        return place
+    parts: list[str] = []
+    seen: set[str] = set()
+    for raw in place.split(";"):
+        cleaned = " ".join(raw.split())
+        key = cleaned.casefold()
+        if cleaned and key not in seen:
+            seen.add(key)
+            parts.append(cleaned)
+    if len(parts) <= 1 or (len(parts) <= _MAX_CARD_PLACES and len(place) <= _MAX_CARD_PLACE_CHARS):
+        return place
+    wanted = set(countries or ())
+    if wanted:
+        in_country = [part for part in parts if countries_in(part) & wanted]
+        other = [part for part in parts if not (countries_in(part) & wanted)]
+        parts = in_country + other
+    return _format_place_list(parts, "; ", max_chars=_MAX_CARD_PLACE_CHARS)
+
+
+def card_place(group: JobGroup,
+               countries: list[str] | tuple[str, ...] | set[str] | None = None) -> str | None:
     """The place a card names: a town Jobcu found when the job sites gave only a country, in
     the ad's text (relevance.py) or online (jobplace.py), else the most specific place among the
-    job's copies (so a copy naming a town wins over a main copy that says only "UK")."""
+    job's copies (so a copy naming a town wins over a main copy that says only "UK"). Long
+    multi-office lists are shortened for display with searched countries listed first."""
     if found := travel.found_places(group):
         sites = travel.several_workplaces(group)
         if len(sites) > len(found):
-            return ", ".join(town.name for town in sites)
-        return ", ".join(found)
+            wanted = set(countries or ())
+            ordered = (sorted(sites, key=lambda town: town.country not in wanted)
+                       if wanted else sites)
+            return _format_place_list([town.name for town in ordered], ", ")
+        return _format_place_list(list(found), ", ")
     main_place = readable_place(group.main)
     if main_place and not _bare_country(main_place, group.main.country):
-        return main_place
+        return _shorten_card_place(main_place, countries)
     for copy in group.copies:
         if copy is group.main:
             continue
         place = readable_place(copy)
         if place and not _bare_country(place, copy.country):
-            return place
-    return main_place
+            return _shorten_card_place(place, countries)
+    return _shorten_card_place(main_place, countries)
 
 
 # Words in an ad that say its poster recruits for a client, in the languages of the supported
@@ -861,13 +907,14 @@ def build_card(
     earliest = earliest_possible(posted_at, precision)
     reposted = bool(first_seen_at and earliest and first_seen_at < earliest - timedelta(days=1))
     # A pending card keeps its score for order: its section says it isn't a match yet.
+    location = card_place(group, plan.countries)
     return {
         "job_id": job_id,
         "is_new": is_new,
         "state": asdict(state),
         "title": main.title,
         "company": main.company,
-        "location": card_place(group),
+        "location": location,
         "location_from_ad_text": bool(group.place_from_text),
         "location_found_online": bool(group.place_from_web),
         "country": country,
@@ -903,7 +950,7 @@ def build_card(
         "application_destination_unverified": applications.opaque(main_link["url"]),
         "possible_duplicate_of": possible_duplicate_of,
         # Other places the same poster listed this same ad for (dedupe.same_ad_elsewhere).
-        "same_ad_in": sorted(set(same_ad_in or []) - {card_place(group)}),
+        "same_ad_in": sorted(set(same_ad_in or []) - {location}),
         # Others posting this title in this town the same day (same_vacancy_posters).
         "same_vacancy_posters": list(same_vacancy_posters or []),
         "summary_only": not best.description_is_complete,
