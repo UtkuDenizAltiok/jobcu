@@ -178,7 +178,7 @@ def test_native_responses_stream_and_other_addresses_stay_plain(service, custom)
     assert requests[0].get("stream") is (None if custom else True)
 
 
-def test_openai_sends_stable_prompt_cache_key_for_shared_prefixes_only(service):
+def test_openai_sends_explicit_cache_breakpoint_and_key_for_shared_prefixes_only(service):
     class Fit(BaseModel):
         ok: bool
 
@@ -194,19 +194,78 @@ def test_openai_sends_stable_prompt_cache_key_for_shared_prefixes_only(service):
                     prompt="Job 3")
     client.generate(Fit, step="profile", system="Read CV", prompt="Unique CV")
 
-    assert requests[0]["input"] == prefix + "Job 1"
-    assert requests[1]["input"] == prefix + "Job 2"
+    assert "instructions" not in requests[0]
+    assert requests[0]["input"] == [
+        {"role": "developer", "content": [{"type": "input_text", "text": "Judge fit"}]},
+        {"role": "user", "content": [
+            {
+                "type": "input_text",
+                "text": prefix,
+                "prompt_cache_breakpoint": {"mode": "explicit"},
+            },
+            {"type": "input_text", "text": "Job 1"},
+        ]},
+    ]
+    assert requests[1]["input"][1]["content"][1]["text"] == "Job 2"
     assert requests[0]["prompt_cache_key"] == requests[1]["prompt_cache_key"]
     assert len(requests[0]["prompt_cache_key"]) == 32
     assert requests[2]["prompt_cache_key"] != requests[0]["prompt_cache_key"]
+    assert requests[3]["instructions"] == "Read CV"
+    assert requests[3]["input"] == "Unique CV"
     assert "prompt_cache_key" not in requests[3]
 
-    # Third-party Responses services do not receive OpenAI's prompt_cache_key.
+    # Third-party Responses services do not receive OpenAI's prompt_cache_key or breakpoint.
     custom_adapter, custom_requests = service(response(), custom=True)
     custom_adapter.complete_json(
         model="fictional-model", system="Judge fit", prompt="Job 1",
         prompt_prefix=prefix, schema={"type": "object"}, schema_name="Fit",
         effort="low", max_output_tokens=4000,
     )
+    assert custom_requests[0]["instructions"] == "Judge fit"
     assert custom_requests[0]["input"] == prefix + "Job 1"
     assert "prompt_cache_key" not in custom_requests[0]
+
+
+def test_openai_falls_back_to_plain_input_when_model_rejects_cache_breakpoint():
+    requests = []
+
+    def handle(request):
+        body = json.loads(request.content)
+        requests.append(body)
+        if len(requests) == 1:
+            return httpx.Response(400, json={
+                "error": {
+                    "type": "invalid_request_error",
+                    "code": "unsupported_parameter",
+                    "param": "input[1].content[0].prompt_cache_breakpoint",
+                    "message": "Unsupported parameter: 'prompt_cache_breakpoint' is not "
+                               "supported for this model.",
+                }
+            })
+        return as_stream(request, httpx.Response(200, json=response()))
+
+    adapter = OpenAIAdapter("fictional-key", base_url="https://provider.example/v1")
+    sdk = openai.OpenAI(api_key="fictional-key", base_url=adapter.base_url, max_retries=0,
+                        http_client=httpx.Client(transport=httpx.MockTransport(handle)))
+    adapter._sdk_client = sdk
+    try:
+        prefix = "Shared fictional profile\n\n"
+        first = adapter.complete_json(
+            model="legacy-model", system="Judge fit", prompt="Job 1", prompt_prefix=prefix,
+            schema={"type": "object"}, schema_name="Fit", effort="low", max_output_tokens=4000,
+        )
+        second = adapter.complete_json(
+            model="legacy-model", system="Judge fit", prompt="Job 2", prompt_prefix=prefix,
+            schema={"type": "object"}, schema_name="Fit", effort="low", max_output_tokens=4000,
+        )
+    finally:
+        sdk.close()
+
+    assert first.text == '{"ok":true}' and second.text == '{"ok":true}'
+    assert len(requests) == 3  # 1 rejected with breakpoint, 1 fallback, 1 remembered plain
+    assert isinstance(requests[0]["input"], list)
+    assert requests[1]["instructions"] == "Judge fit"
+    assert requests[1]["input"] == prefix + "Job 1"
+    assert requests[1]["prompt_cache_key"] == requests[2]["prompt_cache_key"]
+    assert requests[2]["instructions"] == "Judge fit"
+    assert requests[2]["input"] == prefix + "Job 2"
