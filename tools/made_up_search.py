@@ -64,7 +64,7 @@ def prepare_folder() -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--where", default="Munich or within 40 km, or Dublin")
-    parser.add_argument("--hours", type=int, choices=[6, 24, 72, 168], default=24)
+    parser.add_argument("--hours", type=int, choices=[6, 24, 48, 72, 168], default=24)
     parser.add_argument("--show", type=int, default=15, help="how many cards to print")
     args = parser.parse_args()
     if not load_settings().ai.provider:

@@ -119,3 +119,35 @@ def test_older_settings_move_from_low_to_medium_thinking_once(temporary_data_dir
     save_settings(settings)
     assert load_settings().ai.scoring_effort == "low"
     assert Settings().ai.scoring_effort == "medium"
+
+
+def test_the_48_hour_window_is_accepted_saved_and_kept_in_step_with_the_page():
+    import re
+    from pathlib import Path
+    from typing import get_args
+
+    from jobcu.settings import SearchForm
+
+    allowed = list(get_args(SearchForm.model_fields["posted_within_hours"].annotation))
+    assert allowed == [6, 24, 48, 72, 168]
+
+    settings = Settings()
+    settings.search_form.posted_within_hours = 48
+    save_settings(settings)
+    assert load_settings().search_form.posted_within_hours == 48
+
+    with pytest.raises(ValidationError):
+        SearchForm(posted_within_hours=36)  # type: ignore[arg-type]
+
+    web = Path(__file__).resolve().parents[1] / "src" / "jobcu" / "web"
+    html = (web / "index.html").read_text(encoding="utf-8")
+    select = re.search(r'<select id="posted-within">(.*?)</select>', html, re.DOTALL)
+    assert select is not None
+    html_options = [int(v) for v in re.findall(r'<option value="(\d+)">', select.group(1))]
+    assert html_options == allowed
+
+    js = (web / "app.js").read_text(encoding="utf-8")
+    mapping = re.search(r"const POSTED_WITHIN = \{([^}]+)\}", js)
+    assert mapping is not None
+    js_keys = [int(k) for k in re.findall(r"(\d+)\s*:", mapping.group(1))]
+    assert js_keys == allowed

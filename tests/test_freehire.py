@@ -97,6 +97,11 @@ def test_employer_originals_are_complete_ads_and_board_copies_are_not():
     # 24 hours plus FreeHire's two-day lag, in whole days of its first sight.
     assert search["open_within_days"] == "3"
 
+    seen48 = []
+    list(freehire.FreeHireSource().search(
+        query(hours=48), context(answering(jobs, seen=seen48))))
+    assert seen48[1].url.params["open_within_days"] == "4"
+
 
 def test_an_ad_without_its_own_address_links_through_freehire_s_redirect(caplog):
     # Since late November 2026 FreeHire's reads without a paid plan leave `url` empty and give

@@ -122,10 +122,16 @@ def test_a_planned_month_divides_the_free_searches_equally_by_search_days():
                          + [("2026-11-14T19:00:00.000Z", "finished",
                              '{"posted_within_hours": 72}'),
                             ("2026-11-20T19:00:00.000Z", "stopped", "{}")])
-    # 2,850 left of the 4,850 usable for the 11 planned search days still to come; a 72-hour
-    # search takes three.
+    # 2,850 left of the 4,850 usable for the 11 planned search days still to come; a 48-hour
+    # search takes two and a 72-hour search takes three.
     assert free_web_search_share(planned, now) == 260
+    assert free_web_search_share(planned, now, hours=48) == 519
     assert free_web_search_share(planned, now, hours=72) == 778
+    # A finished 48-hour search counts as two covered days of the planned month.
+    with db.connect() as conn:
+        conn.execute("INSERT INTO searches (started_at, status, form_json) VALUES (?, ?, ?)",
+                     ("2026-11-18T19:00:00.000Z", "finished", '{"posted_within_hours": 48}'))
+    assert free_web_search_share(planned, now) == 317  # 2,850 / 9 days left
 
 
 class Searcher:
