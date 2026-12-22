@@ -641,10 +641,14 @@ def test_source_retry_notice_is_one_per_host_but_capture_keeps_each_wait():
 
 def test_waits_leave_the_notes_once_the_sources_are_read():
     # Search 25 ended with twelve lines about Workday servers that answered later; the
-    # sources' own notes say what a wait cost.
+    # sources' own notes say what a wait cost. Both HTTP retry-after and human-check retry
+    # notes format long waits in minutes and clear once sources finish.
     run = search.SearchRun(1, SearchForm(), datetime.now(UTC).isoformat())
     run.note("Your AI's web search doesn't name the pages it finds.")
     search._source_wait_note(run, "employer.example.test", 20)
+    search._human_check_wait_note(run, "blocked.example.test", 1186)
+    assert any("blocked.example.test" in n and "20 minutes" in n and "human check" in n
+               and "requested wait" not in n for n in run.notes)
     search._source_wait_note(run, "routes.googleapis.com", 5)  # Google Maps keeps its note
     run.note("Requests to come: a note that only looks like a wait.")
     search._forget_source_waits(run)
@@ -1568,7 +1572,7 @@ def as_if_no_search_showed_them():
     would be left out (filters._reason), so the job memory forgets when they were shown."""
     with db.connect() as conn:
         conn.execute("UPDATE jobs SET first_seen_at = '2999-01-01T00:00:00Z', "
-                     "first_assessed_at = '2999-01-01T00:00:00Z'")
+                     "first_assessed_at = '2999-01-01T00:00:00Z', last_assessed_at = NULL")
 
 
 def test_search_remembers_reported_route_and_undo_allows_it_again(ready):
@@ -2790,6 +2794,9 @@ def test_preliminary_results_show_while_waiting_for_late_retry_and_preserve_sour
         release_retry.set()
     result = wait_until_done(manager)
     assert saw_preliminary.is_set()
+    # Step 6 stays done while waiting; a final late_retries step shows the wait instead.
+    prelim_sources = next(s for s in preliminary_snapshot["steps"] if s["id"] == "sources")
+    assert prelim_sources["status"] == "done"
     assert [c["company"] for c in preliminary_snapshot["result"]["jobs"]["cards"]] == ["FastCo"]
     assert preliminary_snapshot["result"]["jobs"]["cards"][0]["job_id"] == 0
     assert preliminary_snapshot["result"]["jobs"]["cards"][0]["is_new"] is True
@@ -2800,6 +2807,8 @@ def test_preliminary_results_show_while_waiting_for_late_retry_and_preserve_sour
     assert all(c["job_id"] > 0 and c["is_new"] for c in final_jobs["cards"])
     sources_detail = next(s["detail"] for s in result["steps"] if s["id"] == "sources")
     assert "(Company career sites (Workday))" not in sources_detail
+    late_step = next(s for s in result["steps"] if s["id"] == "late_retries")
+    assert late_step["status"] == "done" and "1 more ad recovered" in late_step["detail"]
 
 
 def test_stopping_during_preliminary_late_retry_wait_closes_sources_step_cleanly(
@@ -2861,9 +2870,12 @@ def test_stopping_during_preliminary_late_retry_wait_closes_sources_step_cleanly
         while time.monotonic() < deadline:
             snap = manager.current.snapshot() if manager.current else None
             sources = next((s for s in (snap or {}).get("steps", []) if s["id"] == "sources"), None)
+            late = next((s for s in (snap or {}).get("steps", []) if s["id"] == "late_retries"),
+                        None)
             jobs = (snap or {}).get("result", {}).get("jobs")
             if (snap and snap["status"] == "running" and jobs and jobs.get("preliminary")
-                    and sources and sources["status"] == "running"):
+                    and sources and sources["status"] == "done"
+                    and late and late["status"] == "running"):
                 assert manager.stop(run.id)
                 stopped_on_wait = True
                 break
@@ -2876,7 +2888,9 @@ def test_stopping_during_preliminary_late_retry_wait_closes_sources_step_cleanly
     assert result["status"] == "stopped"
     sources_step = next(s for s in result["steps"] if s["id"] == "sources")
     assert sources_step["status"] == "done"
-    assert "Waiting to retry refused sites" not in sources_step["detail"]
+    assert "Waiting to retry" not in sources_step["detail"]
+    late_step = next(s for s in result["steps"] if s["id"] == "late_retries")
+    assert late_step["status"] == "interrupted"
     assert search.STOPPED_WITH_RESULTS_NOTE in result["notes"]
     assert search.STOPPING_NOTE not in result["notes"]
     assert [c["company"] for c in result["result"]["jobs"]["cards"]] == ["FastCo"]

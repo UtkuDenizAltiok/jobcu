@@ -412,9 +412,21 @@ class CareerSystemSource(JobSource):
             for _ in ASK_AGAIN_AFTER:
                 if stop or cancelled():
                     break
-                again = [(employer, exc) for employer, exc in list(refused)
-                         if not stop and not cancelled()
-                         and ctx.http.ask_again(str(exc), cancel=cancel)]
+                # Shared servers (e.g. a Workday shard or Greenhouse API host) blocking multiple
+                # employers keep every retry chance (10 min and 30 min); a single standalone site
+                # retries once at 10 min so a permanent human check on one company never holds a
+                # finished search open for another 20 minutes.
+                refusal_keys = [ctx.http.refusal_key(str(exc)) for _, exc in refused]
+                waiting_counts = Counter(refusal_keys)
+                again = [
+                    (employer, exc)
+                    for (employer, exc), key in zip(list(refused), refusal_keys, strict=True)
+                    if not stop and not cancelled()
+                    and ctx.http.ask_again(
+                        str(exc), cancel=cancel,
+                        max_attempts=len(ASK_AGAIN_AFTER) if waiting_counts[key] > 1 else 1,
+                    )
+                ]
                 if not again:
                     break
                 for employer, exc in again:

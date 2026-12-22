@@ -196,6 +196,11 @@ class SearchRun:
     # Career sites learned from this search's job links, checked beside the later steps.
     learning: threading.Thread | None = field(default=None, repr=False)
 
+    def ensure_step(self, step_id: str, label: str) -> None:
+        with self._lock:
+            if not any(s.id == step_id for s in self.steps):
+                self.steps.append(Step(step_id, label))
+
     def step(self, step_id: str) -> Step:
         return next(s for s in self.steps if s.id == step_id)
 
@@ -723,11 +728,14 @@ def run_search(run: SearchRun) -> None:
 def _polite_client(run: SearchRun, settings) -> PoliteClient:
     """The search's client for job sites; it keeps their answers for a comparison capture and
     gives a twin search the answers kept earlier."""
-    return PoliteClient(should_stop=lambda: run.stop_requested,
-                        on_wait=lambda host, seconds: _source_wait_note(run, host, seconds),
-                        accepted_terms=accepted_terms(settings),
-                        record=run.capture.source_answers() if run.capture else None,
-                        replay=run.replay)
+    return PoliteClient(
+        should_stop=lambda: run.stop_requested,
+        on_wait=lambda host, seconds: _source_wait_note(run, host, seconds),
+        on_human_check_wait=lambda host, seconds: _human_check_wait_note(run, host, seconds),
+        accepted_terms=accepted_terms(settings),
+        record=run.capture.source_answers() if run.capture else None,
+        replay=run.replay,
+    )
 
 
 def _screen_career_titles(run, client, profile, collected) -> str:
@@ -1489,13 +1497,16 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
     # have been ticking during filtering, full ads, scoring and look-ups; fold any recovered jobs
     # into the single final card build below.
     if collected.pending_retries:
-        # Capture the original career-titles suffix BEFORE overwriting the sources detail with
-        # the retry-wait message (otherwise the wait message's parenthesised source name would be
-        # mistaken for the career-titles summary once the retry finishes).
+        # Capture the original career-titles suffix so updating the collected count later keeps it.
         prior_sources = next((s.detail for s in run.steps if s.id == "sources"), "")
         sources_suffix = (prior_sources[prior_sources.index(" ("):]
                           if " (" in prior_sources else "")
+        waited_for_retries = False
         if not stopped and any(not retry.done.is_set() for retry in collected.pending_retries):
+            waited_for_retries = True
+            # Append a dedicated final step instead of flipping step 6 ("Searching job sources")
+            # backwards to running after step 11 already finished.
+            run.ensure_step("late_retries", "Retrying refused job sites")
             # Scoring and online checks are already complete for the initial collection: show
             # those cards immediately as read-only preliminary results so a fast AI provider
             # doesn't leave the person staring at a blank results screen during a long retry wait.
@@ -1509,8 +1520,8 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
                 for retry in collected.pending_retries:
                     if not retry.done.is_set():
                         run.update(
-                            "sources", "running",
-                            f"Waiting to retry refused sites ({retry.source_name}) — "
+                            "late_retries", "running",
+                            f"Waiting to retry {retry.source_name} — "
                             "results found so far are shown below; Stop finishes now with them",
                         )
                         while not retry.done.wait(timeout=0.25):
@@ -1527,6 +1538,8 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
         late_jobs = [job for retry in collected.pending_retries if retry.done.is_set()
                      for job in retry.jobs]
         if late_jobs and not stopped:
+            if waited_for_retries:
+                run.update("late_retries", "running", "Checking recovered jobs")
             with until_stopped():
                 late_result = _assess_late_jobs(
                     run, client, keys, http, settings, profile, plan, job_pool, collected,
@@ -1548,8 +1561,20 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
         working_now = [r for r in collected.reports if r.status in ("ok", "partial")]
         unfinished_retries = [retry for retry in collected.pending_retries
                               if not retry.done.is_set()]
-        if stopped and unfinished_retries:
+        if stopped and (unfinished_retries or (waited_for_retries and not late_jobs)):
             run.note("Late retries of refused sites were skipped when you stopped the search.")
+        if waited_for_retries:
+            recovered_ads = sum(1 for job in late_jobs if not job.older_copy)
+            if stopped:
+                run.update("late_retries", "interrupted",
+                           "Stopped; results found earlier are kept")
+            elif recovered_ads:
+                noun = "ad" if recovered_ads == 1 else "ads"
+                run.update("late_retries", "done",
+                           f"{recovered_ads} more {noun} recovered and checked")
+            else:
+                run.update("late_retries", "done",
+                           "Refused sites still couldn't be read; Jobcu tries again next search")
         if any(retry.done.is_set() for retry in collected.pending_retries) or unfinished_retries:
             run.update("sources", "done" if working_now else "failed",
                        f"{job_pool.ads_found} ads collected before matching and duplicate removal"
@@ -1832,7 +1857,9 @@ def _assess_late_jobs(
     late_ads_found = late_collected.ads_found
     unmatched = [job for job in late_collected.jobs if job.title_unmatched]
     if unmatched:
-        run.update("sources", "running",
+        target_step = ("late_retries" if any(s.id == "late_retries" for s in run.steps)
+                       else "sources")
+        run.update(target_step, "running",
                    f"Checking {len(unmatched)} job titles recovered from retried sites")
         pairs = list(dict.fromkeys((job.title.strip(), job.company) for job in unmatched))
         checked = screen_titles(client, profile, pairs, before_batch=checkpoint,
@@ -2442,10 +2469,19 @@ def _ai_wait_note(run: SearchRun, seconds: float) -> None:
 
 
 SOURCE_WAIT_NOTE = "Requests to {host} needed retry waits. "
+HUMAN_CHECK_WAIT_NOTE = "Waiting before trying {host} again after a human check"
 INTERNET_OUTAGE_NOTE = (
     "Your internet connection was interrupted. Jobcu is waiting for it to come back "
     "before continuing; Stop cancels waiting."
 )
+
+
+def _wait_duration(seconds: float) -> str:
+    """Plain-English wait length: minutes from two minutes up, otherwise seconds."""
+    if seconds >= 120:
+        return f"{round(seconds / 60)} minutes"
+    whole = round(seconds)
+    return "1 second" if whole == 1 else f"{whole} seconds"
 
 
 def _forget_source_waits(run: SearchRun) -> None:
@@ -2453,10 +2489,23 @@ def _forget_source_waits(run: SearchRun) -> None:
     the waits cost: search 25 ended with twelve lines about Workday servers that all but one
     answered a few minutes later, which the Workday note already said."""
     start, marker = SOURCE_WAIT_NOTE.split("{host}")
+    hc_start, hc_marker = HUMAN_CHECK_WAIT_NOTE.split("{host}")
     with run._lock:
         run.notes[:] = [note for note in run.notes
                         if note != INTERNET_OUTAGE_NOTE
-                        and not (note.startswith(start) and marker in note)]
+                        and not (note.startswith(start) and marker in note)
+                        and not (note.startswith(hc_start) and hc_marker in note)]
+
+
+def _human_check_wait_note(run: SearchRun, host: str, seconds: float) -> None:
+    if capture := getattr(run, "capture", None):
+        capture.event("source_wait_requested", host=host, seconds=seconds)
+    prefix = HUMAN_CHECK_WAIT_NOTE.format(host=host)
+    message = (f"{prefix} (about {_wait_duration(seconds)}). "
+               "Other sites continue; Stop cancels waiting.")
+    with run._lock:
+        run.notes[:] = [note for note in run.notes if not note.startswith(prefix)]
+        run.notes.append(message)
 
 
 def _source_wait_note(run: SearchRun, host: str, seconds: float) -> None:
@@ -2474,11 +2523,12 @@ def _source_wait_note(run: SearchRun, host: str, seconds: float) -> None:
         with run._lock:
             active = next((step.id for step in run.steps if step.status == "running"), None)
         if active:
-            run.update(active, "running", f"Google Maps: waiting about {seconds:.0f} seconds "
+            run.update(active, "running",
+                       f"Google Maps: waiting about {_wait_duration(seconds)} "
                        "before retrying. Click Stop to cancel waiting.")
         return
     prefix = SOURCE_WAIT_NOTE.format(host=host)
-    message = (prefix + f"Its most recent requested wait was about {seconds:.0f} seconds "
+    message = (prefix + f"Its most recent requested wait was about {_wait_duration(seconds)} "
                "because the site was temporarily unavailable or limiting requests. "
                "Other sites can continue; Stop cancels waiting. "
                "The final source report shows any missing coverage.")

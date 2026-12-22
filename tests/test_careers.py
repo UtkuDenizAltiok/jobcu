@@ -271,9 +271,9 @@ def test_a_robots_txt_behind_a_human_check_sets_no_rules_but_a_checked_list_is_n
     checked_paths = [path for host, path in asked if host.startswith("checked.")]
     if list_checked:
         assert [job.company for job in jobs] == ["Open"]
-        # Its list is asked again later in the search (ask_again, twice), then not again.
-        assert checked_paths[0] == "/robots.txt" and len(checked_paths) == 4
-        assert checked_paths[1] == checked_paths[2] == checked_paths[3] != "/robots.txt"
+        # One standalone site retries once at 10 minutes instead of stalling the search for 30.
+        assert checked_paths[0] == "/robots.txt" and len(checked_paths) == 3
+        assert checked_paths[1] == checked_paths[2] != "/robots.txt"
         assert ctx.report.status == "partial" and "Checked" in ctx.report.message
     else:
         assert sorted(job.company for job in jobs) == ["Checked", "Open"]
@@ -415,6 +415,43 @@ def test_a_site_that_refuses_alone_is_asked_again_at_each_chance_and_no_more():
     # A site that never refused needs no waiting.
     waited = sum(slept)
     assert http.ask_again("jobs.example.test") and sum(slept) == waited
+
+
+def test_a_single_refusing_site_retries_once_at_ten_minutes_and_uses_human_check_wait_callback(
+        monkeypatch):
+    # A permanent human check on a single standalone company retries once at 10 minutes (fitting
+    # inside a normal search) instead of holding the finished search open for 30 minutes, and
+    # reports the wait via on_human_check_wait rather than as a site-requested Retry-After delay.
+    from jobcu.sources import listpages
+
+    directory = (
+        Employer("BlockedCo", "listpage", "https://blocked.example.test/careers", ("DE",),
+                 jobs=r"/jobs/\d+"),
+        Employer("OpenCo", "listpage", "https://open.example.test/careers", ("DE",),
+                 jobs=r"/jobs/\d+"),
+    )
+    monkeypatch.setattr(careers, "load_directory", lambda: directory)
+    slept, rate_waits, hc_waits, asked = [], [], [], []
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nAllow: /\n")
+        asked.append(request.url.host)
+        if request.url.host == "blocked.example.test":
+            return httpx.Response(403, text=CHALLENGE, headers={"cf-mitigated": "challenge"})
+        return httpx.Response(200, text="<html><body>No openings today</body></html>")
+
+    ctx = context(handler, "listpage")
+    ctx.http._sleep = slept.append
+    ctx.http._clock = lambda: sum(slept)
+    ctx.http._on_wait = lambda host, sec: rate_waits.append((host, sec))
+    ctx.http._on_human_check_wait = lambda host, sec: hc_waits.append((host, sec))
+    list(listpages.ListPageSource().search(query(["DE"]), ctx))
+    assert asked.count("blocked.example.test") == 2  # initial try + one 10-minute retry
+    assert ASK_AGAIN_AFTER[0] - 60 <= sum(slept) < ASK_AGAIN_AFTER[1] - 60
+    assert rate_waits == []
+    assert len(hc_waits) == 1 and hc_waits[0][0] == "blocked.example.test"
+    assert ctx.report.status == "partial" and "BlockedCo" in ctx.report.message
 
 
 def test_companies_on_one_workday_server_share_its_polite_pace():
