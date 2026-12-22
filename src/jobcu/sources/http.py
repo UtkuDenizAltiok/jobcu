@@ -36,6 +36,16 @@ MAX_RETRIES = 3
 MAX_BACKOFF_SECONDS = 120.0
 STOP_POLL_SECONDS = 0.2
 LOGGED_WAIT_SECONDS = 2.0
+# When several unrelated sites fail to connect within a short window, the computer's own
+# internet connection is likely interrupted (e.g. switching Wi-Fi or hotspot) rather than all
+# of them going down at once. Pause and wait for connectivity to return instead of losing
+# every source or caching false DNS absences.
+INTERNET_OUTAGE = "internet"
+OUTAGE_HOSTS = 3
+OUTAGE_WINDOW_SECONDS = 60.0
+OUTAGE_MAX_WAIT_SECONDS = 600.0
+OUTAGE_PROBE_INTERVALS = (5.0, 10.0, 15.0)
+OUTAGE_MAX_PROBES = 42
 
 
 def client(**kwargs) -> httpx.Client:
@@ -271,6 +281,12 @@ class PoliteClient:
         self.request_count: dict[str, int] = {}
         self._resolve = resolve or (lambda host: socket.getaddrinfo(host, 443))
         self._hosts_exist: dict[str, bool] = {}
+        self._known_live_host: str | None = None
+        self._connect_failures: dict[str, float] = {}
+        self._outage_started: float | None = None
+        self._outage_probe_at: float = 0.0
+        self._outage_probes: int = 0
+        self._outage_probing: bool = False
         # A comparison capture keeps the answers; a twin search is given them (source_answers).
         self._record = record
         self._replay = replay
@@ -309,32 +325,63 @@ class PoliteClient:
                 if cache and response.status_code == 200:
                     self._cache[key] = response
                 return response
-        for attempt in range(MAX_RETRIES + 1):
+        attempt = 0
+        while True:
             self._check_stop()
-            if check_attempt is not None:
-                check_attempt()
-            self._wait_turn(host)
-            if before_attempt is not None:
-                before_attempt()
+            is_probe = self._wait_outage(allow_probe=retry_transport)
+            probe_failed = False
             try:
-                response = self._client.request(method, url, **kwargs)
-            except httpx.TransportError as exc:
-                # A host name that doesn't exist won't appear by waiting: an address the
-                # person's AI guessed cost 15 seconds of retries each (search 11).
-                if (not retry_transport or attempt == MAX_RETRIES or
-                        (isinstance(exc, httpx.ConnectError) and not self._exists(host))):
-                    if self._record is not None:
-                        self._record.failure(asked, url, exc)
-                    raise
                 if check_attempt is not None:
                     check_attempt()
-                log.info("Network problem with %s (%s), retrying", host, type(exc).__name__)
-                self._pause(min(2 ** attempt * 2, MAX_BACKOFF_SECONDS)
-                            + random.uniform(0, 1), host)
-                continue
+                self._wait_turn(host)
+                if before_attempt is not None:
+                    before_attempt()
+                try:
+                    response = self._client.request(method, url, **kwargs)
+                except httpx.TransportError as exc:
+                    is_connect = isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout))
+                    in_outage = False
+                    # A host name that doesn't exist won't appear by waiting: an address the
+                    # person's AI guessed cost 15 seconds of retries each (search 11). Check
+                    # existence before counting a host toward a local internet outage so guessed
+                    # nonexistent addresses never trigger an outage pause, while never trusting
+                    # a DNS absence once a local outage is detected.
+                    if isinstance(exc, httpx.ConnectError) and not self._in_outage():
+                        if not self._exists(host, allow_outage=retry_transport):
+                            if self._record is not None:
+                                self._record.failure(asked, url, exc)
+                            raise
+                    if is_connect:
+                        if retry_transport:
+                            in_outage = self._record_connect_failure(host)
+                        else:
+                            in_outage = self._in_outage()
+                        if is_probe:
+                            probe_failed = True
+                    if in_outage and retry_transport:
+                        if check_attempt is not None:
+                            check_attempt()
+                        log.info("Network problem with %s (%s) while offline, waiting to retry",
+                                 host, type(exc).__name__)
+                        continue
+                    if not retry_transport or attempt == MAX_RETRIES:
+                        if self._record is not None:
+                            self._record.failure(asked, url, exc)
+                        raise
+                    if check_attempt is not None:
+                        check_attempt()
+                    log.info("Network problem with %s (%s), retrying", host, type(exc).__name__)
+                    self._pause(min(2 ** attempt * 2, MAX_BACKOFF_SECONDS)
+                                + random.uniform(0, 1), host)
+                    attempt += 1
+                    continue
+                finally:
+                    with self._lock:
+                        self.request_count[host] = self.request_count.get(host, 0) + 1
             finally:
-                with self._lock:
-                    self.request_count[host] = self.request_count.get(host, 0) + 1
+                if is_probe:
+                    self._finish_probe(failed=probe_failed)
+            self._connection_ok(host)
             if response.status_code in (401, 403, 429) and _looks_like_bot_protection(response):
                 # A check on one address (a site's robots.txt, `blocks_host=False`) says nothing
                 # of the others; a check on what Jobcu reads ends reading that site, and a shared
@@ -364,6 +411,7 @@ class PoliteClient:
                 if wait > 0 and self._on_wait is not None:
                     self._on_wait(host, wait)
                 log.info("%s answered %s, waiting %.0fs", host, response.status_code, wait)
+                attempt += 1
                 continue
             break
         if self._record is not None:
@@ -496,22 +544,140 @@ class PoliteClient:
         with self._lock:
             return host in self._blocked_hosts or server_of(host) in self._blocked_servers
 
-    def _exists(self, host: str) -> bool:
-        """Whether the host name has an address at all (asked once per host)."""
+    def _connection_ok(self, host: str) -> None:
+        recovered_after: float | None = None
+        with self._lock:
+            self._hosts_exist[host] = True
+            if self._known_live_host is None:
+                self._known_live_host = host
+            self._connect_failures.clear()
+            if self._outage_started is not None:
+                recovered_after = max(0.0, self._clock() - self._outage_started)
+                self._outage_started = None
+                self._outage_probe_at = 0.0
+                self._outage_probes = 0
+                self._outage_probing = False
+        if recovered_after is not None:
+            log.info("Internet connection restored after %.0fs; resuming sources", recovered_after)
+            if self._on_wait is not None:
+                self._on_wait(INTERNET_OUTAGE, 0.0)
+
+    def _in_outage(self) -> bool:
+        with self._lock:
+            return (self._outage_started is not None
+                    and self._outage_probes < OUTAGE_MAX_PROBES
+                    and self._clock() - self._outage_started < OUTAGE_MAX_WAIT_SECONDS)
+
+    def _record_connect_failure(self, host: str, *, force_outage: bool = False) -> bool:
+        now = self._clock()
+        started_now = False
+        failed_hosts = 0
+        with self._lock:
+            cutoff = now - OUTAGE_WINDOW_SECONDS
+            self._connect_failures = {
+                h: t for h, t in self._connect_failures.items() if t >= cutoff
+            }
+            self._connect_failures[host] = now
+            failed_hosts = len(self._connect_failures)
+            if self._outage_started is None and (force_outage or failed_hosts >= OUTAGE_HOSTS):
+                self._outage_started = now
+                self._outage_probes = 0
+                self._outage_probe_at = now + OUTAGE_PROBE_INTERVALS[0]
+                self._outage_probing = False
+                started_now = True
+            active = (self._outage_started is not None
+                      and self._outage_probes < OUTAGE_MAX_PROBES
+                      and now - self._outage_started < OUTAGE_MAX_WAIT_SECONDS)
+        if started_now:
+            log.info("Internet connection appears interrupted (%d host(s) unreachable); "
+                     "pausing sources until it returns", failed_hosts)
+            if self._on_wait is not None:
+                self._on_wait(INTERNET_OUTAGE, OUTAGE_PROBE_INTERVALS[0])
+        return active
+
+    def _wait_outage(self, *, allow_probe: bool = True) -> bool:
+        """Pause while a local internet outage is active; elect one retryable caller at a time
+        to probe so paid non-retryable requests (e.g. JSearch) never probe while offline."""
+        countdown: float | None = None
+        seen_probe_at: float | None = None
+        waited = 0.0
+        while True:
+            self._check_stop()
+            with self._lock:
+                if self._outage_started is None:
+                    return False
+                now = self._clock()
+                if (self._outage_probes >= OUTAGE_MAX_PROBES
+                        or waited >= OUTAGE_MAX_WAIT_SECONDS
+                        or now - self._outage_started >= OUTAGE_MAX_WAIT_SECONDS):
+                    return False
+                if seen_probe_at != self._outage_probe_at:
+                    seen_probe_at = self._outage_probe_at
+                    countdown = max(0.0, self._outage_probe_at - now)
+                ready = now >= self._outage_probe_at or (countdown is not None and countdown <= 0)
+                if allow_probe and not self._outage_probing and ready:
+                    self._outage_probing = True
+                    return True
+                probing = self._outage_probing or not allow_probe
+            if probing:
+                self._sleep(STOP_POLL_SECONDS)
+                waited += STOP_POLL_SECONDS
+            else:
+                remaining = countdown or 0.0
+                step = (remaining if self._should_stop is None
+                        else min(remaining, STOP_POLL_SECONDS))
+                if step > 0:
+                    self._sleep(step)
+                    waited += step
+                countdown = max(0.0, remaining - step)
+
+    def _finish_probe(self, *, failed: bool) -> None:
+        with self._lock:
+            if not self._outage_probing:
+                return
+            self._outage_probing = False
+            if failed and self._outage_started is not None:
+                self._outage_probes += 1
+                interval = OUTAGE_PROBE_INTERVALS[
+                    min(self._outage_probes, len(OUTAGE_PROBE_INTERVALS) - 1)
+                ]
+                self._outage_probe_at = self._clock() + interval
+
+    def _exists(self, host: str, *, allow_outage: bool = True) -> bool:
+        """Whether the host name has an address at all (asked once per host, never trusted
+        while local DNS or the internet connection itself is down)."""
         with self._lock:
             known = self._hosts_exist.get(host)
-        if known is None:
-            try:
-                known = bool(self._resolve(host))
-            except socket.gaierror as exc:
-                if exc.errno not in {socket.EAI_NONAME,
-                                     getattr(socket, "EAI_NODATA", socket.EAI_NONAME)}:
-                    return True  # unknown/transient: keep normal retries, do not cache absence
-                known = False
-            except OSError:
-                return True  # a resolver outage is not proof that the employer host is absent
-            with self._lock:
-                self._hosts_exist[host] = known
+            if known is not None:
+                return known
+            if self._outage_started is not None:
+                return True
+            canary = self._known_live_host
+        try:
+            known = bool(self._resolve(host))
+        except socket.gaierror as exc:
+            if exc.errno not in {socket.EAI_NONAME,
+                                 getattr(socket, "EAI_NODATA", socket.EAI_NONAME)}:
+                return True  # unknown/transient: keep normal retries, do not cache absence
+            if canary is not None and canary != host:
+                try:
+                    if not self._resolve(canary):
+                        if allow_outage:
+                            self._record_connect_failure(host, force_outage=True)
+                        return True
+                except OSError:
+                    # A host that answered earlier in this search no longer resolves:
+                    # local DNS / internet is down (macOS returns EAI_NONAME offline).
+                    if allow_outage:
+                        self._record_connect_failure(host, force_outage=True)
+                    return True
+            known = False
+        except OSError:
+            return True  # a resolver outage is not proof that the employer host is absent
+        with self._lock:
+            if not known and self._outage_started is not None:
+                return True
+            self._hosts_exist[host] = known
         return known
 
     def _wait_turn(self, host: str) -> None:
