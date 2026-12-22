@@ -115,8 +115,10 @@ APPLICATION_SYSTEMS = (
     "avature.net",
     "bamboohr.com",
     "breezy.hr",
+    "careers-page.com",
     "dayforcehcm.com",
     "jobvite.com",
+    "onlyfy.jobs",
     "pinpointhq.com",
     "taleo.net",
 )
