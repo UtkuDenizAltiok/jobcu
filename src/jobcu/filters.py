@@ -69,9 +69,10 @@ def apply_rules(
     countries: list[str],
     conditions: list | None = None,
     first_shown: list[datetime | None] | None = None,
+    last_shown: list[datetime | None] | None = None,
 ) -> FilterOutcome:
-    """`first_shown` says when Jobcu first listed each job with its score and a checked place,
-    if ever (jobstore.first_assessed)."""
+    """`first_shown` and `last_shown` say when Jobcu first and most recently listed each job with
+    its score and a checked place, if ever (jobstore.first_assessed / jobstore.last_assessed)."""
     outcome = FilterOutcome()
     start = window_start(started_at, posted_within_hours)
     wanted_types = set(job_types)
@@ -80,8 +81,9 @@ def apply_rules(
     for index, group in enumerate(groups):
         args = (group, remembered_states[index], start, wanted_types, exclude_remote,
                 set(countries), conditions or [], started_at)
-        reason = original.get(index) or _reason(
-            *args, first_shown[index] if first_shown else None, reported)
+        first = first_shown[index] if first_shown else None
+        recent = last_shown[index] if last_shown else first
+        reason = original.get(index) or _reason(*args, first, reported, last_shown=recent)
         if (reason == "repost" and index not in original
                 and freshness(group.posted_at, group.date_precision, start) == "fresh"
                 and _reason(*args, None, reported) is None):
@@ -95,7 +97,7 @@ def apply_rules(
 
 
 def _reason(group, state, start, wanted_types, exclude_remote, countries, conditions,
-            now, shown=None, reported=None) -> str | None:
+            now, shown=None, reported=None, *, last_shown=None) -> str | None:
     if state is not None and state.dismissed:
         return "dismissed"
     if route := applications.exclusion_key(group, reported):
@@ -106,6 +108,11 @@ def _reason(group, state, start, wanted_types, exclude_remote, countries, condit
     if freshness(group.posted_at, group.date_precision, start) == "too_old" and not (
             shown is None and first_posted_by_employer(group, start)):
         return "repost" if any(copy.older_copy for copy in group.copies) else "too_old"
+    # Shown again inside this window (including a repost already shown by yesterday's search):
+    # it isn't new to the person, whatever its date or original first-seen date says.
+    recent = last_shown if last_shown is not None else shown
+    if recent is not None and start <= recent < now:
+        return "shown_before"
     # Shown in an earlier search before the window began: the job existed then, whatever date
     # its ads give now (45 of search 11's 349 cards, most re-dated by Adzuna).
     if shown is not None and shown < start:

@@ -181,6 +181,51 @@ def first_assessed(job_ids: list[int]) -> dict[int, datetime]:
     return _earliest(job_ids, "first_assessed_at")
 
 
+def last_assessed(job_ids: list[int]) -> dict[int, datetime]:
+    """When Jobcu most recently listed each job with its score and a checked place. Falls back
+    to `first_assessed_at` when a job has only been shown once, so a reposted job shown again
+    starts a fresh cooldown while keeping its original `first_assessed_at` label."""
+    add_assessed_dates()
+    add_last_assessed_dates()
+    if not job_ids:
+        return {}
+    with db.connect() as conn:
+        linked = aliases(conn)
+        found: dict[int, datetime] = {}
+        for row in rows(conn, "SELECT id, COALESCE(last_assessed_at, first_assessed_at) "
+                        "FROM jobs WHERE id IN ({})", family_ids(job_ids, linked)):
+            if (when := parse_iso(row[1])) is not None:
+                root = linked.get(row[0], row[0])
+                found[root] = max(found.get(root, when), when)
+        return {job_id: found[root] for job_id in job_ids
+                if (root := linked.get(job_id, job_id)) in found}
+
+
+def add_last_assessed_dates() -> None:
+    """Once: jobs that were already re-shown as reposted cards before `last_assessed_at` existed
+    take their saved assessed card's `updated_at` when it is later than `first_assessed_at`."""
+    with db.connect(write=True) as conn:
+        if conn.execute("SELECT 1 FROM repairs_done WHERE name = 'last_assessed_dates'").fetchone():
+            return
+        updates = []
+        for job_id, first_at, card_json, updated_at in conn.execute(
+                "SELECT j.id, j.first_assessed_at, c.card_json, c.updated_at FROM jobs j "
+                "JOIN job_cards c ON c.job_id = j.id "
+                "WHERE j.first_assessed_at IS NOT NULL AND j.last_assessed_at IS NULL"):
+            try:
+                card = json.loads(card_json)
+            except ValueError:
+                continue
+            first_dt = parse_iso(first_at)
+            updated_dt = parse_iso(updated_at)
+            if (isinstance(card, dict) and is_assessed(card) and card.get("reposted")
+                    and first_dt is not None and updated_dt is not None and updated_dt > first_dt):
+                updates.append((updated_at, job_id))
+        conn.executemany("UPDATE jobs SET last_assessed_at = ? "
+                         "WHERE id = ? AND last_assessed_at IS NULL", updates)
+        conn.execute("INSERT OR IGNORE INTO repairs_done (name) VALUES ('last_assessed_dates')")
+
+
 def is_assessed(card: dict) -> bool:
     """A card that showed the person its score, with the job's place checked."""
     return card.get("score") is not None and not card.get("location_pending")
@@ -336,10 +381,16 @@ def save_cards(cards: list[dict]) -> None:
             "INSERT OR REPLACE INTO job_cards (job_id, card_json) VALUES (?, ?)",
             [(card["job_id"], json.dumps(card)) for card in cards],
         )
+        assessed_ids = [(card["job_id"],) for card in cards if is_assessed(card)]
+        conn.executemany(
+            "UPDATE jobs SET last_assessed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') "
+            "WHERE id = ? AND first_assessed_at IS NOT NULL",
+            assessed_ids,
+        )
         conn.executemany(
             "UPDATE jobs SET first_assessed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') "
             "WHERE id = ? AND first_assessed_at IS NULL",
-            [(card["job_id"],) for card in cards if is_assessed(card)],
+            assessed_ids,
         )
 
 

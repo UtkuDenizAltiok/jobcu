@@ -905,8 +905,10 @@ def _find_and_score(run, settings, client, keys, http, profile, plan, query, che
         groups = pipeline.prefer_language_versions(groups, profile)
         states = jobstore.states([job_id for job_id in remembered if job_id])
         remembered_states = [states.get(job_id) if job_id else None for job_id in remembered]
-        shown = jobstore.first_assessed([job_id for job_id in remembered if job_id]
-                                        + [job_id for same in repeats for job_id in same])
+        looked_ids = ([job_id for job_id in remembered if job_id]
+                      + [job_id for same in repeats for job_id in same])
+        shown = jobstore.first_assessed(looked_ids)
+        last = jobstore.last_assessed(looked_ids)
 
         def first_shown(job_id, same):
             # Several remembered jobs with this employer, title and town: no saved state is shared,
@@ -914,12 +916,19 @@ def _find_and_score(run, settings, client, keys, http, profile, plan, query, che
             dates = [shown[i] for i in ([job_id] if job_id else same) if i in shown]
             return min(dates) if dates else None
 
+        def recent_shown(job_id, same):
+            dates = [last[i] for i in ([job_id] if job_id else same) if i in last]
+            return max(dates) if dates else None
+
         shown_at = [first_shown(job_id, same)
                     for job_id, same in zip(remembered, repeats, strict=True)]
+        last_shown_at = [recent_shown(job_id, same)
+                         for job_id, same in zip(remembered, repeats, strict=True)]
         outcome = apply_rules(
             groups,
             remembered_states,
             first_shown=shown_at,
+            last_shown=last_shown_at,
             started_at=query.started_at,
             posted_within_hours=form.posted_within_hours,
             job_types=form.job_types,
@@ -927,7 +936,7 @@ def _find_and_score(run, settings, client, keys, http, profile, plan, query, che
             countries=plan.countries,
         )
         reposts = _reposts_to_assess(groups, outcome.reposted, remembered, remembered_states,
-                                     shown_at, query.started_at)
+                                     shown_at, query.started_at, last_shown_at=last_shown_at)
         if reposts:
             outcome.left_out["repost"] -= len(reposts)
             if not outcome.left_out["repost"]:
@@ -988,12 +997,13 @@ REPOSTED_MIN_SCORE = 55
 
 
 def _reposts_to_assess(groups, indexes, remembered, states, shown_at,
-                       started_at) -> dict[int, str]:
+                       started_at, *, last_shown_at=None) -> dict[int, str]:
     """The reposted jobs to assess again, each with when Jobcu first showed it."""
     picked: dict[int, int] = {}
     for index in indexes:
         job_id, shown, state = remembered[index], shown_at[index], states[index]
-        if (job_id and shown and started_at - shown >= REPOSTED_AFTER
+        recent = (last_shown_at[index] if last_shown_at is not None else shown) or shown
+        if (job_id and shown and recent and started_at - recent >= REPOSTED_AFTER
                 and not (state and state.applied) and job_id not in picked.values()):
             picked[index] = job_id
     saved = jobstore.saved_cards(list(picked.values()))
@@ -1023,23 +1033,31 @@ def _shown_before_in_found_town(groups, job_pool, indexes, started_at,
     if not asked:
         return {}
     remembered, repeats = jobstore.find_jobs([groups[i] for i in asked])
-    shown = jobstore.first_assessed([job_id for job_id in remembered if job_id]
-                                    + [job_id for same in repeats for job_id in same])
+    looked_ids = ([job_id for job_id in remembered if job_id]
+                  + [job_id for same in repeats for job_id in same])
+    shown = jobstore.first_assessed(looked_ids)
+    last = jobstore.last_assessed(looked_ids)
     states = jobstore.states([job_id for job_id in remembered if job_id])
     start = window_start(started_at, posted_within_hours)
     reasons: dict[int, str] = {}
     before_window: list[int] = []  # positions in `asked`
     shown_at: list[datetime | None] = []
+    last_shown_at: list[datetime | None] = []
     for position, (index, job_id, same) in enumerate(zip(asked, remembered, repeats,
                                                          strict=True)):
         dates = [shown[i] for i in ([job_id] if job_id else same) if i in shown]
         first = min(dates) if dates else None
+        last_dates = [last[i] for i in ([job_id] if job_id else same) if i in last]
+        recent = max(last_dates) if last_dates else first
         shown_at.append(first)
+        last_shown_at.append(recent)
         state = states.get(job_id) if job_id else None
         if state is not None and state.dismissed:
             reasons[index] = "dismissed"
         elif first is None or first >= started_at:
             continue  # never shown with a score and a checked place, or shown by this search
+        elif recent is not None and start <= recent < started_at:
+            reasons[index] = "shown_before"
         elif first < start:
             reasons[index] = "repost"
             before_window.append(position)
@@ -1051,7 +1069,7 @@ def _shown_before_in_found_town(groups, job_pool, indexes, started_at,
     reposts = _reposts_to_assess(
         [groups[i] for i in asked], [p for p in before_window if remembered[p] not in already],
         remembered, [states.get(job_id) if job_id else None for job_id in remembered],
-        shown_at, started_at)
+        shown_at, started_at, last_shown_at=last_shown_at)
     for position, first_shown in reposts.items():
         job_pool.jobs[asked[position]].reposted_first_seen = first_shown
         del reasons[asked[position]]
@@ -1834,20 +1852,27 @@ def _assess_late_jobs(
     late_groups = pipeline.prefer_language_versions(late_groups, profile)
     states = jobstore.states([job_id for job_id in remembered if job_id])
     remembered_states = [states.get(job_id) if job_id else None for job_id in remembered]
-    shown_prev = jobstore.first_assessed([job_id for job_id in remembered if job_id]
-                                         + [job_id for same in repeats for job_id in same])
+    looked_ids = ([job_id for job_id in remembered if job_id]
+                  + [job_id for same in repeats for job_id in same])
+    shown_prev = jobstore.first_assessed(looked_ids)
+    last_prev = jobstore.last_assessed(looked_ids)
     shown_at = [
         min(dates) if (dates := [shown_prev[i] for i in ([job_id] if job_id else same)
                                  if i in shown_prev]) else None
         for job_id, same in zip(remembered, repeats, strict=True)
     ]
+    last_shown_at = [
+        max(dates) if (dates := [last_prev[i] for i in ([job_id] if job_id else same)
+                                 if i in last_prev]) else None
+        for job_id, same in zip(remembered, repeats, strict=True)
+    ]
     outcome = apply_rules(
-        late_groups, remembered_states, first_shown=shown_at, started_at=started_at,
-        posted_within_hours=form.posted_within_hours, job_types=form.job_types,
-        exclude_remote=form.exclude_remote, countries=plan.countries,
+        late_groups, remembered_states, first_shown=shown_at, last_shown=last_shown_at,
+        started_at=started_at, posted_within_hours=form.posted_within_hours,
+        job_types=form.job_types, exclude_remote=form.exclude_remote, countries=plan.countries,
     )
     reposts = _reposts_to_assess(late_groups, outcome.reposted, remembered, remembered_states,
-                                 shown_at, started_at)
+                                 shown_at, started_at, last_shown_at=last_shown_at)
     if reposts:
         outcome.left_out["repost"] -= len(reposts)
         if not outcome.left_out["repost"]:
