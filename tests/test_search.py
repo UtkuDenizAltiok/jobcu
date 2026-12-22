@@ -2621,3 +2621,93 @@ def test_travel_entries_stay_valid_when_employer_copy_or_join_switches_main_key(
                         location_text="Gateshead, Tyne & Wear", country="GB")
     g_bare = dedupe.JobGroup(copies=[bare, specific], source_kinds={"board": "aggregator"})
     assert pipeline.card_place(g_bare) == "Gateshead, Tyne & Wear"
+
+
+def test_preliminary_results_show_while_waiting_for_late_retry_and_preserve_sources_detail(
+        monkeypatch, ready):
+    # When scoring finishes before a background Workday retry wakes up, Jobcu publishes the
+    # already-scored cards as read-only preliminary results (without writing to jobstore) and
+    # preserves the original sources detail instead of slicing the retry-wait label's parentheses.
+    import httpx
+
+    from jobcu.sources import careers
+    from jobcu.sources import workday as wd
+    from jobcu.sources.http import PoliteClient
+
+    fast = careers.Employer("FastCo", "workday", "https://fast.wd3.myworkdayjobs.com/External",
+                            ("DE",))
+    slow = careers.Employer("SlowCo", "workday", "https://slow.wd1.myworkdayjobs.com/External",
+                            ("DE",))
+    monkeypatch.setattr(careers, "load_directory", lambda: (fast, slow))
+    monkeypatch.setattr(careers, "ASK_AGAIN_AFTER", (0.05,))
+    monkeypatch.setattr("jobcu.sources.http.ASK_AGAIN_AFTER", (0.05,))
+    monkeypatch.setattr("jobcu.pipeline.all_sources", lambda: [wd.WorkdaySource()])
+
+    challenge = "<html><title>Security Check</title><div class='captcha-box'>captcha</div></html>"
+    facets = [{"facetParameter": "locationCountry", "values": [
+        {"descriptor": "Germany", "id": "de-id", "count": 1}]}]
+    slow_attempts = [0]
+    release_retry = threading.Event()
+    saw_preliminary = threading.Event()
+    preliminary_snapshot = {}
+
+    def handler(request):
+        host = request.url.host
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        if request.method == "GET":
+            return httpx.Response(200, json={"jobPostingInfo": {
+                "jobDescription": "<p>Design embedded electronics in Berlin.</p>",
+                "location": "Berlin, Germany"}})
+        if host.startswith("slow."):
+            slow_attempts[0] += 1
+            if slow_attempts[0] == 1:
+                return httpx.Response(429, text=challenge, headers={"cf-mitigated": "challenge"})
+            release_retry.wait(timeout=5.0)
+        body = json.loads(request.content)
+        if not body["appliedFacets"]:
+            return httpx.Response(200, json={"total": 1, "facets": facets, "jobPostings": []})
+        tag = "Fast" if host.startswith("fast.") else "Slow"
+        return httpx.Response(200, json={"total": 1, "jobPostings": [{
+            "title": f"Hardware Engineer ({tag})",
+            "externalPath": f"/job/Berlin/{tag}_1",
+            "locationsText": "Berlin, Germany",
+            "postedOn": "Posted Today",
+        }]})
+
+    def mock_client(run, settings):
+        return PoliteClient(
+            min_intervals={},
+            sleep=time.sleep,
+            should_stop=lambda: run.stop_requested,
+            on_wait=lambda host, seconds: search._source_wait_note(run, host, seconds),
+            transport=httpx.MockTransport(handler),
+        )
+
+    monkeypatch.setattr(search, "_polite_client", mock_client)
+    manager = search.SearchManager()
+    manager.start(SearchForm(location_text="Germany"))
+    try:
+        deadline = time.monotonic() + 10.0
+        while time.monotonic() < deadline:
+            snap = manager.current.snapshot() if manager.current else None
+            jobs = (snap or {}).get("result", {}).get("jobs")
+            if snap and snap["status"] == "running" and jobs and jobs.get("preliminary"):
+                preliminary_snapshot.update(snap)
+                saw_preliminary.set()
+                break
+            time.sleep(0.05)
+    finally:
+        release_retry.set()
+    result = wait_until_done(manager)
+    assert saw_preliminary.is_set()
+    assert [c["company"] for c in preliminary_snapshot["result"]["jobs"]["cards"]] == ["FastCo"]
+    assert preliminary_snapshot["result"]["jobs"]["cards"][0]["job_id"] == 0
+    assert preliminary_snapshot["result"]["jobs"]["cards"][0]["is_new"] is True
+    assert result["status"] == "finished", result["error"]
+    final_jobs = result["result"]["jobs"]
+    assert not final_jobs.get("preliminary")
+    assert sorted(c["company"] for c in final_jobs["cards"]) == ["FastCo", "SlowCo"]
+    assert all(c["job_id"] > 0 and c["is_new"] for c in final_jobs["cards"])
+    sources_detail = next(s["detail"] for s in result["steps"] if s["id"] == "sources")
+    assert "(Company career sites (Workday))" not in sources_detail

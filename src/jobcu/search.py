@@ -1433,12 +1433,30 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
     # have been ticking during filtering, full ads, scoring and look-ups; fold any recovered jobs
     # into the single final card build below.
     if collected.pending_retries:
-        if not stopped:
+        # Capture the original career-titles suffix BEFORE overwriting the sources detail with
+        # the retry-wait message (otherwise the wait message's parenthesised source name would be
+        # mistaken for the career-titles summary once the retry finishes).
+        prior_sources = next((s.detail for s in run.steps if s.id == "sources"), "")
+        sources_suffix = (prior_sources[prior_sources.index(" ("):]
+                          if " (" in prior_sources else "")
+        if not stopped and any(not retry.done.is_set() for retry in collected.pending_retries):
+            # Scoring and online checks are already complete for the initial collection: show
+            # those cards immediately as read-only preliminary results so a fast AI provider
+            # doesn't leave the person staring at a blank results screen during a long retry wait.
+            _publish_preliminary_results(
+                run, form, profile, plan, job_pool, collected, groups, candidates,
+                ruled_out, abroad, unrelated, location_pending, hidden_cards,
+                detail_rules.left_out, unavailable_routes, original, seen_again,
+                started_at,
+            )
             with until_stopped():
                 for retry in collected.pending_retries:
                     if not retry.done.is_set():
-                        run.update("sources", "running",
-                                   f"Waiting to retry refused sites ({retry.source_name})")
+                        run.update(
+                            "sources", "running",
+                            f"Waiting to retry refused sites ({retry.source_name}) — "
+                            "results found so far are shown below; Stop finishes now with them",
+                        )
                         while not retry.done.wait(timeout=0.25):
                             checkpoint()
         _forget_source_waits(run)
@@ -1449,9 +1467,6 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
                          else f"{retry.report.name}: {retry.report.message}")
         late_jobs = [job for retry in collected.pending_retries if retry.done.is_set()
                      for job in retry.jobs]
-        prior_sources = next((s.detail for s in run.steps if s.id == "sources"), "")
-        sources_suffix = (prior_sources[prior_sources.index(" ("):]
-                          if " (" in prior_sources else "")
         if late_jobs and not stopped:
             with until_stopped():
                 late_result = _assess_late_jobs(
@@ -1618,6 +1633,127 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
         {i for i in unrelated if i in worked_on},
         plan,
     )
+
+
+def _publish_preliminary_results(
+    run, form, profile, plan, job_pool, collected, groups, candidates, ruled_out, abroad,
+    unrelated, location_pending, hidden_cards, detail_left_out, unavailable_routes, original,
+    seen_again, started_at,
+) -> None:
+    """Show already-scored results while background source retries finish, without writing to
+    jobstore (so late-recovered jobs see the exact same remembered history)."""
+    left_out = Counter(job_pool.left_out)
+    left_out.update(detail_left_out)
+    left_out.update(unavailable_routes.values())
+    left_out.update(original.values())
+    left_out.update(seen_again.values())
+    if ruled_out:
+        left_out["location_condition"] = len(set(ruled_out) - set(abroad))
+        left_out["country"] += len(abroad)
+    reported_links = applications.reported_urls()
+    scored_preview: dict[int, dict | None] = {}
+    shown: list[int] = []
+    for index in candidates:
+        result = job_pool.jobs[index].scored
+        if result is not None:
+            result = scoring.with_location_confidence(result, profile, plan, groups[index])
+        scored_preview[index] = result
+        if route := applications.exclusion_key(groups[index], reported_links):
+            left_out[route] += 1
+        elif reason := _ad_exclusion(groups[index], result, form):
+            left_out[reason] += 1
+        else:
+            shown.append(index)
+
+    known_ids = jobstore.find_job_ids([groups[i] for i in shown])
+    id_of = {index: (job_id or 0) for index, job_id in zip(shown, known_ids, strict=True)}
+    new_of = {index: (job_id is None) for index, job_id in zip(shown, known_ids, strict=True)}
+    best_of: dict[int, int] = {}
+    for index in shown:
+        job_id = id_of[index]
+        if not job_id:
+            continue
+        kept = best_of.get(job_id)
+        if kept is None or _score(job_pool.jobs[index]) > _score(job_pool.jobs[kept]):
+            best_of[job_id] = index
+    shown = [index for index in shown if not id_of[index] or best_of[id_of[index]] == index]
+    same_posting = livepostings.same_postings(groups, shown,
+                                              lambda index: _score(job_pool.jobs[index]))
+    elsewhere = dedupe.same_ad_elsewhere(groups, shown)
+    try:
+        posters = pipeline.same_vacancy_posters(groups, shown)
+    except Exception:
+        log.exception("Recruiters' copies of one vacancy couldn't be told apart")
+        posters = {}
+    existing_ids = [job_id for job_id in id_of.values() if job_id]
+    states = jobstore.states(existing_ids)
+    first_seen = jobstore.first_seen(existing_ids)
+    names = job_pool.source_names
+
+    def card(index: int) -> dict:
+        duplicate = groups[index].possible_duplicate_of
+        if duplicate is None:
+            duplicate = same_posting.get(index)
+        dup_id = id_of.get(duplicate) if duplicate is not None else None
+        return pipeline.build_card(
+            groups[index],
+            job_id=id_of[index],
+            is_new=new_of[index],
+            state=states.get(id_of[index]) if id_of[index] else None,
+            scored=scored_preview[index],
+            location_pending=index in location_pending,
+            plan=plan,
+            source_names=names,
+            possible_duplicate_of=dup_id or None,
+            started_at=started_at,
+            posted_within_hours=form.posted_within_hours,
+            first_seen_at=first_seen.get(id_of[index]) if id_of[index] else None,
+            reported_links=reported_links,
+            reposted_first_seen=job_pool.jobs[index].reposted_first_seen,
+            same_ad_in=[place for other in elsewhere.get(index, [])
+                        if (place := pipeline.card_place(groups[other]))],
+            same_vacancy_posters=posters.get(index),
+        )
+
+    cards = [card(i) for i in shown]
+    ruled_out_cards = [
+        pipeline.build_card(
+            groups[index], job_id=0, is_new=False, state=None, scored=None, plan=plan,
+            source_names=names, possible_duplicate_of=None, started_at=started_at,
+            posted_within_hours=form.posted_within_hours, ruled_out=True,
+            reported_links=reported_links,
+        )
+        for index in ruled_out[:MAX_RULED_OUT_SHOWN]
+    ]
+    reports = [asdict(report) for report in collected.reports]
+    unique = pipeline.unique_counts(groups, shown)
+    reasons = {**REASONS, "remote_text": "Fully remote, according to the ad text",
+               "job_type_text": "A job type you didn't tick, according to the ad text"}
+    run.set_result("location", plan.model_dump())
+    run.set_result("jobs", {
+        "preliminary": True,
+        "cards": pipeline.sort_cards([c for c in cards if c["date_known"]
+                                      and not c.get("location_pending")]),
+        "date_unknown": pipeline.sort_cards([c for c in cards if not c["date_known"]
+                                             and not c.get("location_pending")]),
+        "location_unchecked": pipeline.sort_cards([c for c in cards
+                                                   if c.get("location_pending")]),
+        "hidden": hidden_cards,
+        "ruled_out_by_conditions": ruled_out_cards,
+        "new_count": sum(1 for c in cards if c["is_new"]),
+        "counts": {
+            "ads_found": job_pool.ads_found,
+            "different_jobs": job_pool.different_jobs,
+            "left_out": [{"reason": reasons[k], "count": v} for k, v in left_out.items() if v],
+            "unrelated": len(unrelated),
+            "unrelated_titles": sorted({groups[i].main.title for i in unrelated})[:200],
+            "not_scored": sum(1 for i in candidates if i not in location_pending
+                              and job_pool.jobs[i].scored is None),
+            "location_unchecked": sum(bool(c.get("location_pending")) for c in cards),
+            "shown": len(cards),
+        },
+        "sources": [{**report, "unique": unique.get(report["source"], 0)} for report in reports],
+    })
 
 
 def _assess_late_jobs(
