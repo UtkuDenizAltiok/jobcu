@@ -182,3 +182,20 @@ def test_jobs_kept_from_before_count_as_shown_only_if_their_saved_card_had_a_sco
     with db.connect() as conn:
         conn.execute("UPDATE jobs SET first_assessed_at = NULL")
     assert jobstore.first_assessed([51]) == {}  # filled in once only
+
+
+def test_last_assessed_updates_on_repeat_showing_and_backfills_from_saved_card():
+    with db.connect() as conn:
+        conn.execute("INSERT INTO jobs (id, first_seen_at, first_assessed_at, title, company) "
+                     "VALUES (61, '2026-10-01T10:00:00Z', '2026-10-01T10:00:00Z', 'Chef', 'Acme')")
+        conn.execute("INSERT INTO job_cards (job_id, card_json, updated_at) "
+                     "VALUES (61, ?, '2026-10-20T18:00:00Z')",
+                     (json.dumps({"score": 80, "location_pending": False, "reposted": True}),))
+        conn.execute("INSERT INTO jobs (id, first_seen_at, first_assessed_at, title, company) "
+                     "VALUES (62, '2026-10-01T10:00:00Z', '2026-10-01T10:00:00Z', 'Nurse', 'Acme')")
+    last = jobstore.last_assessed([61, 62])
+    assert last[61].isoformat() == "2026-10-20T18:00:00+00:00"
+    assert last[62].isoformat() == "2026-10-01T10:00:00+00:00"
+    jobstore.save_cards([{"job_id": 62, "score": 78, "location_pending": False}])
+    assert jobstore.first_assessed([62])[62].isoformat() == "2026-10-01T10:00:00+00:00"
+    assert jobstore.last_assessed([62])[62] > jobstore.first_assessed([62])[62]

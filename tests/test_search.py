@@ -2080,8 +2080,10 @@ def test_a_job_shown_a_week_before_and_posted_again_is_assessed_again_and_labell
 
     def shown_days_ago(days):
         with db.connect() as conn:
-            conn.execute("UPDATE jobs SET first_seen_at = ?1, first_assessed_at = ?1",
-                         ((datetime.now(UTC) - timedelta(days=days)).isoformat(),))
+            conn.execute(
+                "UPDATE jobs SET first_seen_at = ?1, first_assessed_at = ?1, last_assessed_at = ?1",
+                ((datetime.now(UTC) - timedelta(days=days)).isoformat(),),
+            )
 
     shown_days_ago(10)
     scored = calls.count("ScoringAnswer")
@@ -2113,6 +2115,44 @@ def test_a_job_shown_a_week_before_and_posted_again_is_assessed_again_and_labell
                      (json.dumps({**json.loads(stored), "score": 50}), kept["job_id"]))
     manager.start(SearchForm(location_text="Germany"))
     assert wait_until_done(manager)["result"]["jobs"]["cards"] == []
+
+
+def test_a_reposted_job_shown_recently_does_not_reappear_on_a_wider_window(ready):
+    from jobcu.filters import REASONS
+
+    manager = search.SearchManager()
+    manager.start(SearchForm(location_text="Germany", posted_within_hours=24))
+    first = wait_until_done(manager)["result"]["jobs"]["cards"]
+    assert len(first) == 2
+
+    # First seen 15 days ago -> shown again as a repost in yesterday's 24h search.
+    fifteen_days_ago = (datetime.now(UTC) - timedelta(days=15)).isoformat()
+    with db.connect() as conn:
+        conn.execute("UPDATE jobs SET first_seen_at = ?1, first_assessed_at = ?1",
+                     (fifteen_days_ago,))
+    manager.start(SearchForm(location_text="Germany", posted_within_hours=24))
+    second = wait_until_done(manager)["result"]["jobs"]["cards"]
+    assert len(second) == 2 and all(c["reposted"] for c in second)
+
+    # Simulate that search 2 happened 20 hours ago; search 3 uses a 48-hour window that overlaps
+    # search 2. The reposts were already shown inside this window and must not reappear.
+    twenty_hours_ago = (datetime.now(UTC) - timedelta(hours=20)).isoformat()
+    with db.connect() as conn:
+        conn.execute("UPDATE jobs SET last_assessed_at = ?", (twenty_hours_ago,))
+    manager.start(SearchForm(location_text="Germany", posted_within_hours=48))
+    third = wait_until_done(manager)["result"]["jobs"]
+    assert third["cards"] == []
+    assert {"reason": REASONS["shown_before"], "count": 2} in third["counts"]["left_out"]
+
+    # Three days after search 2 (outside 24h window, still inside the 7-day repost cooldown):
+    # left out as a recent repost rather than re-scored.
+    three_days_ago = (datetime.now(UTC) - timedelta(days=3)).isoformat()
+    with db.connect() as conn:
+        conn.execute("UPDATE jobs SET last_assessed_at = ?", (three_days_ago,))
+    manager.start(SearchForm(location_text="Germany", posted_within_hours=24))
+    fourth = wait_until_done(manager)["result"]["jobs"]
+    assert fourth["cards"] == []
+    assert {"reason": REASONS["repost"], "count": 2} in fourth["counts"]["left_out"]
 
 
 class NoTownSource(FakeSource):
@@ -2161,6 +2201,8 @@ def remembered_in_berlin(days_ago, score):
     jobstore.save_cards([{"job_id": 41, "title": "Hardware Engineer", "company": "Company 0",
                           "location": "Berlin", "country": "DE", "score": score,
                           "location_pending": False}])
+    with db.connect() as conn:
+        conn.execute("UPDATE jobs SET last_assessed_at = ? WHERE id = 41", (when,))
 
 
 def test_a_job_shown_before_is_recognised_once_jobcu_finds_its_town(ready, monkeypatch):

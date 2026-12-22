@@ -409,6 +409,12 @@ MIGRATIONS: list[str] = [
         checked_at TEXT NOT NULL
     );
     """,
+    # 35: When a job was most recently listed with its score and a checked place
+    # (jobstore.last_assessed), so a reposted job already shown in a recent search isn't
+    # shown or scored again inside the next search's window or within the repost cooldown.
+    """
+    ALTER TABLE jobs ADD COLUMN last_assessed_at TEXT;
+    """,
 ]
 
 
