@@ -486,6 +486,11 @@ def test_a_search_provider_s_own_link_is_never_shown_as_a_job_s_page():
     ("https://www.kimeta.de/stelle/fictional-4", True, True),
     ("https://drimble.nl/vacature/fictional/100/job.html", True, True),
     ("https://www.werkzoeken.nl/vacature/101-fictional/", True, True),
+    ("https://jobs.co.uk/job/fictional-role-103", True, True),
+    ("https://genaujobs.de/jobs/104", True, True),
+    ("https://www.jobs-im-allgaeu.de/job/fictional-105", True, True),
+    ("https://www.kununu.com/de/job/fictional-106", True, False),
+    ("https://portal.oproma.de/jobs/fictional-107", True, False),
     ("https://magnet.me/en/jobs/fictional-5", True, False),
     ("https://www.get-in-it.de/jobsuche/p12345", True, False),
     ("https://remotely.de/jobs/fictional-6", True, False),
@@ -522,6 +527,7 @@ def test_domain_matched_job_boards_and_aggregators_are_not_mistaken_for_employer
     "https://acme.jobs.hr.cloud.sap/job/109",
     "https://www.careers-page.com/acme/job/110",
     "https://acme-fictional.onlyfy.jobs/job/111",
+    "https://recruitingapp-1234.de.umantis.com/Vacancies/112/Description/1",
 ])
 def test_hosted_employer_application_systems_count_as_direct_links(url):
     assert applications.application_system(url)
