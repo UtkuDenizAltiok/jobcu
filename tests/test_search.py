@@ -2736,6 +2736,83 @@ def test_preliminary_results_show_while_waiting_for_late_retry_and_preserve_sour
     assert "(Company career sites (Workday))" not in sources_detail
 
 
+def test_stopping_during_preliminary_late_retry_wait_closes_sources_step_cleanly(
+        monkeypatch, ready):
+    import httpx
+
+    from jobcu.sources import careers
+    from jobcu.sources import workday as wd
+    from jobcu.sources.http import PoliteClient
+
+    fast = careers.Employer("FastCo", "workday", "https://fast.wd3.myworkdayjobs.com/External",
+                            ("DE",))
+    slow = careers.Employer("SlowCo", "workday", "https://slow.wd1.myworkdayjobs.com/External",
+                            ("DE",))
+    monkeypatch.setattr(careers, "load_directory", lambda: (fast, slow))
+    monkeypatch.setattr(careers, "ASK_AGAIN_AFTER", (60.0,))
+    monkeypatch.setattr("jobcu.sources.http.ASK_AGAIN_AFTER", (60.0,))
+    monkeypatch.setattr("jobcu.pipeline.all_sources", lambda: [wd.WorkdaySource()])
+
+    challenge = "<html><title>Security Check</title><div class='captcha-box'>captcha</div></html>"
+    facets = [{"facetParameter": "locationCountry", "values": [
+        {"descriptor": "Germany", "id": "de-id", "count": 1}]}]
+
+    def handler(request):
+        host = request.url.host
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        if request.method == "GET":
+            return httpx.Response(200, json={"jobPostingInfo": {
+                "jobDescription": "<p>Design embedded electronics in Berlin.</p>",
+                "location": "Berlin, Germany"}})
+        if host.startswith("slow."):
+            return httpx.Response(429, text=challenge, headers={"cf-mitigated": "challenge"})
+        body = json.loads(request.content)
+        if not body["appliedFacets"]:
+            return httpx.Response(200, json={"total": 1, "facets": facets, "jobPostings": []})
+        return httpx.Response(200, json={"total": 1, "jobPostings": [{
+            "title": "Hardware Engineer (Fast)",
+            "externalPath": "/job/Berlin/Fast_1",
+            "locationsText": "Berlin, Germany",
+            "postedOn": "Posted Today",
+        }]})
+
+    def mock_client(run, settings):
+        return PoliteClient(
+            min_intervals={},
+            sleep=time.sleep,
+            should_stop=lambda: run.stop_requested,
+            on_wait=lambda host, seconds: search._source_wait_note(run, host, seconds),
+            transport=httpx.MockTransport(handler),
+        )
+
+    monkeypatch.setattr(search, "_polite_client", mock_client)
+    manager = search.SearchManager()
+    run = manager.start(SearchForm(location_text="Germany"))
+    deadline = time.monotonic() + 10.0
+    stopped_on_wait = False
+    while time.monotonic() < deadline:
+        snap = manager.current.snapshot() if manager.current else None
+        sources = next((s for s in (snap or {}).get("steps", []) if s["id"] == "sources"), None)
+        jobs = (snap or {}).get("result", {}).get("jobs")
+        if (snap and snap["status"] == "running" and jobs and jobs.get("preliminary")
+                and sources and sources["status"] == "running"):
+            assert manager.stop(run.id)
+            stopped_on_wait = True
+            break
+        time.sleep(0.05)
+    result = wait_until_done(manager)
+    assert stopped_on_wait
+    assert result["status"] == "stopped"
+    sources_step = next(s for s in result["steps"] if s["id"] == "sources")
+    assert sources_step["status"] == "done"
+    assert "Waiting to retry refused sites" not in sources_step["detail"]
+    assert search.STOPPED_WITH_RESULTS_NOTE in result["notes"]
+    assert search.STOPPING_NOTE not in result["notes"]
+    assert [c["company"] for c in result["result"]["jobs"]["cards"]] == ["FastCo"]
+    assert not result["result"]["jobs"].get("preliminary")
+
+
 def test_orphaned_running_searches_are_closed_on_startup_and_before_starting_a_new_search(ready):
     from jobcu import db
 
