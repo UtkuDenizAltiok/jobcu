@@ -20,7 +20,8 @@ class RequirementCheck(BaseModel):
     requirement: str = Field(description="Short English name of the mandatory requirement")
     ad_words: str = Field(description="Exact short quote stating the requirement")
     profile_words: str = Field(description=(
-        "Exact relevant quote from the profile or the person's own documents, or empty if unknown"))
+        "Exact relevant quote from the profile or the person's own documents; required for met "
+        "and not_met, empty when unclear"))
     status: Literal["met", "not_met", "unclear"]
     explanation: str = Field(default="", description=(
         "For unclear or not_met: what the profile and documents do show about it and what is "
@@ -46,7 +47,9 @@ When a check \
 is unclear or not_met, explanation says in a few words what the documents do \
 show and what is missing (e.g. "C++ is on the CV and used at work; the expert level asked isn't \
 shown"), so the person never reads a skill they have as missing. Use not_met only when the \
-requirement and a conflicting profile fact are explicit; missing information is unclear. A \
+requirement and an explicit conflicting fact in the profile or documents are both quoted; when \
+the requirement is simply not mentioned in the documents, use status unclear with empty \
+profile_words and a short explanation. A \
 completed qualification is not current student enrolment. A desirable qualification is not \
 mandatory; either/or qualifications need only one qualifying alternative. Empty list only when no \
 ordinary mandatory requirements are stated. If the ad is incomplete, unseen requirements remain \
@@ -339,8 +342,16 @@ def _unknown_note(check: dict) -> str:
         "profile_quote_unverified": "the supporting profile wording could not be verified",
         "conflicting_comparisons": "the returned comparisons disagreed",
     }
-    reason = "; ".join(details[i] for i in check.get("grounding_issues", []) if i in details)
-    reason = reason or check.get("explanation", "")
+    issues = list(check.get("grounding_issues", []))
+    explanation = (check.get("explanation") or "").strip()
+    # When a model proposed met/not_met with no profile quote (because the documents don't
+    # mention the requirement) and gave a plain explanation, show that explanation rather than
+    # blaming an unverified quote. Non-empty unverified quotes still show the quote warning.
+    if (issues == ["profile_quote_unverified"]
+            and not _plain(check.get("profile_words", "")) and explanation):
+        reason = explanation
+    else:
+        reason = "; ".join(details[i] for i in issues if i in details) or explanation
     retry = "; ".join(details[i] for i in check.get("last_retry", {}).get("grounding_issues", [])
                       if i in details)
     if retry:
