@@ -85,9 +85,16 @@ _REFERENCE_NUMBERS = re.compile(r"\b\d{3,}\b")
 # Leading numeric/alphanumeric entity code some job boards prepend ("6164 Acme Diagnostics",
 # "517z Example Health"): matched only inside the evidence-backed company-variant join.
 _LEADING_COMPANY_CODE = re.compile(r"^\d{3,}[a-z]?$")
+# Career-portal subdomain prefixes some feeds emit as the company name ("career-acme",
+# "aktuelle-jobs-acme", "ausbildung-acme"): matched only inside the evidence-backed join below.
+_CAREER_PREFIX_WORDS = frozenset({
+    "aktuelle", "ausbildung", "bewerbung", "career", "careers", "job", "jobs", "karriere",
+    "recruiting", "stellen", "vacancies",
+})
 _AD_PREFIX = re.compile(r"^(?:wir\s+suchen|gesucht|we\s+are\s+hiring|wanted)\s*:?\s+", re.I)
 _AD_SUFFIX = re.compile(
-    r"(?:\.\s+job\s+in\s+\S.*|\s+(?:gesucht|wanted)\s*[!.]?)$", re.I
+    r"(?:\.\s+job\s+in\s+\S.*|\s*[-–—]\s*in\s+\d+\s+minuten\b.*|\s+(?:gesucht|wanted)\s*[!.]?)$",
+    re.I,
 )
 
 
@@ -115,6 +122,7 @@ _CITY_ALIASES = {
     "lisboa": "lisbon", "praha": "prague", "warszawa": "warsaw", "roma": "rome",
     "milano": "milan", "kobenhavn": "copenhagen", "goteborg": "gothenburg",
     "den haag": "the hague", "hannover": "hanover", "frankfurt am main": "frankfurt",
+    "lunenburg": "luneburg", "lueneburg": "luneburg", "brunswick": "braunschweig",
     "baile atha cliath": "dublin", "corcaigh": "cork", "luimneach": "limerick",
     "gaillimh": "galway",
 }
@@ -153,6 +161,11 @@ def _strip_slashless_gender(title: str) -> str:
 def normal_title(title: str | None, *, legacy_dashes: bool = False) -> str:
     cleaned = _strip_slashless_gender(_GENDER_MARKERS.sub(" ", title or ""))
     return fold(cleaned, legacy_dashes=legacy_dashes)
+
+
+def _has_career_prefix(company: str | None) -> bool:
+    words = normal_company(company).split()
+    return len(words) > 1 and words[0] in _CAREER_PREFIX_WORDS
 
 
 def normal_city(location: str | None, *, legacy_dashes: bool = False) -> str:
@@ -228,6 +241,7 @@ class JobGroup:
             key=lambda c: (
                 SOURCE_KIND_RANK.get(self.source_kinds.get(c.source, "aggregator"), 3),
                 not c.description_is_complete,
+                _has_career_prefix(c.company),
             ),
         )
 
@@ -375,9 +389,18 @@ def group_duplicates(jobs: list[FoundJob], source_kinds: dict[str, str]) -> list
 
     # One ad can carry a parent name on one site and a division, branch or legal name on
     # another ("Cirrus" and "Cirrus Logic", "Akkodis" and "Akkodis Germany Tech Experts": eight
-    # pairs of cards in one search). A shared start of the name alone proves nothing: require the
-    # same role and place and matching ad text, preserving employer requisition and
-    # complete-text guards.
+    # pairs of cards in one search), or a career-portal subdomain prefix ("aktuelle-jobs-acme",
+    # "ausbildung-acme"). A shared start of the name alone proves nothing: require the same role
+    # and place and matching ad text, preserving employer requisition and complete-text guards.
+    career_roots: dict[str, list[int]] = {}
+    for company, members in by_company.items():
+        words = company.split()
+        stripped = words
+        while len(stripped) > 1 and stripped[0] in _CAREER_PREFIX_WORDS:
+            stripped = stripped[1:]
+        if len(stripped) < len(words):
+            for end in range(1, len(stripped) + 1):
+                career_roots.setdefault(" ".join(stripped[:end]), []).extend(members)
     for company, members in by_company.items():
         words = company.split()
         parents = [" ".join(words[:end]) for end in range(1, len(words))]
@@ -386,8 +409,16 @@ def group_duplicates(jobs: list[FoundJob], source_kinds: dict[str, str]) -> list
             # ("6164 Acme Diagnostics" -> "acme diagnostics" / "acme"), still requiring the
             # same place, title and ad text below.
             parents.extend(" ".join(words[1:end]) for end in range(2, len(words) + 1))
+        stripped = words
+        while len(stripped) > 1 and stripped[0] in _CAREER_PREFIX_WORDS:
+            stripped = stripped[1:]
+        if len(stripped) < len(words):
+            parents.extend(" ".join(stripped[:end]) for end in range(1, len(stripped) + 1))
         for parent_name in dict.fromkeys(parents):
-            parent_members = by_company.get(parent_name, [])
+            parent_members = [
+                *by_company.get(parent_name, []),
+                *career_roots.get(parent_name, []),
+            ]
             for a in members:
                 for b in parent_members:
                     if (find(a) != find(b)

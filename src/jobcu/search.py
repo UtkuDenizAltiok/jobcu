@@ -1437,8 +1437,20 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
     # A job whose town was found only now and meets the conditions is a match, no longer waiting.
     location_pending = {i for i in location_pending if i in set(candidates)
                         and pipeline.unchecked_location_conditions(groups[i], plan)}
-    seen_again.update(_shown_before_in_found_town(groups, job_pool, candidates, started_at,
-                                                  form.posted_within_hours))
+    # A town resolved online can show that two cards are copies of the same vacancy (for example
+    # one board using an unrecognised foreign city spelling while another used the local name).
+    joined_web = (
+        _join_same_jobs(groups, job_pool, candidates, plan, points_before_details)
+        if placed else {}
+    )
+    if joined_web:
+        candidates = [i for i in candidates if i not in joined_web]
+        location_pending = {i for i in location_pending if i in set(candidates)
+                            and pipeline.unchecked_location_conditions(groups[i], plan)}
+    seen_again.update(_shown_before_in_found_town(
+        groups, job_pool, candidates, started_at, form.posted_within_hours,
+        joined=set(joined_web.values()),
+    ))
     candidates = [i for i in candidates if i not in seen_again]
     found_online = []
     if need_town:
@@ -2219,6 +2231,10 @@ def _join_same_jobs(groups, job_pool, indexes, plan, points) -> dict[int, int]:
             copy for copy in groups[duplicate].copies
             if not copy.source_job_id or (copy.source, copy.source_job_id) not in seen)
         job_pool.jobs[duplicate].same_as = kept
+        if not groups[kept].link_from_web and groups[duplicate].link_from_web:
+            groups[kept].link_from_web = groups[duplicate].link_from_web
+        if not groups[kept].place_from_web and groups[duplicate].place_from_web:
+            groups[kept].place_from_web = groups[duplicate].place_from_web
         if job_pool.jobs[kept].reposted_first_seen is None:
             job_pool.jobs[kept].reposted_first_seen = job_pool.jobs[duplicate].reposted_first_seen
     for kept, key in keys.items():
