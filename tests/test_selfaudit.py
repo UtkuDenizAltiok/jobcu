@@ -118,6 +118,45 @@ def test_waiting_card_spike_catches_sharp_jump_against_healthy_baseline():
     assert selfaudit.check_anomalies(current, []) == []
 
 
+def test_waiting_card_spike_ignores_low_scoring_townless_ads_skipped_from_online_lookup():
+    prev = [_jobs_result(cards=_varied_cards(27), location_unchecked=_varied_cards(2))]
+    townless_low = [
+        {
+            **_card(score=35 + (i % 10), role=15 + (i % 10), seniority=10 + (i % 5)),
+            "location_checks": [
+                {"label": "In Fictional Country", "status": "verified"},
+                {"label": "Board A doesn't say which town this job is in, nor does its text, "
+                          "so your condition about places couldn't be checked",
+                 "status": "unclear"},
+            ],
+        }
+        for i in range(25)
+    ]
+    # 25 low-scoring town-less ads + 2 high-scoring waiting: healthy search, no false alarm.
+    healthy = _jobs_result(cards=_varied_cards(25),
+                           location_unchecked=[*townless_low, *_varied_cards(2)])
+    assert selfaudit.check_anomalies(healthy, prev) == []
+
+    # High-scoring (>= 50) town-less cards that failed online lookup still trigger the spike.
+    high_townless = [{**card, "score": 65} for card in townless_low[:18]]
+    broken_online = _jobs_result(cards=_varied_cards(20), location_unchecked=high_townless)
+    notes = selfaudit.check_anomalies(broken_online, prev)
+    assert len(notes) == 1 and "18 of 38 jobs (47%)" in notes[0]
+
+    # Low-scoring cards waiting due to a broken travel/condition check (not missing town) still
+    # trigger the spike.
+    broken_travel = [
+        {
+            **_card(score=35 + (i % 10), role=15 + (i % 10), seniority=10 + (i % 5)),
+            "location_checks": [{"label": "Travel time couldn't be checked", "status": "unclear"}],
+        }
+        for i in range(18)
+    ]
+    notes = selfaudit.check_anomalies(
+        _jobs_result(cards=_varied_cards(20), location_unchecked=broken_travel), prev)
+    assert len(notes) == 1 and "18 of 38 jobs (47%)" in notes[0]
+
+
 def test_constant_score_part_catches_flat_role_and_history_backed_language_flattening():
     # Flat role_and_skills is always flagged once >= 20 cards are scored.
     flat_role = _jobs_result(cards=_varied_cards(25, flat_part="role_and_skills"))
