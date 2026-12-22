@@ -672,3 +672,36 @@ def test_merge_drops_unverified_summary_checks_once_online_reading_supplies_grou
     assert "Unverified summary guess" not in names
     assert "Active licence" in names  # grounded earlier blockers are never erased
     assert "Ward care" in names
+
+
+def test_empty_profile_quote_downgrade_shows_clear_explanation_while_invented_quote_warns():
+    # Model proposes not_met with empty profile_words because the certificate isn't in the CV,
+    # alongside a clear plain-English explanation: still downgraded to unclear (no 55 blocker),
+    # and the user sees the explanation instead of a confusing unverified-quote message.
+    absent = requirements.RequirementCheck(
+        requirement="Clinical safety certificate",
+        ad_words="must hold active professional registration",
+        profile_words="",
+        status="not_met",
+        explanation="No clinical safety certificate is mentioned in the documents.",
+    )
+    result = score([absent], hard=14)
+    stored = result["evidence"]["requirement_checks"][0]
+    assert stored["status"] == "unclear"
+    assert stored["grounding_issues"] == ["profile_quote_unverified"]
+    assert result["limits"] == []
+    assert result["notes"] == [
+        "Clinical safety certificate: could not be confirmed — "
+        "No clinical safety certificate is mentioned in the documents."
+    ]
+
+    # When profile_words IS non-empty and invented, keep the unverified-quote warning even if
+    # an explanation was also provided.
+    invented = absent.model_copy(update={"profile_words": "Applicant lacks any certificate"})
+    warned = score([invented], hard=14)
+    assert "the supporting profile wording could not be verified" in warned["notes"][0]
+
+    # When profile_words is empty AND explanation is empty, keep the unverified-quote warning.
+    bare = absent.model_copy(update={"explanation": ""})
+    bare_result = score([bare], hard=14)
+    assert "the supporting profile wording could not be verified" in bare_result["notes"][0]
