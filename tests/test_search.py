@@ -2734,3 +2734,46 @@ def test_preliminary_results_show_while_waiting_for_late_retry_and_preserve_sour
     assert all(c["job_id"] > 0 and c["is_new"] for c in final_jobs["cards"])
     sources_detail = next(s["detail"] for s in result["steps"] if s["id"] == "sources")
     assert "(Company career sites (Workday))" not in sources_detail
+
+
+def test_orphaned_running_searches_are_closed_on_startup_and_before_starting_a_new_search(ready):
+    from jobcu import db
+
+    with db.connect(write=True) as conn:
+        orphan_startup = conn.execute(
+            "INSERT INTO searches (status, form_json) VALUES ('running', '{}')"
+        ).lastrowid
+        finished_id = conn.execute(
+            "INSERT INTO searches (status, form_json, finished_at) "
+            "VALUES ('finished', '{}', '2026-12-01T10:00:00+00:00')"
+        ).lastrowid
+
+    manager = search.SearchManager()
+    manager.continue_waiting_search()
+    with db.connect() as conn:
+        orphan_row = conn.execute(
+            "SELECT status, finished_at FROM searches WHERE id = ?", (orphan_startup,)
+        ).fetchone()
+        finished_row = conn.execute(
+            "SELECT status, finished_at FROM searches WHERE id = ?", (finished_id,)
+        ).fetchone()
+    assert orphan_row["status"] == "stopped" and orphan_row["finished_at"] is not None
+    assert finished_row["status"] == "finished"
+    assert finished_row["finished_at"] == "2026-12-01T10:00:00+00:00"
+
+    # A stale 'running' row left even without calling startup cleanup is closed when start() runs.
+    with db.connect(write=True) as conn:
+        orphan_start = conn.execute(
+            "INSERT INTO searches (status, form_json) VALUES ('running', '{}')"
+        ).lastrowid
+    started_run = manager.start(SearchForm(location_text="Germany"))
+    wait_until_done(manager)
+    with db.connect() as conn:
+        stale_row = conn.execute(
+            "SELECT status, finished_at FROM searches WHERE id = ?", (orphan_start,)
+        ).fetchone()
+        new_row = conn.execute(
+            "SELECT status FROM searches WHERE id = ?", (started_run.id,)
+        ).fetchone()
+    assert stale_row["status"] == "stopped" and stale_row["finished_at"] is not None
+    assert new_row["status"] == "finished"
