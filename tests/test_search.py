@@ -2613,6 +2613,30 @@ def test_travel_entries_stay_valid_when_employer_copy_or_join_switches_main_key(
     assert travel.job_key(g1) == "jobboard:w2"
     assert travel.answer(cond, g1) == "yes"
 
+    # Case 2b: _join_same_jobs after online town lookup carries link_from_web & place_from_web.
+    long_ad = " ".join(
+        f"Step {n} prepares seasonal menu dish {n} and inspects bakery ovens every morning."
+        for n in range(1, 10)
+    )
+    c_local = FoundJob(source="board", source_job_id="p1", url="https://board.example/p1",
+                       title="Head Chef", company="Fictional Bakery", location_text="Lüneburg",
+                       country="DE", description=long_ad, description_is_complete=True)
+    c_vague = FoundJob(source="jobboard", source_job_id="p2", url="https://jb.example/p2",
+                       title="Head Chef", company="Fictional Bakery",
+                       location_text="Unknown District, Germany", country="DE",
+                       description=long_ad, description_is_complete=True)
+    g_local = dedupe.JobGroup(copies=[c_local], source_kinds=kinds)
+    g_vague = dedupe.JobGroup(copies=[c_vague], source_kinds=kinds,
+                              place_from_web=["Lüneburg"],
+                              link_from_web="https://bakery.example/jobs/head-chef")
+    jp2 = pool.Pool(1, [pool.PoolJob(g_local, scored={"score": 78}),
+                        pool.PoolJob(g_vague, scored={"score": 78})], {})
+    joined2 = search._join_same_jobs([g_local, g_vague], jp2, [0, 1], plan,
+                                     {0: travel.job_point(g_local), 1: travel.job_point(g_vague)})
+    assert joined2 == {1: 0}
+    assert g_local.link_from_web == "https://bakery.example/jobs/head-chef"
+    assert g_local.place_from_web == ["Lüneburg"]
+
     # Case 3: card_place picks a copy naming a town when main only says the country.
     bare = FoundJob(source="board", source_job_id="u1", url="https://board.example/u1",
                     title="Teacher", company="Fictional School", location_text="UK", country="GB")

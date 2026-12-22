@@ -651,3 +651,47 @@ def test_a_leading_company_code_joins_the_same_ad_without_merging_different_ads(
     # Real numeric company names keep their numbers in normal_company().
     assert normal_company("50Hertz Transmission GmbH") == "50hertz transmission"
     assert normal_company("3M Deutschland GmbH") == "3m"
+
+
+def test_career_subdomain_prefixes_promo_suffixes_and_exonyms_merge_matching_ads():
+    full = " ".join(
+        f"Duty {n} covers designing, validating and documenting laboratory instrument stage {n} "
+        f"for series manufacturing release."
+        for n in range(1, 10)
+    )
+    # 1. Career-portal subdomain company names join the real employer when ad text & place match.
+    a = job("freehire", "1", company="aktuelle-jobs-northwind", title="Ward Nurse (m/w/d)",
+            city="Düsseldorf, DE", description=full, description_is_complete=True)
+    b = job("freehire", "2", company="ausbildung-northwind", title="Ward Nurse (m/w/d)",
+            city="Düsseldorf, DE", description=full, description_is_complete=True)
+    c = job("freehire", "3", company="Northwind Medical Systems GmbH", title="Ward Nurse (m/w/d)",
+            city="Düsseldorf, DE", description=full, description_is_complete=True)
+    merged = group_duplicates([a, b, c], KINDS)
+    assert len(merged) == 1
+    assert merged[0].main.company == "Northwind Medical Systems GmbH"
+    # Different ad text with a career prefix stays separate.
+    other = job("freehire", "4", company="aktuelle-jobs-northwind", title="Ward Nurse (m/w/d)",
+                city="Düsseldorf, DE",
+                description=" ".join(
+                    f"Kitchen shift {n} prepares seasonal pastry course {n} for hotel guests."
+                    for n in range(1, 10)
+                ),
+                description_is_complete=True)
+    assert len(group_duplicates([c, other], KINDS)) == 2
+
+    # 2. German quick-apply promotional title suffix joins identical Adzuna copies.
+    plain = job("adzuna", "5", company="Example Works GmbH",
+                title="Pastry Chef (m/w/d)", city="Deutschland",
+                description=full[:460], description_is_complete=False)
+    promo = job("adzuna", "6", company="Example Works GmbH",
+                title="Pastry Chef (m/w/d) - In 3 Minuten erfolgreich bewerben",
+                city="Deutschland", description=full[:460], description_is_complete=False)
+    assert len(group_duplicates([plain, promo], KINDS)) == 1
+
+    # 3. English city exonym ("Lunenburg") matches local spelling ("Lüneburg").
+    local = job("jsearch", "7", company="Example Staffing GmbH", title="Primary Teacher (ID: 445)",
+                city="Lüneburg", description=full, description_is_complete=True)
+    exonym = job("freehire", "8", company="Example Staffing GmbH",
+                 title="Primary Teacher (ID: 445)", city="Lunenburg, Lower Saxony, Germany",
+                 description=full, description_is_complete=True)
+    assert len(group_duplicates([local, exonym], KINDS)) == 1
