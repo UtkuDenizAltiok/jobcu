@@ -20,17 +20,28 @@ UK_VISITORS_ONLY_PAGES = frozenset({"learn4good.com"})
 WEB_SEARCH = "https://www.google.com/search"
 COMPANY_SITE = "Company website"
 REDIRECT_FIELDS = frozenset({"url", "redirect", "redirect_url", "target", "destination", "to"})
-# beBee and ITJobsWatch list other sites' ads (search 18's found posting for an agency's job was
-# a beBee copy naming another agency; a later search's found posting was an ITJobsWatch copy).
-REPEATS_ADS = frozenset({"adzuna", "arbeitsagentur", "bebee", "itjobswatch", "jobleads", "jooble",
-                         "learn4good", "talent", "trabajo"})
+# Sites that repeat other sites' ads: matched by unambiguous brand label across country TLDs
+# (REPEATS_ADS) or exact registered domain (REPEATS_ADS_DOMAINS) to avoid company-name collisions.
+REPEATS_ADS = frozenset({
+    "adzuna", "arbeitsagentur", "bebee", "careerjet", "itjobswatch", "jobleads", "joblift",
+    "jobrapido", "jobted", "jooble", "jora", "learn4good", "metajob", "neuvoo", "simplyhired",
+    "talent", "trabajo", "whatjobs",
+})
+REPEATS_ADS_DOMAINS = frozenset({"kimeta.de", "misujob.com", "usemimi.com"})
 # Job sites a person applies through, or that show others' ads: a job whose links are all on them
 # has no direct link to the employer yet, so a good one has the employer's posting looked up
 # (livepostings.py). Search 18's best jobs had only Adzuna, Arbeitsagentur and trabajo links: one
 # ended on CV-Library, one on a blank page.
 MIDDLEMEN = REPEATS_ADS | frozenset({
-    "arbeitnow", "cv-library", "glassdoor", "indeed", "linkedin", "monster", "reed", "stepstone",
-    "totaljobs", "xing", "ziprecruiter"})
+    "arbeitnow", "cv-library", "efinancialcareers", "glassdoor", "indeed", "linkedin", "monster",
+    "reed", "stepstone", "totaljobs", "wellfound", "xing", "ziprecruiter",
+})
+MIDDLEMAN_DOMAINS = REPEATS_ADS_DOMAINS | frozenset({
+    "cwjobs.co.uk", "get-in-engineering.de", "get-in-it.de", "intermediair.nl", "irishjobs.ie",
+    "jobs.ie", "magnet.me", "meinestadt.de", "nationalevacaturebank.nl", "remotely.de",
+    "startup.jobs", "stellenanzeigen.de", "technojobs.co.uk", "welcometothejungle.com",
+    "workwise.io",
+})
 FOUND_EMPLOYER = "Employer's site, found online"
 EXCLUSION_REASON = "CV-Library application route, with no other saved link"
 REPORTED_EXCLUSION_REASON = "Application link marked unusable, with no other saved link"
@@ -204,9 +215,15 @@ def _host(url: str | None) -> str:
         return ""
 
 
+def _host_matches(host: str, domains: frozenset[str]) -> bool:
+    return bool(host) and any(host == domain or host.endswith("." + domain)
+                              for domain in domains)
+
+
 def middleman(url: str | None) -> bool:
     """A job site's page rather than the employer's: the person applies on it or is passed on."""
-    return bool(set(_host(url).split(".")) & MIDDLEMEN)
+    host = _host(url)
+    return bool(set(host.split(".")) & MIDDLEMEN) or _host_matches(host, MIDDLEMAN_DOMAINS)
 
 
 def application_system(url: str | None) -> bool:
@@ -218,11 +235,8 @@ def application_system(url: str | None) -> bool:
 
 def repeats_ads(url: str | None) -> bool:
     """A site that shows other sites' ads: another saved link comes first, nearer the original."""
-    try:
-        host = (urlsplit(url or "").hostname or "").lower().rstrip(".")
-    except ValueError:
-        return False
-    return bool(set(host.split(".")) & REPEATS_ADS)
+    host = _host(url)
+    return bool(set(host.split(".")) & REPEATS_ADS) or _host_matches(host, REPEATS_ADS_DOMAINS)
 
 
 def _copy_urls(copy):

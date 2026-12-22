@@ -375,10 +375,17 @@ def _keep_answer(group, index: int, answer: OnlineJob | None, looked_up: LookedU
         looked_up.towns_found += bool(towns)
         if found and not towns:
             group.found_elsewhere = found_elsewhere(group, answer)
-    if found and answer._grounded_posting_url and group.link_from_web is None:
+    if found and answer._grounded_posting_url and not group.link_from_web:
         # Reuse a confirmed open posting URL found during full-ad research so livepostings.py
         # does not run a second web search for the exact same vacancy.
         group.link_from_web = answer._grounded_posting_url
+    elif (answer is not None and not found and group.link_from_web is None
+          and livepostings._employer_page_wanted(group)):
+        # Full-ad research already searched the web for this vacancy and did not find it open;
+        # its saved job-site link still works, so a second search just for an employer page
+        # repeats the same miss. UK-only links (Learn4Good) still get looked up because their
+        # saved link cannot take applications from abroad.
+        group.link_from_web = ""
     if found:
         looked_up.requirements[index] = Requirements(
             answer.languages_asked, answer.years_required, blockers={
@@ -465,8 +472,8 @@ def _look_up(client: AIClient, lines: list[str], jobs: int,
         OnlineAnswer,
         step="job_places",
         system=STRUCTURE_SYSTEM,
-        prompt=f"The person: {person}\n\n"
-        "Jobs (ID | title | company | country | original URL | start of the ad):\n"
+        prompt_prefix=f"The person: {person}\n\n",
+        prompt="Jobs (ID | title | company | country | original URL | start of the ad):\n"
         + "\n".join(lines)
         + f"\n\nResearch notes:\n{reply.text}",
         max_output_tokens=1200 * jobs + 500,

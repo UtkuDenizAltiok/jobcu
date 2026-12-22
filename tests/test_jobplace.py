@@ -548,3 +548,75 @@ def test_a_job_with_several_known_workplaces_does_not_need_town_lookup():
     group = _listed("DE", "Deutschland")
     group.place_from_text = ["Munich", "Berlin"]
     assert not jobplace.needs_looking_up(group)
+
+
+def test_unfound_board_job_is_not_researched_a_second_time_for_employer_posting():
+    from jobcu import livepostings
+
+    adzuna_url = "https://www.adzuna.de/details/555"
+    uk_only_url = "https://www.learn4good.com/jobs/luton/uk/engineering/555/e/"
+    board = group_duplicates(
+        [FoundJob(source="adzuna", source_job_id="555", url=adzuna_url,
+                  title="Registered Nurse", company="North Clinic",
+                  location_text="Deutschland", country="DE", posted_at=NOW,
+                  description="Short summary.")],
+        {"adzuna": "aggregator"},
+    )[0]
+    uk_only = group_duplicates(
+        [FoundJob(source="jsearch", source_job_id="556", url=uk_only_url,
+                  title="Registered Nurse", company="North Clinic",
+                  location_text="Luton, UK", country="GB", posted_at=NOW,
+                  description="Short summary.")],
+        {"jsearch": "aggregator"},
+    )[0]
+    missed_board = group_duplicates(
+        [FoundJob(source="adzuna", source_job_id="557", url="https://www.adzuna.de/details/557",
+                  title="Registered Nurse", company="North Clinic",
+                  location_text="Deutschland", country="DE", posted_at=NOW,
+                  description="Short summary.")],
+        {"adzuna": "aggregator"},
+    )[0]
+    not_found_0 = {**online("J0", []), "found": False}
+    not_found_1 = {**online("J1", []), "found": False}
+    researcher = Researcher(
+        ["JOB J0\nNot found.\nJOB J1\nNot found.\nJOB J2\nNo notes."],
+        [[not_found_0, not_found_1]],
+    )
+    jobplace.find_online(researcher, [board, uk_only, missed_board], [0, 1, 2])
+    # Already searched and unfound with a working job-site link: livepostings skips it.
+    assert board.link_from_web == ""
+    assert not livepostings.needs_posting(board, {"score": 82})
+    # UK-only Learn4Good link still needs livepostings because its saved link is unusable abroad.
+    assert uk_only.link_from_web is None
+    assert livepostings.needs_posting(uk_only, {"score": 82})
+    # Missing structured answer (answer is None): livepostings may still check it.
+    assert missed_board.link_from_web is None
+    assert livepostings.needs_posting(missed_board, {"score": 82})
+
+
+def test_jobplace_structuring_passes_person_as_cacheable_prompt_prefix():
+    from jobcu.profile import Profile
+
+    seen = []
+
+    class RecordingResearcher(Researcher):
+        def generate(self, output, **request):
+            seen.append(request)
+            return super().generate(output, **request)
+
+    researcher = RecordingResearcher(["JOB J0\nMunich."], [[online("J0", ["Munich"])]])
+    profile = Profile.model_validate({
+        "summary": "Pediatric nurse with three years of ward experience.",
+        "current_or_last_role": "Nurse", "field": "Nursing", "skills": ["Ward care"],
+        "technical_areas": [], "years_full_time_experience": 3,
+        "years_student_or_part_time_experience": 0, "experience_note": "Three years of ward work.",
+        "seniority": "mid", "education": [], "languages": [],
+        "target_roles": ["Pediatric Nurse"], "target_fields": ["Healthcare"],
+        "preferences": [], "work_mode_preference": "not_stated",
+        "dealbreakers": [], "work_authorisation": None, "ignored_as_application_specific": [],
+    })
+    jobplace.find_online(researcher, jobs(("Deutschland", "DE")), [0], profile=profile)
+    assert len(seen) == 1
+    assert seen[0]["prompt_prefix"].startswith("The person: ")
+    assert "Pediatric nurse" in seen[0]["prompt_prefix"]
+    assert "The person:" not in seen[0]["prompt"]

@@ -93,6 +93,8 @@ _BOARDS = {
 }
 APPLICATION_SYSTEMS = (
     "myworkdayjobs.com",
+    "myworkday.com",
+    "myworkdaysite.com",
     "greenhouse.io",
     "lever.co",
     "personio.de",
@@ -105,6 +107,18 @@ APPLICATION_SYSTEMS = (
     "softgarden.io",
     "successfactors.eu",
     "successfactors.com",
+    "jobs.hr.cloud.sap",
+    "dvinci-hr.com",
+    "eightfold.ai",
+    "oraclecloud.com",
+    "icims.com",
+    "avature.net",
+    "bamboohr.com",
+    "breezy.hr",
+    "dayforcehcm.com",
+    "jobvite.com",
+    "pinpointhq.com",
+    "taleo.net",
 )
 
 

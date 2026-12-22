@@ -405,3 +405,28 @@ def test_posting_look_ups_use_search_only_everyday_effort_and_parallel_batches_a
     assert groups[0].link_from_web == CAREERS.format(0)
     assert groups[5].link_from_web == CAREERS.format(5)
     assert groups[10].link_from_web == CAREERS.format(10)
+
+
+@pytest.mark.parametrize("url", [
+    "https://app.usemimi.com/jobs/fictional-1",
+    "https://de.jobted.com/job/fictional-2",
+    "https://magnet.me/en/jobs/fictional-3",
+    "https://www.get-in-it.de/jobsuche/p12345",
+    "https://remotely.de/jobs/fictional-4",
+    "https://startup.jobs/fictional-5",
+    "https://www.efinancialcareers.co.uk/jobs-fictional-6",
+])
+def test_employer_posting_lookup_rejects_aggregators_and_job_boards(url):
+    reply = ResearchReply("notes", [Source(url)], Usage(10, 5, web_searches=1))
+    assert not livepostings.usable(url, reply, board_group(0, ADZUNA.format(0)))
+
+
+def test_hosted_ats_links_do_not_trigger_employer_posting_lookup():
+    good = {"score": 82}
+    for ats in (
+        "https://acme.dvinci-hr.com/en/jobs/42/role",
+        "https://acme.eightfold.ai/careers/job/43",
+        "https://fa-acme.fa.em2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX/job/44",
+        "https://careers-acme.icims.com/jobs/45/role/job",
+    ):
+        assert not livepostings.needs_posting(board_group(1, ADZUNA.format(1), ats), good)
