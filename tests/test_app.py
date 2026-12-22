@@ -70,5 +70,6 @@ def test_every_element_the_page_script_looks_up_is_on_the_page():
     script = (WEB_DIR / "app.js").read_text(encoding="utf-8")
     page = (WEB_DIR / "index.html").read_text(encoding="utf-8")
     ids = set(re.findall(r'\$\("([\w-]+)"\)', script))
-    assert {"location-unchecked-hint", "location-unchecked-jump"} <= ids
+    assert {"location-unchecked-hint", "location-unchecked-jump", "search-notes-box"} <= ids
     assert sorted(i for i in ids if f'id="{i}"' not in page) == []
+    assert "Notes from this search" in page

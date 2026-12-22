@@ -979,7 +979,9 @@ function showSearch(search) {
       ),
     ),
   );
-  $("search-notes").replaceChildren(...search.notes.map((note) => el("li", { text: note })));
+  const searchNotes = search.notes || [];
+  $("search-notes-box").hidden = !searchNotes.length;
+  $("search-notes").replaceChildren(...searchNotes.map((note) => el("li", { text: note })));
   const manage = search.manage_usage;
   $("plan-limit").hidden = !manage;
   if (manage) {
