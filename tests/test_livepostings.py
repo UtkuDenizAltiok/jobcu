@@ -99,14 +99,18 @@ def test_a_job_s_own_or_uk_visitors_only_pages_are_never_its_open_posting():
 def test_a_site_that_only_repeats_other_sites_ads_is_never_the_open_posting():
     # Search 17's one find was a JobLeads page: it refuses Jobcu and shows the employer only to
     # paying members, no nearer the employer than the link the job had.
-    groups = [group(0), group(1), group(2)]
-    pages = ["https://www.jobleads.com/uk/job/hardware-engineer--luton--e1", "https://bebee.com/gb"
-             "/jobs/embedded-software-engineer--fj-123", CAREERS.format(2)]
+    groups = [group(0), group(1), group(2), group(3)]
+    pages = [
+        "https://www.jobleads.com/uk/job/hardware-engineer--luton--e1",
+        "https://bebee.com/gb/jobs/embedded-software-engineer--fj-123",
+        "https://www.itjobswatch.co.uk/jv/ExampleAgency/Fictional-Role-UK-123",
+        CAREERS.format(3),
+    ]
     client = Researcher(
-        [("\n".join(f"JOB J{n} {page}" for n, page in enumerate(pages)), pages, 3)],
+        [("\n".join(f"JOB J{n} {page}" for n, page in enumerate(pages)), pages, 4)],
         [[{"id": f"J{n}", "url": page} for n, page in enumerate(pages)]])
-    assert livepostings.find_postings(client, groups, [0, 1, 2]) == 1
-    assert [g.link_from_web for g in groups] == ["", "", CAREERS.format(2)]
+    assert livepostings.find_postings(client, groups, [0, 1, 2, 3]) == 1
+    assert [g.link_from_web for g in groups] == ["", "", "", CAREERS.format(3)]
     assert "only lists other sites' ads" in livepostings.RESEARCH_SYSTEM
 
 

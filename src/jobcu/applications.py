@@ -20,10 +20,10 @@ UK_VISITORS_ONLY_PAGES = frozenset({"learn4good.com"})
 WEB_SEARCH = "https://www.google.com/search"
 COMPANY_SITE = "Company website"
 REDIRECT_FIELDS = frozenset({"url", "redirect", "redirect_url", "target", "destination", "to"})
-# beBee lists other sites' ads (search 18's found posting for an agency's firmware job was a beBee
-# copy naming another agency).
-REPEATS_ADS = frozenset({"adzuna", "arbeitsagentur", "bebee", "jobleads", "jooble", "learn4good",
-                         "talent", "trabajo"})
+# beBee and ITJobsWatch list other sites' ads (search 18's found posting for an agency's job was
+# a beBee copy naming another agency; a later search's found posting was an ITJobsWatch copy).
+REPEATS_ADS = frozenset({"adzuna", "arbeitsagentur", "bebee", "itjobswatch", "jobleads", "jooble",
+                         "learn4good", "talent", "trabajo"})
 # Job sites a person applies through, or that show others' ads: a job whose links are all on them
 # has no direct link to the employer yet, so a good one has the employer's posting looked up
 # (livepostings.py). Search 18's best jobs had only Adzuna, Arbeitsagentur and trabajo links: one
