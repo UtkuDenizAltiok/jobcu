@@ -337,14 +337,16 @@ function renderProfile(profile) {
   ];
 }
 
-const POSTED_WITHIN = { 6: "6 hours", 24: "24 hours", 72: "72 hours", 168: "1 week" };
+const POSTED_WITHIN = { 6: "6 hours", 24: "24 hours", 48: "48 hours", 72: "72 hours", 168: "1 week" };
 
 /** The choices made on the search screen, which are filters rather than part of the profile. */
 function renderSearchChoices(form) {
   const section = (title, ...content) =>
     el("section", { class: "profile-section" }, el("h3", { text: title }), ...content);
+  const postedWithin = POSTED_WITHIN[form.posted_within_hours]
+    || (form.posted_within_hours ? `${form.posted_within_hours} hours` : "");
   return [
-    section("Posted within", el("p", { text: POSTED_WITHIN[form.posted_within_hours] })),
+    section("Posted within", el("p", { text: postedWithin })),
     section(
       "Job types",
       el("p", { text: form.job_types.map((type) => JOB_TYPE_LABELS[type]).join(", ") }),
@@ -1092,7 +1094,9 @@ function pastSearchLabel(search, latest) {
   const when = Number.isNaN(started.getTime()) ? `Search ${search.id}` : started.toLocaleString(
     undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const hours = search.posted_within_hours;
-  const window = hours ? ` · jobs from the past ${hours === 24 ? "day" : `${hours} hours`}` : "";
+  const window = hours
+    ? ` · jobs from the past ${hours === 24 ? "day" : hours === 168 ? "week" : `${hours} hours`}`
+    : "";
   const ended = { running: " · running", stopped: " · stopped", failed: " · stopped by a problem" };
   return `${when}${window}${ended[search.status] || ""}${latest ? " (latest)" : ""}`;
 }

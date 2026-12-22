@@ -565,9 +565,10 @@ def test_adzuna_budget_shares_what_is_left_of_the_month():
         return share_of_month("adzuna", limits, hours=hours, most=100,
                               now=lambda: when).per_search
 
-    # 2,400 requests over the 24 planned searches: 100 each, and three parts for 72 hours
-    # (within today's own allowance of 240).
+    # 2,400 requests over the 24 planned searches: 100 each, two parts for 48 hours, and three
+    # parts for 72 hours (within today's own allowance of 240).
     assert on("2026-09-01") == 100
+    assert on("2026-09-01", hours=48) == 200
     assert on("2026-09-01", hours=72) == 240
     # Ten searches done with 1,400 used: the 1,000 left over the 14 still planned.
     assert on("2026-09-20", used_this_month=1400, done=10) == 71
@@ -747,3 +748,52 @@ def test_reed_and_the_bundesagentur_note_the_word_each_ad_came_back_for():
         JobQuery(["DE"], [], words, 24, NOW), agency))
     assert [job.source_job_id for job in found] == ["10001-9"]
     assert agency.words_found == {"10001-9": [["Hardwareentwickler"]]}
+
+
+def test_a_48_hour_window_scales_date_filters_pages_and_search_days():
+    from jobcu.sources import arbeitnow
+    from jobcu.sources.budget import search_days
+
+    assert [search_days(h) for h in (6, 24, 48, 72, 168)] == [0.25, 1.0, 2.0, 3.0, 7.0]
+
+    adzuna_days = []
+
+    def adzuna_answer(request):
+        adzuna_days.append(request.url.params["max_days_old"])
+        return httpx.Response(200, json={"count": 0, "results": []})
+
+    list(adzuna.AdzunaSource().search(
+        JobQuery(["DE"], [], [term("Nurse", "en")], 48, NOW), context(adzuna_answer, "adzuna")))
+    assert adzuna_days == ["2"]
+
+    ba_days = []
+
+    def ba_answer(request):
+        ba_days.append(request.url.params["veroeffentlichtseit"])
+        return httpx.Response(200, json={"maxErgebnisse": 0, "ergebnisliste": []})
+
+    http = PoliteClient(min_intervals={}, sleep=lambda s: None,
+                        transport=httpx.MockTransport(ba_answer),
+                        accepted_terms=frozenset({"bundesagentur"}))
+    ba_ctx = SourceContext(http, KeyStore(), SourceReport("bundesagentur", "BA"),
+                           lambda: False, lambda message: None)
+    list(bundesagentur.BundesagenturSource().search(
+        JobQuery(["DE"], [], [term("Pflegefachkraft", "de")], 48, NOW), ba_ctx))
+    assert ba_days == ["2"]
+
+    arbeitnow_pages = []
+    fresh_ts = int((NOW - timedelta(hours=30)).timestamp())
+
+    def arbeitnow_answer(request):
+        page = int(request.url.params["page"])
+        arbeitnow_pages.append(page)
+        return httpx.Response(200, json={"data": [{
+            "slug": f"nurse-{page}", "title": "Nurse", "company_name": "Clinic",
+            "location": "Berlin, Germany", "url": f"https://www.arbeitnow.com/jobs/nurse-{page}",
+            "created_at": fresh_ts, "description": "Hospital care.", "remote": False,
+        }]})
+
+    list(arbeitnow.ArbeitnowSource().search(
+        JobQuery(["DE"], [], [term("Nurse", "en")], 48, NOW),
+        context(arbeitnow_answer, "arbeitnow")))
+    assert arbeitnow_pages == [1, 2, 3, 4, 5, 6, 7, 8]

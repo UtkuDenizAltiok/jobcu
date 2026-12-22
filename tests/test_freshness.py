@@ -36,7 +36,15 @@ def test_unknown_dates_stay_unknown():
 
 
 def test_whole_days_cover_the_window():
-    assert [days_back(h) for h in (6, 24, 72, 168)] == [1, 1, 3, 7]
+    assert [days_back(h) for h in (6, 24, 48, 72, 168)] == [1, 1, 2, 3, 7]
+
+
+def test_a_48_hour_window_keeps_two_days_of_ads_and_drops_older_ones():
+    start = window_start(NOW, 48)
+    assert freshness(NOW - timedelta(hours=47), "exact", start) == "fresh"
+    assert freshness(NOW - timedelta(hours=49), "exact", start) == "too_old"
+    assert freshness(day_at_utc((NOW - timedelta(days=2)).date()), "day", start) == "fresh"
+    assert freshness(day_at_utc((NOW - timedelta(days=3)).date()), "day", start) == "too_old"
 
 
 def test_iso_dates_are_read_with_time_zones():

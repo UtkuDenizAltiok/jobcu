@@ -346,6 +346,10 @@ def test_a_paid_plan_goes_on_past_the_free_credits_with_a_share_per_search_day(s
     # Every query until its repeated continuation ends it, despite 900 used this month.
     assert jobs and len(requests) == 1 + 6
 
+    source48, ctx48, _ = setup(lambda r: page([item()], "next"), account=account)
+    list(source48.search(query(["DE", "IE", "GB"], hours=48), ctx48))
+    assert source48._remaining is None and source48._budget.limits.per_search == 120  # 2 days x 60
+
 
 @pytest.mark.parametrize("code", [301, 401, 402, 403, 429, 500, 503])
 def test_service_errors_are_specific_single_attempts_and_never_follow_redirects(setup, code):
@@ -414,7 +418,7 @@ def test_after_one_broken_connection_the_other_queries_still_bring_their_jobs(se
 
 
 @pytest.mark.parametrize(
-    "hours,window", [(6, "3days"), (24, "3days"), (72, "3days"), (168, "week")]
+    "hours,window", [(6, "3days"), (24, "3days"), (48, "3days"), (72, "3days"), (168, "week")]
 )
 def test_current_cursor_contract_and_conservative_date_window(setup, hours, window):
     def respond(request):

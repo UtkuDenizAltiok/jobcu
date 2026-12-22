@@ -127,7 +127,7 @@ searches all supported countries, which can take longer and use more AI.
 Next, choose **Posted within**. This is how recently an advertisement was posted:
 **24 hours** means the previous day and suits searching each day to apply early. New setups
 start with this choice; Jobcu remembers your saved selection. You can also choose 6 hours,
-72 hours (three days), or 1 week. This is the age of ads, not how long a search runs.
+48 hours (two days), 72 hours (three days), or 1 week. This is the age of ads, not how long a search runs.
 
 Under **Job types**, tick at least one type you would accept. For example, tick **Full-time
 permanent** for ongoing full-time work, or **Internship or working student** for those roles.

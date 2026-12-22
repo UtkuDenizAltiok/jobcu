@@ -81,8 +81,8 @@ part of what is left, so the last search of the month gets as much as the first:
 > a search's share = what is left this month × the days the search covers ÷ the search days
 > still planned this month
 
-A 24-hour search covers one day. A 72-hour search collects three days of ads, so it covers three
-days and gets three parts. Tell Jobcu how often you search under **Settings → Usage and limits →
+A 24-hour search covers one day. A 48-hour search collects two days of ads (two parts), and a
+72-hour search collects three days of ads (three parts). Tell Jobcu how often you search under **Settings → Usage and limits →
 Searches you plan a month**: 30 for a search every day. Left empty, Jobcu goes by your searches in
 the last two weeks.
 
@@ -90,12 +90,12 @@ the last two weeks.
 
 With 30 searches planned and nothing used yet, one search gets:
 
-| Free allowance | A month | One 24-hour search | One 72-hour search |
-|---|---|---|---|
-| JSearch Free | 200 requests | 6 requests | 20 requests |
-| Adzuna | 2,500 requests (Jobcu uses 2,400, at most 240 a day) | 80 requests | 240 requests |
-| Google web searches with Gemini | 5,000 searches (Jobcu keeps 150 back) | 162 searches | 485 searches |
-| Google Maps route elements | 10,000 (Jobcu's default limit is 9,000) | 300 elements | 900 elements |
+| Free allowance | A month | One 24-hour search | One 48-hour search | One 72-hour search |
+|---|---|---|---|---|
+| JSearch Free | 200 requests | 6 requests | 13 requests | 20 requests |
+| Adzuna | 2,500 requests (Jobcu uses 2,400, at most 240 a day) | 80 requests | 160 requests | 240 requests |
+| Google web searches with Gemini | 5,000 searches (Jobcu keeps 150 back) | 162 searches | 324 searches | 485 searches |
+| Google Maps route elements | 10,000 (Jobcu's default limit is 9,000) | 300 elements | 600 elements | 900 elements |
 
 What a search doesn't use stays for the next ones, and a share never goes past what is left.
 When a search has used a share, it stops using that service: anything left unchecked is labelled

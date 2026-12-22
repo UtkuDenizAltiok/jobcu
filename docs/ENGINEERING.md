@@ -671,7 +671,7 @@ Google's travel times are kept only when the person chooses (`maps_memory_days`;
 for exactly the same origin and destination points; Settings says that Google's Routes terms
 allow keeping only coordinates. Free monthly allowances (Adzuna, JSearch, free web searches, the
 Maps route limit) are divided equally over the planned search days still to come
-(`budget.share`; a 72-hour search counts as three days). Paid limits (monthly AI cost and
+(`budget.share`; a 48-hour search counts as two days, a 72-hour search as three). Paid limits (monthly AI cost and
 tokens, web searches past the free ones, Maps past its limit) stop by default or only tell
 (`paid_limits`, the owner's choice). A search's share of the free web searches holds either way
 (`search.free_web_search_share`; 3% of the allowance is kept back for the employer step and for

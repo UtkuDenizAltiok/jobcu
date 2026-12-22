@@ -253,7 +253,7 @@ gives 5,000 free web searches a month with Gemini 3 and newer, counted in Pacifi
 searches cost $14 per 1,000. Enter 5000 and each search gets an equal share of what is left this
 month (a small part is kept back), looks up the most promising jobs first, and stops there: it
 never pays for a web search. **Searches you plan a month** tells Jobcu how many searches share
-the allowance; a 72-hour search counts as three ([how sharing works](costs.md#how-jobcu-makes-free-allowances-last-the-month)).
+the allowance; a 48-hour search counts as two and a 72-hour search as three ([how sharing works](costs.md#how-jobcu-makes-free-allowances-last-the-month)).
 Conditions that needed a web check after the share was used stay **not checked** and can be
 retried later. Settings shows how many free searches are left. Jobcu counts only searches it made
 itself; other use of the same Google project also takes from the allowance.

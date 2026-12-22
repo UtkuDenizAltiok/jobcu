@@ -14,7 +14,7 @@ def saved(search_id: int, title: str, status: str = "finished") -> dict:
     return {
         "id": search_id, "status": status, "notes": [], "kind": "search",
         "started_at": f"2026-11-0{search_id}T18:00:00+00:00",
-        "form": {"posted_within_hours": 72 if search_id == 1 else 24},
+        "form": {"posted_within_hours": {1: 72, 2: 48}.get(search_id, 24)},
         "result": {"jobs": {
             "cards": [{"job_id": search_id, "title": title, "score": 80, "is_new": True,
                        "main_link": {"source": "Employer", "url": f"{LINK}/{search_id}"},
@@ -31,7 +31,7 @@ def test_earlier_searches_are_listed_newest_first_and_open_as_they_finished(monk
                 (3, "Electronics Engineer", "finished")]
     with db.connect() as conn:
         for search_id, _, status in searches:
-            hours = 72 if search_id == 1 else 24
+            hours = {1: 72, 2: 48}.get(search_id, 24)
             conn.execute(
                 "INSERT INTO searches (id, started_at, status, form_json) VALUES (?, ?, ?, ?)",
                 (search_id, f"2026-11-0{search_id}T18:00:00+00:00", status,
@@ -43,7 +43,7 @@ def test_earlier_searches_are_listed_newest_first_and_open_as_they_finished(monk
 
     listed = client.get("/api/searches").json()["searches"]
     assert [s["id"] for s in listed] == [3, 2, 1]
-    assert [s["posted_within_hours"] for s in listed] == [24, 24, 72]
+    assert [s["posted_within_hours"] for s in listed] == [24, 48, 72]
     assert [s["status"] for s in listed] == ["finished", "stopped", "finished"]
 
     earlier = client.get("/api/search/1").json()["search"]

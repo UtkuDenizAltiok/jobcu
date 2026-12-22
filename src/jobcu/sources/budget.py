@@ -72,7 +72,7 @@ def share(left: float, start: datetime, end: datetime, now: datetime, hours: flo
 
 
 def search_days(hours: float) -> float:
-    """The days a search covers: one for 24 hours, three for 72, at least a quarter."""
+    """The days a search covers: one for 24 hours, two for 48, three for 72, at least a quarter."""
     return max(0.25, hours / 24)
 
 
