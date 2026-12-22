@@ -79,6 +79,8 @@ def test_reads_the_feed_and_keeps_the_jobs_that_match():
     requests = []
 
     def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
         requests.append(request)
         return httpx.Response(200, text=feed(
             item("1", "Sozialarbeiter (m/w/d)", employer="Universit&#228;t Beispiel"),
@@ -91,7 +93,7 @@ def test_reads_the_feed_and_keeps_the_jobs_that_match():
     ctx = context(handler)
     jobs = list(servicebund.ServiceBundSource().search(query([term("Sozialarbeiter")]), ctx))
     assert [job.source_job_id for job in jobs] == ["1", "5"]
-    assert len(requests) == 1 and ctx.report.requests == 1
+    assert len(requests) == 1 and ctx.report.requests == 2
     first = jobs[0]
     assert first.company == "Universität Beispiel"  # the feed's escaped umlauts
     assert first.location_text == "Beispielhausen" and first.country == "DE"
@@ -106,6 +108,8 @@ def test_reads_the_feed_and_keeps_the_jobs_that_match():
 
 def test_named_places_are_matched():
     def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
         return httpx.Response(200, text=feed(
             item("1", "Sozialarbeiter", place="10115 Berlin"),
             item("2", "Sozialarbeiter", place="80331 München"),
@@ -120,14 +124,16 @@ def test_named_places_are_matched():
 def test_says_when_the_feed_does_not_reach_back_far_enough():
     # 450 jobs from the last hour: the feed ends long before a week-long window starts.
     items = [item(str(n), "Sachbearbeitung", hours_ago=0.5) for n in range(450)]
-    ctx = context(lambda request: httpx.Response(200, text=feed(*items)))
+    ctx = context(lambda request: httpx.Response(404) if request.url.path == "/robots.txt"
+                  else httpx.Response(200, text=feed(*items)))
     list(servicebund.ServiceBundSource().search(query([term("Sozialarbeiter")], hours=168), ctx))
     assert ctx.report.status == "partial"
     assert "reaches back only to" in ctx.report.message
 
 
 def test_a_broken_answer_fails_only_this_source():
-    ctx = context(lambda request: httpx.Response(503, text="down"))
+    ctx = context(lambda request: httpx.Response(404) if request.url.path == "/robots.txt"
+                  else httpx.Response(503, text="down"))
     try:
         list(servicebund.ServiceBundSource().search(query([term("Sozialarbeiter")]), ctx))
     except servicebund.SourceError as exc:
@@ -144,7 +150,8 @@ def summary_job():
 
 
 def test_the_job_page_gives_the_full_ad_and_its_facts():
-    ctx = context(lambda request: httpx.Response(200, text=page()))
+    ctx = context(lambda request: httpx.Response(404) if request.url.path == "/robots.txt"
+                  else httpx.Response(200, text=page()))
     full = servicebund.ServiceBundSource().load_details(summary_job(), ctx)
     assert full.description_is_complete
     assert "• Beratung von Familien" in full.description
@@ -162,17 +169,20 @@ def test_job_types_and_pay_grades():
     source = servicebund.ServiceBundSource()
     career_track = page(duration="Unbefristet", pay="Mittlerer Dienst")
     permanent = source.load_details(summary_job(), context(
-        lambda request: httpx.Response(200, text=career_track)))
+        lambda request: httpx.Response(404) if request.url.path == "/robots.txt"
+        else httpx.Response(200, text=career_track)))
     assert permanent.job_types == ["full_time_permanent"]
     assert permanent.salary_text is None  # a career track, not a pay grade
     part = source.load_details(summary_job(), context(
-        lambda request: httpx.Response(200, text=page(hours="Teilzeit", duration="Unbefristet"))))
+        lambda request: httpx.Response(404) if request.url.path == "/robots.txt"
+        else httpx.Response(200, text=page(hours="Teilzeit", duration="Unbefristet"))))
     assert part.job_types == ["part_time"]
 
 
 def test_a_page_without_an_ad_keeps_the_summary():
     job = summary_job()
-    ctx = context(lambda request: httpx.Response(200, text=page(text=False)))
+    ctx = context(lambda request: httpx.Response(404) if request.url.path == "/robots.txt"
+                  else httpx.Response(200, text=page(text=False)))
     assert servicebund.ServiceBundSource().load_details(job, ctx) == job
 
 
@@ -180,6 +190,8 @@ def test_only_the_first_pages_are_read_because_of_the_crawl_delay():
     requests = []
 
     def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
         requests.append(request)
         return httpx.Response(200, text=page())
 
@@ -190,3 +202,52 @@ def test_only_the_first_pages_are_read_because_of_the_crawl_delay():
     assert not results[-1].description_is_complete
     # robots.txt asks for 30 seconds between requests.
     assert SITE_INTERVALS["www.service.bund.de"] == 30.0
+
+
+def test_robots_rules_block_disallowed_detail_pages_and_apply_crawl_delay():
+    asked = []
+    robots = "User-agent: *\nDisallow: /stellenangebote\nCrawl-delay: 30\n"
+
+    def handler(request):
+        asked.append(request.url.path)
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text=robots)
+        return httpx.Response(200, text=feed(item("1", "Sozialarbeiter (m/w/d)")))
+
+    source, ctx = servicebund.ServiceBundSource(), context(handler)
+    jobs = list(source.search(query([term("Sozialarbeiter")]), ctx))
+    assert len(jobs) == 1
+    assert ctx.http._robots_intervals.get("www.service.bund.de") == 30.0
+    blocked_job = FoundJob(
+        source="servicebund", source_job_id="9",
+        url="https://service.bund.de/stellenangebote/9.html",
+        title="Sozialarbeiter (m/w/d)", company="Stadt Beispielhausen",
+        location_text="Beispielhausen", country="DE", description="Summary only",
+    )
+    assert source.load_details(blocked_job, ctx) is blocked_job
+    assert asked == ["/robots.txt", "/Content/Globals/Functions/RSSFeed/RSSGenerator_Stellen.xml"]
+
+
+def test_disallowed_or_unreachable_robots_stops_reading_the_feed():
+    asked = []
+
+    def disallow_all(request):
+        asked.append(request.url.path)
+        return httpx.Response(200, text="User-agent: *\nDisallow: /\n")
+
+    try:
+        list(servicebund.ServiceBundSource().search(
+            query([term("Sozialarbeiter")]), context(disallow_all)))
+    except servicebund.SourceError as exc:
+        assert "asks automated tools not to read" in str(exc)
+    else:
+        raise AssertionError("disallowed feed must raise SourceError")
+    assert asked == ["/robots.txt"]
+
+    try:
+        list(servicebund.ServiceBundSource().search(
+            query([term("Sozialarbeiter")]), context(lambda request: httpx.Response(503))))
+    except servicebund.SourceError as exc:
+        assert "couldn't be reached to check its robots rules" in str(exc)
+    else:
+        raise AssertionError("unreachable robots.txt must fail closed")

@@ -238,6 +238,18 @@ def _note_answered(employer: "Employer") -> None:
                      (employer.system, employer.board.lower()))
 
 
+def _board_terms_denied(employer: "Employer") -> bool:
+    """True when an employer's own career host is permanently denied by Jobcu's terms rules
+    (never true for opt-in sources), so directory or remembered entries aren't requested only to
+    fail on every search."""
+    board = employer.board.strip()
+    if "." not in board:
+        return False
+    url = board if "://" in board else f"https://{board}"
+    # Pass all opt-in source IDs so only permanently prohibited hosts are skipped here.
+    return bool(terms_denial(url, frozenset({"bundesagentur"})))
+
+
 class CareerSystemSource(JobSource):
     """Common search for one career system. Subclasses read one employer's job list."""
 
@@ -256,7 +268,7 @@ class CareerSystemSource(JobSource):
                   ) -> list[Employer]:
         wanted = set(countries)
         return [e for e in all_employers()
-                if e.system == self.system and (
+                if e.system == self.system and not _board_terms_denied(e) and (
                     hires_near(e, countries, places or []) if wanted & set(e.countries)
                     else self.asks_every_employer)]
 

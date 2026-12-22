@@ -447,3 +447,27 @@ def test_internet_outage_note_appears_and_clears_when_connection_returns():
     assert run.notes == [search.INTERNET_OUTAGE_NOTE]
     search._source_wait_note(run, source_http.INTERNET_OUTAGE, 0.0)
     assert run.notes == []
+
+
+def test_ssl_certificate_error_fails_immediately_without_retries_or_outage_pause():
+    import ssl
+
+    clock, calls, notes = Clock(), [], []
+
+    def handler(request):
+        calls.append(request.url.host)
+        err = ssl.SSLCertVerificationError(1, "certificate has expired")
+        raise httpx.ConnectError("TLS verification failed") from err
+
+    http = client(handler, clock, on_wait=lambda host, sec: notes.append((host, sec)))
+    try:
+        for host in ("cert-a.example.test", "cert-b.example.test", "cert-c.example.test"):
+            with pytest.raises(httpx.ConnectError):
+                http.get(f"https://{host}/jobs")
+        # Each host tried once (no retries) and never triggers local internet-outage detection.
+        assert calls == ["cert-a.example.test", "cert-b.example.test", "cert-c.example.test"]
+        assert clock.sleeps == []
+        assert not http._in_outage()
+        assert notes == []
+    finally:
+        http.close()

@@ -13,6 +13,7 @@ import logging
 import random
 import re
 import socket
+import ssl
 import threading
 import time
 from collections.abc import Callable
@@ -339,6 +340,12 @@ class PoliteClient:
                 try:
                     response = self._client.request(method, url, **kwargs)
                 except httpx.TransportError as exc:
+                    if _is_ssl_error(exc):
+                        # An expired or invalid TLS certificate is a remote server fault, not a
+                        # transient glitch or a local internet outage; fail fast without retries.
+                        if self._record is not None:
+                            self._record.failure(asked, url, exc)
+                        raise
                     is_connect = isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout))
                     in_outage = False
                     # A host name that doesn't exist won't appear by waiting: an address the
@@ -751,6 +758,18 @@ def _retry_after(response: httpx.Response, *, now: float | None = None) -> float
         return max(0.0, when.timestamp() - (time.time() if now is None else now))
     except (TypeError, ValueError, OverflowError):
         return None
+
+
+def _is_ssl_error(exc: BaseException) -> bool:
+    """True when a transport error wraps a TLS/SSL error (e.g. an expired server certificate)."""
+    seen: set[int] = set()
+    cur: BaseException | None = exc
+    while cur is not None and id(cur) not in seen:
+        if isinstance(cur, ssl.SSLError):
+            return True
+        seen.add(id(cur))
+        cur = cur.__cause__ or cur.__context__
+    return False
 
 
 def _looks_like_bot_protection(response: httpx.Response) -> bool:

@@ -1261,6 +1261,18 @@ def test_sap_hold_does_not_block_other_employers_or_similar_host_names():
         careers._check_terms('https://' + host + '/job/1')
 
 
+def test_permanently_terms_denied_career_hosts_are_skipped_by_employers_list(monkeypatch):
+    shipped = {(e.system, e.board) for e in careers.load_directory()}
+    assert ('successfactors', 'jobs.sap.com') not in shipped
+    assert ('eightfold', 'apply.hp.com/hp.com') not in shipped
+    denied = careers.Employer('HeldCo', 'successfactors', 'jobs.sap.com', ('DE',))
+    allowed = careers.Employer('OpenCo', 'successfactors', 'jobs.openco.example', ('DE',))
+    monkeypatch.setattr(careers, 'load_directory', lambda: (denied, allowed))
+    monkeypatch.setattr(careers, 'found_employers', lambda: ())
+    listed = successfactors.SuccessFactorsSource().employers(['DE'])
+    assert [e.name for e in listed] == ['OpenCo']
+
+
 def test_a_redirect_cannot_request_a_terms_held_website_or_stop_other_employers():
     seen = []
 

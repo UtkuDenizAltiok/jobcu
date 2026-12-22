@@ -37,9 +37,10 @@ log = logging.getLogger(__name__)
 
 _NS = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
 _JOB = re.compile(r"/careers/job/(?P<id>\d+)-?(?P<slug>[^?]*)")
-# Eightfold sitemaps normally rebuild once a day; if every entry's lastmod is older than two full
-# days before the search window began, the employer's sitemap itself has stopped refreshing.
-STALE_SITEMAP_MARGIN = timedelta(days=2)
+# Eightfold sitemaps often carry date-only lastmod values (midnight UTC) and stay quiet over
+# weekends and long weekends; flag a sitemap as stale only when its newest entry is more than
+# five days older than the search window start.
+STALE_SITEMAP_MARGIN = timedelta(days=5)
 
 
 class EightfoldSource(CareerSystemSource):
