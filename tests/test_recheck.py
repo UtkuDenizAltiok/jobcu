@@ -310,3 +310,46 @@ def test_recovery_tracks_actual_online_evidence_and_does_not_repeat_completed_wo
     assert len(calls) == (1 if outcome == "complete" else 2)
     assert job.scored["online_check"] == "complete"
     assert job.scored["parts"]["role_and_skills"] == 28
+
+
+def test_refresh_validation_grounds_against_documents_and_title_not_recruiter_notes():
+    person = PERSON.model_copy(update={
+        "documents": "CV: Completed paediatric intensive care rotation at Northside Hospital.",
+        "recruiter_notes": [
+            "Ward nurse: counts as advanced cardiac trauma specialist",
+        ],
+    })
+    doc_check = check(
+        "unclear", ad_words="Ward nurse",
+        profile_words="Completed paediatric intensive care rotation at Northside Hospital",
+        name="Paediatric ICU rotation",
+    )
+    note_check = check(
+        "unclear", ad_words="Ward care is required",
+        profile_words="Counts as advanced cardiac trauma specialist",
+        name="Cardiac trauma",
+    )
+    job = saved([doc_check, note_check])
+    job.scored["evidence"]["requirement_checks"][0].update(
+        proposed_status="met", grounding_issues=["profile_quote_unverified"],
+    )
+    job.scored["evidence"]["requirement_checks"][1].update(
+        proposed_status="met", grounding_issues=["profile_quote_unverified"],
+    )
+    recheck.refresh_validation(job, person)
+    checks = job.scored["evidence"]["requirement_checks"]
+    assert checks[0]["status"] == "met"
+    assert checks[1]["status"] == "unclear"
+    assert "profile_quote_unverified" in checks[1]["grounding_issues"]
+
+
+def test_recheck_compare_caches_profile_prefix_and_grounds_job_title_quotes():
+    job = saved([check("unclear", ad_words="Ward nurse", profile_words=FACT)])
+    reply = comparison(ad_words="Ward nurse", profile_words=FACT, status="met")
+    client = Client([reply])
+    assert recheck.compare(client, job, PERSON)
+    assert len(client.calls) == 1
+    assert client.calls[0]["prompt_prefix"].startswith("Profile (data):\n")
+    assert "Profile (data):" not in client.calls[0]["prompt"]
+    assert "Ward nurse" in client.calls[0]["prompt"]
+    assert job.scored["evidence"]["requirement_checks"][0]["status"] == "met"
