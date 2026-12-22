@@ -64,10 +64,16 @@ class OpenAIAdapter(ProviderAdapter):
     stream_requests = True
     supports_prompt_prefix = True
     # Pin parallel batches that share a large static prefix (scoring, quick_pass, title screening)
-    # to the same OpenAI cache shard via `prompt_cache_key` (off on subclasses targeting third-party
-    # or plan endpoints).
+    # to the same OpenAI cache shard via `prompt_cache_key`, and place an explicit
+    # `prompt_cache_breakpoint` after the static prefix with `system` in a `developer` input item
+    # so models that use breakpoint caching (GPT-5.6+ / GPT-6.x) reuse both system and prefix
+    # across single-turn batches (off on subclasses targeting third-party or plan endpoints).
     supports_prompt_cache_key = True
     _sdk_client: openai.OpenAI | None = None
+
+    def __init__(self, api_key: str, base_url: str = "", timeout: float = 180.0) -> None:
+        super().__init__(api_key, base_url=base_url, timeout=timeout)
+        self._breakpoint_unsupported: set[str] = set()
 
     def _client(self) -> openai.OpenAI:
         with self._client_lock:
@@ -96,25 +102,63 @@ class OpenAIAdapter(ProviderAdapter):
             extra["prompt_cache_key"] = hashlib.sha256(
                 f"{model}\0{schema_name}\0{system}\0{prompt_prefix}".encode()
             ).hexdigest()[:32]
+        base_request = dict(
+            model=model,
+            text={
+                "format": {
+                    "type": "json_schema",
+                    "name": schema_name,
+                    "schema": schema,
+                    "strict": True,
+                }
+            },
+            max_output_tokens=max_output_tokens,
+            store=False,  # don't keep the user's data on OpenAI's side
+            **extra,
+        )
+        plain_request = {**base_request, "instructions": system, "input": prompt_prefix + prompt}
+        with self._client_lock:
+            use_breakpoint = bool(
+                self.supports_prompt_cache_key
+                and prompt_prefix
+                and model not in self._breakpoint_unsupported
+            )
+        if use_breakpoint:
+            items: list[dict] = []
+            if system:
+                items.append({
+                    "role": "developer",
+                    "content": [{"type": "input_text", "text": system}],
+                })
+            items.append({
+                "role": "user",
+                "content": [
+                    {
+                        "type": "input_text",
+                        "text": prompt_prefix,
+                        "prompt_cache_breakpoint": {"mode": "explicit"},
+                    },
+                    {"type": "input_text", "text": prompt},
+                ],
+            })
+            request = {**base_request, "input": items}
+        else:
+            request = plain_request
         try:
-            response = self._create(**self._shape(dict(
-                model=model,
-                instructions=system,
-                input=prompt_prefix + prompt,
-                text={
-                    "format": {
-                        "type": "json_schema",
-                        "name": schema_name,
-                        "schema": schema,
-                        "strict": True,
-                    }
-                },
-                max_output_tokens=max_output_tokens,
-                store=False,  # don't keep the user's data on OpenAI's side
-                **extra,
-            )))
+            response = self._create(**self._shape(request))
         except Exception as exc:
-            raise self._translate(exc) from exc
+            error = self._translate(exc)
+            if not (use_breakpoint and isinstance(error, AIBadRequest)
+                    and _breakpoint_refused(error.detail)):
+                raise error from exc
+            # Older OpenAI models don't accept explicit `prompt_cache_breakpoint`: fall back to
+            # plain `instructions` + string `input` (keeping `prompt_cache_key`) for this model.
+            with self._client_lock:
+                self._breakpoint_unsupported.add(model)
+            try:
+                response = self._create(**self._shape(plain_request))
+            except Exception as again:
+                raise self._translate(again) from again
 
         usage = _response_usage(response)
         self._check(response, usage)
@@ -339,6 +383,12 @@ def translate_openai_error(exc: Exception) -> Exception:
     if isinstance(exc, AIError):
         return exc
     return AIBadRequest(MSG_BAD_REQUEST, detail)
+
+
+def _breakpoint_refused(detail: str) -> bool:
+    low = detail.lower()
+    return ("prompt_cache_breakpoint" in low or "cache_breakpoint" in low
+            or "explicit prompt cach" in low)
 
 
 def _attr(obj, name: str) -> int:
