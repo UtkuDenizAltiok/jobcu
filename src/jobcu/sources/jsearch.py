@@ -478,7 +478,7 @@ class JSearchSource(JobSource):
                 headers={"x-api-key": self._key},
                 cache=False,
                 follow_redirects=False,
-                retry_transport=False,
+                retry_transport=free,
                 retry_response=lambda _: False,
                 check_attempt=check,
                 before_attempt=spend,

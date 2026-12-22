@@ -311,3 +311,139 @@ def test_an_inflight_response_can_extend_an_existing_wait():
     finally:
         release.set()
         http.close()
+
+
+def test_local_internet_outage_pauses_sources_until_connection_returns():
+    clock, notes = Clock(), []
+    hosts = ["alpha.example.test", "beta.example.test", "gamma.example.test"]
+    online_at = 190.0  # 90 seconds offline: longer than the normal per-host retry window
+
+    def handler(request):
+        if clock.read() < online_at:
+            raise httpx.ConnectTimeout("network offline")
+        return httpx.Response(200, text=f"ok:{request.url.host}")
+
+    http = source_http.PoliteClient(
+        min_intervals=dict.fromkeys(hosts, 0),
+        sleep=clock.sleep, clock=clock.read, wall_clock=lambda: NOW,
+        transport=httpx.MockTransport(handler),
+        on_wait=lambda host, seconds: notes.append((host, seconds)),
+    )
+    try:
+        # Three distinct hosts fail to connect -> triggers local internet outage pause.
+        http._record_connect_failure(hosts[0])
+        http._record_connect_failure(hosts[1])
+        assert http.get(f"https://{hosts[2]}/jobs").text == f"ok:{hosts[2]}"
+        assert http.get(f"https://{hosts[0]}/jobs").text == f"ok:{hosts[0]}"
+        assert (source_http.INTERNET_OUTAGE, source_http.OUTAGE_PROBE_INTERVALS[0]) in notes
+        assert (source_http.INTERNET_OUTAGE, 0.0) in notes
+        assert clock.read() >= online_at
+    finally:
+        http.close()
+
+
+def test_offline_dns_eai_noname_does_not_cache_missing_host_when_live_host_also_fails():
+    import socket
+
+    clock = Clock()
+    offline = [False]
+
+    def handler(request):
+        if offline[0] or request.url.host == "missing.example.test":
+            raise httpx.ConnectError("dns lookup failed")
+        return httpx.Response(200, text=f"ok:{request.url.host}")
+
+    def resolve(host):
+        if offline[0] or host == "missing.example.test":
+            raise socket.gaierror(socket.EAI_NONAME, "nodename nor servname provided")
+        return [("address",)]
+
+    def sleep(seconds):
+        clock.sleep(seconds)
+        if clock.read() >= 140.0:
+            offline[0] = False
+
+    http = source_http.PoliteClient(
+        min_intervals={"known.example.test": 0, "other.example.test": 0, "missing.example.test": 0},
+        sleep=sleep, clock=clock.read, wall_clock=lambda: NOW,
+        resolve=resolve, transport=httpx.MockTransport(handler),
+    )
+    try:
+        # One host answers while online -> recorded as a known live host.
+        assert http.get("https://known.example.test/ok").status_code == 200
+        # Connection drops: macOS raises EAI_NONAME for every host.
+        offline[0] = True
+        assert http.get("https://other.example.test/jobs").text == "ok:other.example.test"
+        assert http._hosts_exist.get("other.example.test") is True
+        # Once online again, a truly nonexistent domain still fails in 1 attempt (no retries).
+        with pytest.raises(httpx.ConnectError):
+            http.get("https://missing.example.test/jobs")
+        assert http.request_count["missing.example.test"] == 1
+    finally:
+        http.close()
+
+
+def test_stop_interrupts_internet_outage_wait_immediately():
+    clock, stopped, calls = Clock(), threading.Event(), []
+
+    def handler(request):
+        calls.append(1)
+        raise httpx.ConnectTimeout("offline")
+
+    http = client(handler, clock, should_stop=stopped.is_set)
+    http._record_connect_failure("a.example.test")
+    http._record_connect_failure("b.example.test")
+    http._record_connect_failure("c.example.test")
+
+    def sleep(seconds):
+        clock.sleep(seconds)
+        stopped.set()
+
+    http._sleep = sleep
+    try:
+        with pytest.raises(source_http.RequestStopped):
+            http.get(URL)
+        assert calls == []
+        assert sum(clock.sleeps) <= source_http.STOP_POLL_SECONDS
+    finally:
+        http.close()
+
+
+def test_outage_wait_pauses_non_retried_request_before_spending():
+    clock, spent = Clock(), []
+
+    def handler(request):
+        if clock.read() < 115.0:
+            raise httpx.ConnectTimeout("still offline")
+        return httpx.Response(200, json={"status": "OK"})
+
+    http = client(handler, clock)
+    http._record_connect_failure("a.example.test")
+    http._record_connect_failure("b.example.test")
+    http._record_connect_failure("c.example.test")
+    try:
+        # Simulate another source probing and confirming the internet returned at t=115.
+        def sleep(seconds):
+            clock.sleep(seconds)
+            if clock.read() >= 115.0:
+                http._connection_ok("a.example.test")
+
+        http._sleep = sleep
+        response = http.get(
+            URL, retry_transport=False, before_attempt=lambda: spent.append(clock.read()),
+        )
+        assert response.status_code == 200
+        assert len(spent) == 1 and spent[0] >= 115.0
+    finally:
+        http.close()
+
+
+def test_internet_outage_note_appears_and_clears_when_connection_returns():
+    from jobcu import search
+
+    run = search.SearchRun(1, search.SearchForm(), datetime.fromtimestamp(NOW, UTC).isoformat())
+    search._source_wait_note(run, source_http.INTERNET_OUTAGE, 5.0)
+    search._source_wait_note(run, source_http.INTERNET_OUTAGE, 5.0)
+    assert run.notes == [search.INTERNET_OUTAGE_NOTE]
+    search._source_wait_note(run, source_http.INTERNET_OUTAGE, 0.0)
+    assert run.notes == []

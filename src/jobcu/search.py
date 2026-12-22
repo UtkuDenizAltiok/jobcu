@@ -92,7 +92,7 @@ from jobcu.settings import PLAN_PROVIDERS, SearchForm, Settings, load_settings, 
 from jobcu.sources import accepted_terms, career_sources, disabled_sources
 from jobcu.sources.base import JobQuery
 from jobcu.sources.budget import share
-from jobcu.sources.http import PoliteClient, RequestStopped
+from jobcu.sources.http import INTERNET_OUTAGE, PoliteClient, RequestStopped
 from jobcu.vacancy_evidence import group_reasons as original_reasons
 
 log = logging.getLogger(__name__)
@@ -2232,6 +2232,10 @@ def _ai_wait_note(run: SearchRun, seconds: float) -> None:
 
 
 SOURCE_WAIT_NOTE = "Requests to {host} needed retry waits. "
+INTERNET_OUTAGE_NOTE = (
+    "Your internet connection was interrupted. Jobcu is waiting for it to come back "
+    "before continuing; Stop cancels waiting."
+)
 
 
 def _forget_source_waits(run: SearchRun) -> None:
@@ -2241,12 +2245,19 @@ def _forget_source_waits(run: SearchRun) -> None:
     start, marker = SOURCE_WAIT_NOTE.split("{host}")
     with run._lock:
         run.notes[:] = [note for note in run.notes
-                        if not (note.startswith(start) and marker in note)]
+                        if note != INTERNET_OUTAGE_NOTE
+                        and not (note.startswith(start) and marker in note)]
 
 
 def _source_wait_note(run: SearchRun, host: str, seconds: float) -> None:
     if capture := getattr(run, "capture", None):
         capture.event("source_wait_requested", host=host, seconds=seconds)
+    if host == INTERNET_OUTAGE:
+        with run._lock:
+            run.notes[:] = [note for note in run.notes if note != INTERNET_OUTAGE_NOTE]
+            if seconds > 0:
+                run.notes.append(INTERNET_OUTAGE_NOTE)
+        return
     if host == "routes.googleapis.com":
         run.note("Google Maps delayed requests. Jobcu retries within your route limit; "
                  "the current step shows waits, and Stop cancels waiting.")
