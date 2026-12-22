@@ -121,6 +121,7 @@ APPLICATION_SYSTEMS = (
     "onlyfy.jobs",
     "pinpointhq.com",
     "taleo.net",
+    "umantis.com",
 )
 
 
