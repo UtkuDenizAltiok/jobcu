@@ -429,6 +429,32 @@ def group_duplicates(jobs: list[FoundJob], source_kinds: dict[str, str]) -> list
                                  or _summary_of(jobs[a], jobs[b], text_cache))):
                         union(a, b)
 
+    # Also join company-name variants sharing the same leading brand word where one name omits
+    # middle words present in the other ("Northstar Recruitment" vs "Northstar Embedded
+    # Recruitment Solutions Ltd"), still requiring same place, title and matching ad text.
+    by_first_word: dict[str, list[tuple[frozenset[str], list[int]]]] = {}
+    for company, members in by_company.items():
+        words = company.split()
+        if len(words) >= 2:
+            by_first_word.setdefault(words[0], []).append((frozenset(words), members))
+    for variants in by_first_word.values():
+        if len(variants) < 2:
+            continue
+        for idx_a, (words_a, members_a) in enumerate(variants):
+            for words_b, members_b in variants[idx_a + 1:]:
+                if not (words_a < words_b or words_b < words_a):
+                    continue
+                for a in members_a:
+                    for b in members_b:
+                        if (find(a) != find(b)
+                                and _same_place(jobs[a], jobs[b], cities[a], cities[b],
+                                                towns[a], towns[b])
+                                and title_similarity(titles[a], titles[b]) >= TITLE_MATCH
+                                and (_both_full_and_similar(jobs[a], jobs[b], TEXT_MATCH,
+                                                            text_cache)
+                                     or _summary_of(jobs[a], jobs[b], text_cache))):
+                            union(a, b)
+
     grouped: dict[int, list[int]] = {}
     for i in range(len(jobs)):
         grouped.setdefault(find(i), []).append(i)

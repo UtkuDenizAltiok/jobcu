@@ -83,3 +83,21 @@ def test_invisible_soft_hyphens_and_zero_width_marks_are_removed_without_splitti
     assert job.company == "NorthClinic"
     assert job.location_text == "München"
     assert job.description == "Care for Teilstationäre patients."
+
+
+def test_single_line_job_fields_collapse_stray_tabs_and_outer_whitespace():
+    # Feeds sometimes include leading tabs or trailing spaces in company/title fields
+    # while multiline descriptions must preserve their paragraph line breaks.
+    job = FoundJob(
+        "fictional", "9", "https://jobs.example.test/9",
+        title="  Clinical\tNurse  ",
+        company="\t NORTHSTAR LTD ",
+        location_text="  Bristol,   UK\n",
+        salary_text=" £45,000\tper year ",
+        description="Line one\n\nLine two",
+    )
+    assert job.title == "Clinical Nurse"
+    assert job.company == "NORTHSTAR LTD"
+    assert job.location_text == "Bristol, UK"
+    assert job.salary_text == "£45,000 per year"
+    assert job.description == "Line one\n\nLine two"

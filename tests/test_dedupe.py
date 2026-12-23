@@ -695,3 +695,27 @@ def test_career_subdomain_prefixes_promo_suffixes_and_exonyms_merge_matching_ads
                  title="Primary Teacher (ID: 445)", city="Lunenburg, Lower Saxony, Germany",
                  description=full, description_is_complete=True)
     assert len(group_duplicates([local, exonym], KINDS)) == 1
+
+
+def test_short_and_long_company_variants_sharing_leading_brand_merge_identical_ads():
+    summary = " ".join(
+        f"Responsibility {n} covers designing, testing and documenting clinic monitoring unit {n} "
+        f"with the regional product team in Wakefield."
+        for n in range(1, 10)
+    )[:500]
+    short_name = job("adzuna", "1", company="Northstar Recruitment",
+                     title="Primary Teacher", city="Wakefield",
+                     description=summary, description_is_complete=False)
+    long_name = job("adzuna", "2", company="Northstar Embedded Recruitment Solutions Ltd",
+                    title="Primary Teacher", city="Wakefield, West Yorkshire",
+                    description=summary, description_is_complete=False)
+    assert len(group_duplicates([short_name, long_name], KINDS)) == 1
+    # Different ad text under those two names stays separate.
+    different = job("adzuna", "3", company="Northstar Embedded Recruitment Solutions Ltd",
+                    title="Primary Teacher", city="Wakefield, West Yorkshire",
+                    description=" ".join(
+                        f"Workshop {n} prepares bakery ingredients and seasonal menus {n} "
+                        f"for morning dining service."
+                        for n in range(1, 10)
+                    )[:500], description_is_complete=False)
+    assert len(group_duplicates([short_name, different], KINDS)) == 2
