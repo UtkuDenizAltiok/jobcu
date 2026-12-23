@@ -28,8 +28,8 @@ REPEATS_ADS = frozenset({
     "talent", "trabajo", "whatjobs",
 })
 REPEATS_ADS_DOMAINS = frozenset({
-    "drimble.nl", "genaujobs.de", "jobs-im-allgaeu.de", "jobs.co.uk", "kimeta.de", "misujob.com",
-    "usemimi.com", "werkzoeken.nl",
+    "drimble.nl", "genaujobs.de", "jobbird.com", "jobs-im-allgaeu.de", "jobs.co.uk", "kimeta.de",
+    "misujob.com", "ujob.uk", "usemimi.com", "werkzoeken.nl", "yourjobs.co.uk",
 })
 # Job sites a person applies through, or that show others' ads: a job whose links are all on them
 # has no direct link to the employer yet, so a good one has the employer's posting looked up
@@ -40,10 +40,10 @@ MIDDLEMEN = REPEATS_ADS | frozenset({
     "reed", "stepstone", "totaljobs", "wellfound", "xing", "ziprecruiter",
 })
 MIDDLEMAN_DOMAINS = REPEATS_ADS_DOMAINS | frozenset({
-    "cwjobs.co.uk", "get-in-engineering.de", "get-in-it.de", "intermediair.nl", "irishjobs.ie",
-    "jobs.ie", "kununu.com", "magnet.me", "meinestadt.de", "nationalevacaturebank.nl", "oproma.de",
-    "remotely.de", "startup.jobs", "stellenanzeigen.de", "stellenonline.de", "technojobs.co.uk",
-    "welcometothejungle.com", "workwise.io",
+    "cwjobs.co.uk", "get-in-engineering.de", "get-in-it.de", "haystackapp.io", "intermediair.nl",
+    "irishjobs.ie", "jobs.ie", "kununu.com", "magnet.me", "meinestadt.de",
+    "nationalevacaturebank.nl", "oproma.de", "remotely.de", "startup.jobs", "stellenanzeigen.de",
+    "stellenonline.de", "technojobs.co.uk", "welcometothejungle.com", "workwise.io",
 })
 FOUND_EMPLOYER = "Employer's site, found online"
 EXCLUSION_REASON = "CV-Library application route, with no other saved link"
