@@ -501,6 +501,9 @@ class CareerSystemSource(JobSource):
     def get(self, url: str, ctx: SourceContext, **kwargs) -> httpx.Response:
         """One request, counted and checked. 404 means the company's list doesn't exist."""
         _check_terms(url)
+        host = urlsplit(url).hostname or ""
+        if host and ctx.http.is_blocked(host):
+            raise Blocked(host)
         budget = getattr(self, "_budget", None)
         if budget is None:
             # Condition corrections/directory tools can create a reader without search().
@@ -537,6 +540,8 @@ class CareerSystemSource(JobSource):
         failure: "unreachable") allows nothing this time."""
         _check_terms(url)
         host = urlsplit(url).hostname or ""
+        if host and ctx.http.is_blocked(host):
+            raise Blocked(host)
         robots: dict[str, RobotsRules] = self.__dict__.setdefault("_robots", {})
         if host not in robots:
             unavailable = False
