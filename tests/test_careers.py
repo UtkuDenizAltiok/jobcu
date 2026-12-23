@@ -454,6 +454,95 @@ def test_a_single_refusing_site_retries_once_at_ten_minutes_and_uses_human_check
     assert ctx.report.status == "partial" and "BlockedCo" in ctx.report.message
 
 
+def test_a_recovered_shared_server_tolerates_a_single_company_refusal_after_answering(
+        monkeypatch):
+    # Once a retried shared server answers again, one company's human check must not shut down
+    # the remaining healthy companies on that shard (requiring REFUSALS_IN_A_ROW again), while a
+    # server that refuses immediately on retry still stops after that single probe.
+    names = ["A", "B", "C", "D", "E"]
+    directory = tuple(employer("workday", f"https://{name.lower()}.wd3.myworkdayjobs.com/Jobs",
+                               name=name) for name in names)
+    monkeypatch.setattr(careers, "load_directory", lambda: directory)
+    fresh = [posting("Hardware Engineer", "Posted Today", "/job/Limerick/H_1")]
+    slept, asked = [], []
+
+    def handler(request):
+        site = request.url.host.split(".")[0]
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        asked.append(site)
+        if sum(slept) < ASK_AGAIN_AFTER[0] - 60:
+            return httpx.Response(429, text=CHALLENGE, headers={"cf-mitigated": "challenge"})
+        # After the shard recovers, only company B still shows a human check.
+        if site == "b":
+            return httpx.Response(429, text=CHALLENGE, headers={"cf-mitigated": "challenge"})
+        return workday_handler([fresh])(request)
+
+    source = wd.WorkdaySource()
+    source.parallel = 1
+    ctx = context(handler, "workday")
+    ctx.http._sleep = slept.append
+    ctx.http._clock = lambda: sum(slept)
+    jobs = list(source.search(query(["IE"]), ctx))
+    assert sorted(job.company for job in jobs) == ["A", "C", "D", "E"]
+    assert not ctx.http.refused_server("x.wd3.myworkdayjobs.com")
+    assert "1 of 5" in ctx.report.message and "B" in ctx.report.message
+
+
+def test_blocked_shared_server_skips_never_inflate_request_counts_or_fake_robots_cache(
+        monkeypatch):
+    # Companies skipped locally because their shared server is already blocked must not spend
+    # budget, inflate ctx.report.requests, or cache allow_all robots rules without a real fetch.
+    names = ["A", "B", "C", "D", "E", "F", "G"]
+    directory = tuple(employer("workday", f"https://{name.lower()}.wd1.myworkdayjobs.com/Jobs",
+                               name=name) for name in names)
+    monkeypatch.setattr(careers, "load_directory", lambda: directory)
+    network_calls = []
+
+    def handler(request):
+        network_calls.append((request.url.host, request.url.path))
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(429, text=CHALLENGE, headers={"cf-mitigated": "challenge"})
+
+    source = wd.WorkdaySource()
+    source.parallel = 1
+    ctx = context(handler, "workday")
+    with pytest.raises(Blocked):
+        list(source.search(query(["IE"]), ctx))
+    # Only real network requests count: A/B/C initial (robots + jobs = 6) + 2 probes of A (= 2).
+    assert ctx.report.requests == len(network_calls) == 8
+    # Skipped companies D..G were never cached in _robots without actually checking robots.txt.
+    assert not any(host.startswith(("d.", "e.", "f.", "g.")) for host in source._robots)
+
+
+def test_replay_mode_does_not_sleep_during_human_check_retries():
+    slept = []
+    answers = ["check", "ok"]
+
+    def handler(request):
+        if answers.pop(0) == "check":
+            return httpx.Response(403, text=CHALLENGE, headers={"cf-mitigated": "challenge"})
+        return httpx.Response(200, json={})
+
+    class FakeReplay:
+        def take(self, asked):
+            return None
+
+    http = PoliteClient(min_intervals={"jobs.example.test": 0}, sleep=slept.append,
+                        clock=lambda: 100.0 + sum(slept),
+                        transport=httpx.MockTransport(handler), replay=FakeReplay())
+    try:
+        with pytest.raises(Blocked):
+            http.get("https://jobs.example.test/openings")
+        slept.clear()
+        assert http.ask_again("jobs.example.test")
+        assert slept == []
+        assert http.get("https://jobs.example.test/openings").status_code == 200
+    finally:
+        http.close()
+
+
 def test_companies_on_one_workday_server_share_its_polite_pace():
     from jobcu.sources.http import PoliteClient, server_of
 

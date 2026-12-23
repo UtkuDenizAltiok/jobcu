@@ -268,6 +268,7 @@ class PoliteClient:
         self._blocked_hosts: set[str] = set()
         # Shared servers that refused several sites in a row, and their current run of refusals.
         self._blocked_servers: set[str] = set()
+        self._probing_servers: set[str] = set()
         self._refusals: dict[str, int] = {}
         # When each site and shared server first refused, and how often each was asked again.
         self._refused_at: dict[str, float] = {}
@@ -468,12 +469,16 @@ class PoliteClient:
                 return
             self._refused_at.setdefault(server, now)
             self._refusals[server] = self._refusals.get(server, 0) + 1
-            # Asked again after refusing (ask_again), one refusal ends the server's turn.
+            # While probing a server again after it refused, one immediate refusal ends its turn.
+            # Once any site on that server answers again (_answered), require a full run of
+            # REFUSALS_IN_A_ROW so a single company's human check doesn't shut down a healthy shard.
             asks = self._asked_again.get(server, 0)
-            needed = 1 if asks else REFUSALS_IN_A_ROW
+            probing = server in self._probing_servers
+            needed = 1 if probing else REFUSALS_IN_A_ROW
             if self._refusals[server] < needed or server in self._blocked_servers:
                 return
             self._blocked_servers.add(server)
+            self._probing_servers.discard(server)
         if needed == 1:
             log.info("%s refused again when asked again (%d of %d)%s", server, asks,
                      len(ASK_AGAIN_AFTER), ": not asked again in this search"
@@ -512,8 +517,9 @@ class PoliteClient:
             if asks >= limit:
                 return False
             self._asked_again[key] = asks + 1
-            wait = max(0.0, self._refused_at.get(key, self._clock()) + ASK_AGAIN_AFTER[asks]
-                       - self._clock())
+            wait = (0.0 if self._replay is not None
+                    else max(0.0, self._refused_at.get(key, self._clock()) + ASK_AGAIN_AFTER[asks]
+                             - self._clock()))
         if wait > 0:
             notify = self._on_human_check_wait or self._on_wait
             if notify is not None:
@@ -533,6 +539,7 @@ class PoliteClient:
                 self._blocked_hosts = {site for site in self._blocked_hosts
                                        if server_of(site) != server}
                 self._refusals[server] = 0
+                self._probing_servers.add(server)
             else:
                 self._blocked_hosts.discard(host)
         log.info("Asking %s again after its human check (%d of %d)", key,
@@ -544,6 +551,7 @@ class PoliteClient:
         if server != host:
             with self._lock:
                 self._refusals[server] = 0
+                self._probing_servers.discard(server)
 
     def keep_pace(self, host: str, seconds: float) -> None:
         """Wait at least `seconds` (at most MAX_CRAWL_DELAY) between requests to this site from
