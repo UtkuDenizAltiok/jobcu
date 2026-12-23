@@ -69,18 +69,21 @@ class FoundJob:
 
     def __post_init__(self) -> None:
         # These are plain text whatever the reader. A reader that takes a site's value as it
-        # comes (Adzuna's ad text: "&nbsp;") or a site that escapes its job data twice would
-        # otherwise show the reference, and one job's copies would differ in title.
+        # comes (Adzuna's ad text: "&nbsp;", Reed's "\t ACME LTD") or a site that escapes its
+        # job data twice would otherwise show raw whitespace/references and split duplicate copies.
         for name in _PLAIN_TEXT:
             value = getattr(self, name)
             if value:
                 cleaned = decode_references(value) if "&" in value else value
                 cleaned = strip_invisible(cleaned)
+                if name in _SINGLE_LINE_TEXT:
+                    cleaned = " ".join(cleaned.split())
                 if cleaned != value:
                     setattr(self, name, cleaned)
 
 
 _PLAIN_TEXT = ("title", "company", "location_text", "description", "salary_text")
+_SINGLE_LINE_TEXT = frozenset({"title", "company", "location_text", "salary_text"})
 
 
 @dataclass
