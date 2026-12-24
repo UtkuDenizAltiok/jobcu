@@ -369,6 +369,65 @@ def test_conflicting_comparisons_for_one_clause_are_unknown_in_either_order(reve
     assert result["limits"] == []
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+def test_distinct_requirements_sharing_a_compound_clause_stay_separate(reverse):
+    # A compound bullet ("ward care and intravenous cannulation", "DC/DC and AC/DC converters",
+    # "C and C++") names two distinct skills; quoting the same sentence must not collide them into
+    # a false `conflicting_comparisons` downgrade or drop the second skill.
+    ad = "Required: ward care and intravenous cannulation; DC/DC and AC/DC converter design."
+    profile = {"skills": ["Ward care", "DC/DC converter design"]}
+    pairs = [
+        (
+            requirements.RequirementCheck(
+                requirement="Ward care", ad_words="ward care and intravenous cannulation",
+                profile_words="Ward care", status="met", central_to_role=True,
+            ),
+            requirements.RequirementCheck(
+                requirement="Intravenous cannulation",
+                ad_words="ward care and intravenous cannulation",
+                profile_words="", status="unclear", explanation="Not shown in documents",
+                central_to_role=True,
+            ),
+        ),
+        (
+            requirements.RequirementCheck(
+                requirement="DC/DC converter design",
+                ad_words="DC/DC and AC/DC converter design",
+                profile_words="DC/DC converter design", status="met", central_to_role=True,
+            ),
+            requirements.RequirementCheck(
+                requirement="AC/DC converter design",
+                ad_words="DC/DC and AC/DC converter design",
+                profile_words="", status="unclear", explanation="Only DC/DC is shown",
+                central_to_role=True,
+            ),
+        ),
+    ]
+    for first, second in pairs:
+        checks = [second, first] if reverse else [first, second]
+        grounded = requirements.ground(checks, ad, profile)
+        by_name = {item["requirement"]: item for item in grounded}
+        assert len(grounded) == 2
+        assert by_name[first.requirement]["status"] == "met"
+        assert by_name[first.requirement]["grounding_issues"] == []
+        assert by_name[second.requirement]["status"] == "unclear"
+        assert by_name[second.requirement]["grounding_issues"] == []
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_reworded_short_and_long_labels_on_the_same_clause_still_conflict(reverse):
+    checks = [
+        check("met", name="Registration"),
+        check("not_met", name="Active professional registration"),
+    ]
+    if reverse:
+        checks.reverse()
+    grounded = requirements.ground(checks, AD, PROFILE.model_dump())
+    assert len(grounded) == 1
+    assert grounded[0]["status"] == "unclear"
+    assert grounded[0]["grounding_issues"] == ["conflicting_comparisons"]
+
+
 @pytest.mark.parametrize("later", [None, [], [check("unclear").model_dump()]])
 def test_incomplete_online_notes_do_not_erase_a_known_blocker(later):
     initial = score([check()], complete=False)
