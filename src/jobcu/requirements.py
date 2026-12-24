@@ -245,16 +245,40 @@ def _profile_quote(words: str, profile: str | dict) -> bool:
     return True
 
 
+def _requirement_tokens(name: str) -> frozenset[str]:
+    """Requirement words with slash/symbol qualifiers kept attached (`dc/dc` != `ac/dc`,
+    `c` != `c++`)."""
+    return frozenset(re.findall(r"[^\s,;:.()]+", name))
+
+
+def _same_requirement(name_a: str, words_a: str, name_b: str, words_b: str) -> bool:
+    """Two checks refer to the same requirement when their explicit names match, when both are
+    unnamed with no quote, or when they quote the same clause without naming distinct items
+    (one label omitted or a shortened version of the other). Distinct requirements extracted
+    from one compound bullet stay separate."""
+    if name_a and name_b and name_a == name_b:
+        return True
+    if not name_a and not name_b and not words_a and not words_b:
+        return True
+    if not words_a or words_a != words_b:
+        return False
+    if not name_a or not name_b:
+        return True
+    tokens_a, tokens_b = _requirement_tokens(name_a), _requirement_tokens(name_b)
+    return bool(tokens_a and tokens_b) and (tokens_a <= tokens_b or tokens_b <= tokens_a)
+
+
 def ground(checks: list[RequirementCheck] | None, ad_text: str, profile_text: str | dict
            ) -> list[dict] | None:
     """Unsupported comparisons and conflicting answers become unknown, never blockers."""
     if checks is None:
         return None
-    found: dict[str, dict] = {}
+    found: list[tuple[str, str, dict]] = []
     for check in checks:
         data = check.model_dump()
         data["proposed_status"] = check.status
         data["grounding_issues"] = []
+        explicit_name = _plain(check.requirement)
         data["requirement"] = check.requirement.strip() or "A stated requirement"
         words, fact = _plain(check.ad_words), _plain(check.profile_words)
         if not words or not _ad_quote(check.ad_words, ad_text):
@@ -264,16 +288,20 @@ def ground(checks: list[RequirementCheck] | None, ad_text: str, profile_text: st
             data["grounding_issues"].append("profile_quote_unverified")
         if data["grounding_issues"]:
             data["status"] = "unclear"
-        key = words or _plain(data["requirement"])
-        if key in found:
-            found[key]["central_to_role"] |= data["central_to_role"]
-            if found[key]["status"] != data["status"]:
-                found[key]["status"] = "unclear"
-                found[key]["proposed_status"] = "unclear"
-                found[key]["grounding_issues"] = ["conflicting_comparisons"]
+        existing = next(
+            (entry for prev_name, prev_words, entry in found
+             if _same_requirement(explicit_name, words, prev_name, prev_words)),
+            None,
+        )
+        if existing is not None:
+            existing["central_to_role"] |= data["central_to_role"]
+            if existing["status"] != data["status"]:
+                existing["status"] = "unclear"
+                existing["proposed_status"] = "unclear"
+                existing["grounding_issues"] = ["conflicting_comparisons"]
         else:
-            found[key] = data
-    return list(found.values())
+            found.append((explicit_name, words, data))
+    return [entry for _, _, entry in found]
 
 
 def revalidate(checks: list[dict] | None, ad_text: str, profile: dict) -> list[dict] | None:
