@@ -374,9 +374,11 @@ def group_duplicates(jobs: list[FoundJob], source_kinds: dict[str, str]) -> list
                     continue
                 if is_agency(jobs[a].company):
                     # Agencies post near-identical ads for different clients: the text must match.
-                    if title_score >= TITLE_MATCH and (
+                    if (title_score >= TITLE_MATCH and (
                             _both_full_and_similar(jobs[a], jobs[b], TEXT_MATCH, text_cache)
-                            or _summary_of(jobs[a], jobs[b], text_cache)):
+                            or _summary_of(jobs[a], jobs[b], text_cache))) or (
+                            _same_ad_level_omitted(
+                                jobs[a], jobs[b], titles[a], titles[b], text_cache)):
                         union(a, b)
                 elif title_score >= TITLE_MATCH:
                     union(a, b)
@@ -385,6 +387,8 @@ def group_duplicates(jobs: list[FoundJob], source_kinds: dict[str, str]) -> list
                 ):
                     union(a, b)
                 elif _same_ad_retitled(jobs[a], jobs[b], titles[a], titles[b], text_cache):
+                    union(a, b)
+                elif _same_ad_level_omitted(jobs[a], jobs[b], titles[a], titles[b], text_cache):
                     union(a, b)
 
     # One ad can carry a parent name on one site and a division, branch or legal name on
@@ -658,6 +662,27 @@ def _same_ad_retitled(a: FoundJob, b: FoundJob, title_a: str, title_b: str,
     return (min(len(_prepared_shingles(a.description, cache)),
                 len(_prepared_shingles(b.description, cache))) >= RETITLED_SHINGLES
             and _text_similarity(a.description, b.description, cache) >= RETITLED_TEXT_MATCH)
+
+
+def _same_ad_level_omitted(a: FoundJob, b: FoundJob, title_a: str, title_b: str,
+                           cache: dict[str, set[str]] | None = None) -> bool:
+    """One ad whose job board dropped a seniority word from the listing title ("Ward Nurse" vs
+    "Senior Ward Nurse"): merge only when one title omits level words while the other has them,
+    base titles and reference numbers match, the texts match (both full/summaries or a summary
+    of the full ad), and the unleveled listing's own ad text states the leveled title verbatim."""
+    levels_a, levels_b = set(_LEVEL_WORDS.findall(title_a)), set(_LEVEL_WORDS.findall(title_b))
+    if bool(levels_a) == bool(levels_b):
+        return False
+    if set(_REFERENCE_NUMBERS.findall(title_a)) != set(_REFERENCE_NUMBERS.findall(title_b)):
+        return False
+    base_a = " ".join(_LEVEL_WORDS.sub(" ", title_a).split())
+    base_b = " ".join(_LEVEL_WORDS.sub(" ", title_b).split())
+    if not base_a or not base_b or title_similarity(base_a, base_b) < TITLE_MATCH:
+        return False
+    if not (_both_full_and_similar(a, b, TEXT_MATCH, cache) or _summary_of(a, b, cache)):
+        return False
+    unleveled, leveled_title = (a, title_b) if not levels_a else (b, title_a)
+    return f" {leveled_title} " in f" {fold(unleveled.description)} "
 
 
 def _tag_agency_repeats(groups: list[JobGroup], cache: dict[str, set[str]] | None = None) -> None:
