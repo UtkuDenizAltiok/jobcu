@@ -719,3 +719,44 @@ def test_short_and_long_company_variants_sharing_leading_brand_merge_identical_a
                         for n in range(1, 10)
                     )[:500], description_is_complete=False)
     assert len(group_duplicates([short_name, different], KINDS)) == 2
+
+
+def test_matching_ad_merges_when_one_board_omits_the_seniority_word_from_its_title():
+    full = (
+        "Job Title: Senior Ward Nurse\nLocation: Greater Manchester\nSalary: Competitive\n"
+        "We are looking for an experienced Senior Ward Nurse to oversee patient care, "
+        "medication rounds, shift handovers, clinical documentation, team mentoring, "
+        "discharge planning, safety audits, and daily ward coordination across our clinic. "
+        "You will support junior staff, review treatment plans with consultants, maintain "
+        "infection control standards, handle family updates, and help improve ward workflows "
+        "throughout busy day and evening shifts with our multidisciplinary healthcare team."
+    )
+    summary = full[:460]
+    for company in ("North Clinic", "North Clinic Recruitment"):
+        unleveled = job("reed", "1", company=company, title="Ward Nurse",
+                        city="Greater Manchester", description=full, description_is_complete=True)
+        leveled = job("adzuna", "2", company=company, title="Senior Ward Nurse",
+                      city="Manchester, Greater Manchester", description=summary,
+                      description_is_complete=False)
+        assert len(group_duplicates([unleveled, leveled], KINDS)) == 1
+        assert len(group_duplicates([leveled, unleveled], KINDS)) == 1
+
+    # Shared generic company boilerplate that never states the leveled title must stay apart.
+    boilerplate = " ".join(
+        f"About North Clinic: for {n} decades our hospitals have delivered caring treatment "
+        f"and modern clinical standards across regional clinics."
+        for n in range(1, 8)
+    )[:480]
+    boiler_plain = job("adzuna", "3", company="North Clinic", title="Ward Nurse",
+                       city="Manchester", description=boilerplate, description_is_complete=False)
+    boiler_senior = job("adzuna", "4", company="North Clinic", title="Senior Ward Nurse",
+                        city="Manchester", description=boilerplate, description_is_complete=False)
+    assert len(group_duplicates([boiler_plain, boiler_senior], KINDS)) == 2
+
+    # Opposite level words ("Junior" vs "Senior") never merge even with matching text.
+    junior = job("reed", "5", company="North Clinic", title="Junior Ward Nurse",
+                 city="Greater Manchester", description=full, description_is_complete=True)
+    leveled = job("adzuna", "6", company="North Clinic", title="Senior Ward Nurse",
+                  city="Manchester, Greater Manchester", description=summary,
+                  description_is_complete=False)
+    assert len(group_duplicates([junior, leveled], KINDS)) == 2
