@@ -28,8 +28,9 @@ REPEATS_ADS = frozenset({
     "talent", "trabajo", "whatjobs",
 })
 REPEATS_ADS_DOMAINS = frozenset({
-    "drimble.nl", "genaujobs.de", "jobbird.com", "jobs-im-allgaeu.de", "jobs.co.uk", "kimeta.de",
-    "misujob.com", "ujob.uk", "usemimi.com", "werkzoeken.nl", "yourjobs.co.uk",
+    "drimble.nl", "genaujobs.de", "jobbird.com", "jobilize.com", "jobs-im-allgaeu.de",
+    "jobs.co.uk", "kimeta.de", "misujob.com", "topstatecareers.com", "ujob.uk", "usemimi.com",
+    "werkzoeken.nl", "yourjobs.co.uk",
 })
 # Job sites a person applies through, or that show others' ads: a job whose links are all on them
 # has no direct link to the employer yet, so a good one has the employer's posting looked up
@@ -40,10 +41,12 @@ MIDDLEMEN = REPEATS_ADS | frozenset({
     "reed", "stepstone", "totaljobs", "wellfound", "xing", "ziprecruiter",
 })
 MIDDLEMAN_DOMAINS = REPEATS_ADS_DOMAINS | frozenset({
-    "cwjobs.co.uk", "get-in-engineering.de", "get-in-it.de", "haystackapp.io", "intermediair.nl",
-    "irishjobs.ie", "jobs.ie", "kununu.com", "magnet.me", "meinestadt.de",
-    "nationalevacaturebank.nl", "oproma.de", "remotely.de", "startup.jobs", "stellenanzeigen.de",
-    "stellenonline.de", "technojobs.co.uk", "welcometothejungle.com", "workwise.io",
+    "cwjobs.co.uk", "devjobs.de", "experteer.de", "get-in-engineering.de", "get-in-it.de",
+    "haystackapp.io", "heyjobs.co", "intermediair.nl", "irishjobs.ie", "jobs.ie", "kununu.com",
+    "magnet.me", "meinestadt.de", "nationalevacaturebank.nl", "oproma.de", "remotely.de",
+    "salutemyjob.com", "startup.jobs", "stellenanzeigen.de", "stellenonline.de", "studysmarter.de",
+    "technojobs.co.uk", "thesun.co.uk", "welcometothejungle.com", "womenforhire.com",
+    "workwise.io",
 })
 FOUND_EMPLOYER = "Employer's site, found online"
 EXCLUSION_REASON = "CV-Library application route, with no other saved link"
@@ -261,6 +264,7 @@ def links(group: JobGroup, source_names: dict[str, str],
         not c.description_is_complete,
     ))
     employer = next((c for c in copies if allowed(c.employer_url)
+                     and (not middleman(c.employer_url) or application_system(c.employer_url))
                      and not is_agency(c.company)), None)
     # "direct": the employer's own page, which the person's click opens as it is; any other link
     # goes through Jobcu, which skips a page that only passes people on (applylink.py).

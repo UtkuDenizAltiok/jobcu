@@ -8,6 +8,7 @@ request for the full ad. Reed gives posting dates by day.
 import logging
 from collections.abc import Iterator
 from datetime import datetime
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -133,6 +134,14 @@ def _job_types(details: dict) -> list[str]:
     return []
 
 
+def _is_reed_url(url: str) -> bool:
+    try:
+        host = (urlsplit(url).hostname or "").lower().rstrip(".")
+    except ValueError:
+        return False
+    return host == "reed.co.uk" or host.endswith(".reed.co.uk")
+
+
 def to_found_job(item: dict, details: dict | None = None) -> FoundJob:
     source = details or item
     posted = _parse_day(source.get("datePosted") or item.get("date"))
@@ -141,6 +150,8 @@ def to_found_job(item: dict, details: dict | None = None) -> FoundJob:
     if low:
         salary = f"£{low:,.0f}" + (f" – £{high:,.0f}" if high and high != low else "")
     external = (details or {}).get("externalUrl") or None
+    if external and _is_reed_url(external):
+        external = None
     return FoundJob(
         source="reed",
         source_job_id=str(item.get("jobId")),

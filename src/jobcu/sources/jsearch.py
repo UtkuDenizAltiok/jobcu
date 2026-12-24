@@ -125,8 +125,17 @@ APPLICATION_SYSTEMS = (
 )
 
 
+_BOARD_TITLE_SUFFIX = re.compile(r"\.\s+Job\s+in\s+\S.*$", re.IGNORECASE)
+
+
 def _text(value) -> str:
     return value.strip() if isinstance(value, str) else ""
+
+
+def _clean_title(title: str) -> str:
+    """Drop board-appended suffixes like '. Job in Leeds Example Jobs' from JSearch titles."""
+    cleaned = _BOARD_TITLE_SUFFIX.sub("", title).strip()
+    return cleaned or title
 
 
 def _url(value) -> str:
@@ -193,7 +202,7 @@ def _country_of(job: FoundJob, asked: str) -> str | None:
 
 
 def to_found_job(item: dict) -> FoundJob | None:
-    identity, title = _text(item.get("job_id")), _text(item.get("job_title"))
+    identity, title = _text(item.get("job_id")), _clean_title(_text(item.get("job_title")))
     website = _url(item.get("employer_website"))
     primary = _url(item.get("job_apply_link"))
     options, direct = [], []
