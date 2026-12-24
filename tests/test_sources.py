@@ -367,6 +367,16 @@ def test_reed_keeps_fresh_jobs_and_reads_full_ads_on_request():
     assert full.employer_url == "https://careers.acme.example/1"
 
 
+def test_reed_ignores_self_referential_reed_external_url():
+    job = reed.to_found_job(
+        {"jobId": 99, "jobTitle": "Ward Nurse", "employerName": "North Clinic",
+         "locationName": "Leeds", "jobUrl": "https://www.reed.co.uk/jobs/ward-nurse/99"},
+        details={"jobId": 99, "jobDescription": "Full ad text",
+                 "externalUrl": "https://www.reed.co.uk/jobs/ward-nurse/99"},
+    )
+    assert job.employer_url is None
+
+
 # --- Bundesagentur ----------------------------------------------------------------------
 
 

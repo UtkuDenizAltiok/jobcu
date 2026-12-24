@@ -492,7 +492,16 @@ def test_a_search_provider_s_own_link_is_never_shown_as_a_job_s_page():
     ("https://leeds.ujob.uk/jobs/view/108.html", True, True),
     ("https://yourjobs.co.uk/job/fictional-109/1", True, True),
     ("https://www.jobbird.com/uk/job/110-fictional", True, True),
+    ("https://www.jobilize.com/job/fictional-112", True, True),
+    ("https://german.topstatecareers.com/job/fictional-113", True, True),
     ("https://haystackapp.io/jobs/fictional-111", True, False),
+    ("https://jobs.womenforhire.com/job/fictional-114", True, False),
+    ("https://jobs.thesun.co.uk/jobs/fictional-115", True, False),
+    ("https://www.heyjobs.co/en-de/jobs/fictional-116", True, False),
+    ("https://www.experteer.de/career/fictional-117", True, False),
+    ("https://devjobs.de/job/fictional-118", True, False),
+    ("https://salutemyjob.com/job/fictional-119", True, False),
+    ("https://talents.studysmarter.de/jobs/fictional-120", True, False),
     ("https://www.kununu.com/de/job/fictional-106", True, False),
     ("https://portal.oproma.de/jobs/fictional-107", True, False),
     ("https://magnet.me/en/jobs/fictional-5", True, False),
@@ -536,3 +545,23 @@ def test_domain_matched_job_boards_and_aggregators_are_not_mistaken_for_employer
 def test_hosted_employer_application_systems_count_as_direct_links(url):
     assert applications.application_system(url)
     assert not applications.middleman(url)
+
+
+def test_middleman_employer_url_is_never_labelled_as_the_employers_site():
+    reed_url = "https://www.reed.co.uk/jobs/ward-nurse/1001"
+    job = FoundJob("reed", "1001", reed_url, "Ward Nurse", company="North Clinic",
+                   employer_url=reed_url)
+    main, also = applications.links(JobGroup([job], source_kinds={"reed": "job_board"}),
+                                    {"reed": "Reed"}, set())
+    assert main == {"source": "Reed", "url": reed_url, "direct": False}
+    assert also == []
+
+    # A real employer URL or hosted ATS on employer_url still leads as "Employer's site".
+    ats_url = "https://northclinic.wd3.myworkdayjobs.com/External/job/Leeds/Nurse_1"
+    job_ats = FoundJob("reed", "1002", reed_url, "Ward Nurse", company="North Clinic",
+                       employer_url=ats_url)
+    main_ats, also_ats = applications.links(
+        JobGroup([job_ats], source_kinds={"reed": "job_board"}), {"reed": "Reed"}, set()
+    )
+    assert main_ats == {"source": "Employer's site", "url": ats_url, "direct": True}
+    assert also_ats == [{"source": "Reed", "url": reed_url, "direct": False}]

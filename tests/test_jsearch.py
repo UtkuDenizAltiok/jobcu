@@ -1007,3 +1007,14 @@ def test_jsearch_filters_out_jobs_outside_a_named_region(setup):
                     radius_km=None)
     found = list(source.search(JobQuery(["GB"], [england], [term("Nurse")], 24, NOW), ctx))
     assert [job.source_job_id for job in found] == ["f-1", "f-3"]
+
+
+@pytest.mark.parametrize(("raw", "expected"), [
+    ("Primary School Teacher. Job in Leeds Fictional Board Jobs", "Primary School Teacher"),
+    ("Ward Nurse (m/w/d). Job in Hanover Example Careers", "Ward Nurse (m/w/d)"),
+    ("Senior Pastry Chef - Bristol", "Senior Pastry Chef - Bristol"),
+    (". Job in Leeds", ". Job in Leeds"),
+])
+def test_jsearch_strips_board_appended_job_in_location_title_suffix(raw, expected):
+    job = jsearch.to_found_job(item("f-suffix", job_title=raw))
+    assert job is not None and job.title == expected
