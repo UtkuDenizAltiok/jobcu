@@ -28,25 +28,29 @@ REPEATS_ADS = frozenset({
     "talent", "trabajo", "whatjobs",
 })
 REPEATS_ADS_DOMAINS = frozenset({
-    "drimble.nl", "genaujobs.de", "jobbird.com", "jobilize.com", "jobs-im-allgaeu.de",
-    "jobs.co.uk", "kimeta.de", "misujob.com", "topstatecareers.com", "ujob.uk", "usemimi.com",
-    "werkzoeken.nl", "yourjobs.co.uk",
+    "drimble.nl", "expertini.com", "genaujobs.de", "jobbird.com", "jobilize.com",
+    "jobs-im-allgaeu.de", "jobs.co.uk", "kimeta.de", "misujob.com", "recruit.net",
+    "topstatecareers.com", "ujob.uk", "usemimi.com", "werkzoeken.nl", "yourjobs.co.uk",
 })
 # Job sites a person applies through, or that show others' ads: a job whose links are all on them
 # has no direct link to the employer yet, so a good one has the employer's posting looked up
 # (livepostings.py). Search 18's best jobs had only Adzuna, Arbeitsagentur and trabajo links: one
 # ended on CV-Library, one on a blank page.
 MIDDLEMEN = REPEATS_ADS | frozenset({
-    "arbeitnow", "cv-library", "efinancialcareers", "glassdoor", "indeed", "linkedin", "monster",
-    "reed", "stepstone", "totaljobs", "wellfound", "xing", "ziprecruiter",
+    "arbeitnow", "cv-library", "efinancialcareers", "experteer", "glassdoor", "indeed",
+    "linkedin", "monster", "reed", "stepstone", "studysmarter", "totaljobs", "wellfound", "xing",
+    "ziprecruiter",
 })
 MIDDLEMAN_DOMAINS = REPEATS_ADS_DOMAINS | frozenset({
-    "cwjobs.co.uk", "devjobs.de", "experteer.de", "get-in-engineering.de", "get-in-it.de",
-    "haystackapp.io", "heyjobs.co", "intermediair.nl", "irishjobs.ie", "jobs.ie", "kununu.com",
+    "apply4u.co.uk", "careerstructure.com", "cibsejournal.com", "constructionjobs.uk",
+    "cwjobs.co.uk", "devjobs.de", "finest-jobs.com", "fish4.co.uk", "forcesfamiliesjobs.co.uk",
+    "get-in-engineering.de", "get-in-it.de", "hardtechuk.com", "haystackapp.io", "heyjobs.co",
+    "intermediair.nl", "irishjobs.ie", "jobs.ie", "jobs24.co.uk", "jobsuche-bw.de",
+    "jobvector.de", "karriere-hamburg.de", "karriere-suedniedersachsen.de", "kununu.com",
     "magnet.me", "meinestadt.de", "nationalevacaturebank.nl", "oproma.de", "remotely.de",
-    "salutemyjob.com", "startup.jobs", "stellenanzeigen.de", "stellenonline.de", "studysmarter.de",
-    "technojobs.co.uk", "thesun.co.uk", "welcometothejungle.com", "womenforhire.com",
-    "workwise.io",
+    "salutemyjob.com", "sponsorshipscout.co.uk", "startup.jobs", "stellenanzeigen.de",
+    "stellenonline.de", "technojobs.co.uk", "thesun.co.uk", "uniroles.co.uk",
+    "welcometothejungle.com", "womenforhire.com", "workwise.io",
 })
 FOUND_EMPLOYER = "Employer's site, found online"
 EXCLUSION_REASON = "CV-Library application route, with no other saved link"
