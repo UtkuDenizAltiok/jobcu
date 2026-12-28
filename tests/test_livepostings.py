@@ -430,3 +430,72 @@ def test_hosted_ats_links_do_not_trigger_employer_posting_lookup():
         "https://careers-acme.icims.com/jobs/45/role/job",
     ):
         assert not livepostings.needs_posting(board_group(1, ADZUNA.format(1), ats), good)
+
+
+def _group_in(location_text: str, country: str = "DE", title: str = "Ward Nurse",
+              company: str = "North Clinic") -> JobGroup:
+    copy = FoundJob(source="jsearch", source_job_id="1",
+                    url="https://de.linkedin.com/jobs/view/fictional-1",
+                    title=title, company=company, location_text=location_text,
+                    country=country, description=f"{company} in {location_text}.")
+    return JobGroup([copy], source_kinds={"jsearch": "aggregator"})
+
+
+@pytest.mark.parametrize(("job_loc", "country", "url"), [
+    ("Berlin", "DE",
+     "https://careers.northclinic.example/job/M%C3%BCnchen-Ward-Nurse-BY-81371/1448248933/"),
+    ("Köln", "DE",
+     "https://careers.northclinic.example/job/M%C3%BCnchen-Ward-Nurse-BY-81371/1448248933/"),
+    ("Berlin", "DE",
+     "https://northclinic.wd3.myworkdayjobs.com/Careers/job/Munich/Ward-Nurse_R1"),
+    ("Leeds", "GB",
+     "https://careers.northclinic.example/jobs/ward-nurse-bristol"),
+])
+def test_posting_url_for_a_different_distant_city_is_rejected(job_loc, country, url):
+    reply = ResearchReply("notes", [Source(url)], Usage(10, 5, web_searches=1))
+    job = _group_in(job_loc, country)
+    assert livepostings.why_not_usable(url, reply, job) == "a posting in a different city"
+    assert not livepostings.usable(url, reply, job)
+
+
+@pytest.mark.parametrize(("job_loc", "country", "url", "title", "company"), [
+    # Same city matches.
+    ("Munich", "DE",
+     "https://careers.northclinic.example/job/M%C3%BCnchen-Ward-Nurse-BY-81371/1448248933/",
+     "Ward Nurse", "North Clinic"),
+    # Nearby commuter town within 60 km matches (Beaconsfield is ~9 km from High Wycombe).
+    ("High Wycombe", "GB",
+     "https://careers.northclinic.example/job-details/ward-nurse-beaconsfield",
+     "Ward Nurse", "North Clinic"),
+    # Multi-city job accepts a posting for any one of its listed cities (semicolon or comma).
+    ("Hamburg; Munich", "DE",
+     "https://northclinic.wd3.myworkdayjobs.com/Careers/job/Hamburg/Ward-Nurse_R1",
+     "Ward Nurse", "North Clinic"),
+    ("St. Wendel, Bad Homburg", "DE",
+     "https://northclinic.wd3.myworkdayjobs.com/Careers/job/St-Wendel-Germany/Ward-Nurse_R1",
+     "Ward Nurse", "North Clinic"),
+    # Country-only job (town not yet known) is not rejected on city.
+    ("Deutschland", "DE",
+     "https://careers.northclinic.example/job/M%C3%BCnchen-Ward-Nurse-BY-81371/1448248933/",
+     "Ward Nurse", "North Clinic"),
+    # Generic job/slug words ("stelle", "reading", "essen") and street addresses never false-fire.
+    ("Darmstadt", "DE",
+     "https://careers.northclinic.example/job/stelle-ward-nurse-darmstadt",
+     "Ward Nurse", "North Clinic"),
+    ("Berlin", "DE",
+     "https://careers.northclinic.example/job/stelle-ward-nurse-full-time",
+     "Ward Nurse", "North Clinic"),
+    ("London", "GB",
+     "https://northclinic.wd3.myworkdayjobs.com/Careers/job/GBGlasgow2-Atlantic-Square-York-Street/Ward-Nurse_R1",
+     "Ward Nurse", "North Clinic"),
+    # A city word that is part of the job title or company name is ignored.
+    ("Berlin", "DE",
+     "https://careers.northclinic.example/jobs/hamburg-clinic-ward-nurse",
+     "Ward Nurse", "Hamburg Clinic GmbH"),
+])
+def test_posting_url_location_guard_keeps_same_nearby_multi_city_and_generic_urls(
+        job_loc, country, url, title, company):
+    reply = ResearchReply("notes", [Source(url)], Usage(10, 5, web_searches=1))
+    job = _group_in(job_loc, country, title=title, company=company)
+    assert livepostings.why_not_usable(url, reply, job) == ""
+    assert livepostings.usable(url, reply, job)

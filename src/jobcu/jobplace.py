@@ -95,7 +95,8 @@ different vacancy with the same title. Respect blocked pages and do not log in o
 restrictions. Search for every job before answering: an answer from memory is a guess. Then, \
 for each job, write down what the ad itself says about:
 - the full web address (URL) of that open vacancy page on the employer's own careers site (or \
-the agency's own page for a staffing agency ad) when found in the results;
+the agency's own page for a staffing agency ad) when found in the results; never give a posting \
+URL for a different, distant city than the job's workplace;
 - the town or city where the work is. For a staffing agency or recruiter, that is the client's \
 site the ad names, never the agency's own office;
 - the languages it asks for, in the ad's own words, and whether each is required or a plus;
