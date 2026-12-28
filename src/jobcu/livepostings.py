@@ -35,11 +35,12 @@ import threading
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import asdict
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from pydantic import BaseModel
 
-from jobcu import applications, preparation
+from jobcu import applications, preparation, travel
+from jobcu import places as place_list
 from jobcu.ai.base import (
     ONE_ANSWER_PROBLEMS,
     AIError,
@@ -51,6 +52,7 @@ from jobcu.ai.base import (
 )
 from jobcu.ai.client import AIClient, in_parallel
 from jobcu.dedupe import JobGroup
+from jobcu.text import normalise
 from jobcu.travel import job_country
 
 log = logging.getLogger(__name__)
@@ -76,7 +78,10 @@ job below (ID | title | company | country | place | the job site link Jobcu has 
 | the ad's opening words), search the web once for its title together with its company and place, \
 and pick the best matching open vacancy address from the search results without fetching full \
 pages. The site behind the link may have reworded the title or named \
-a nearby town: match the vacancy by its company and duties. Search again only when the results \
+a nearby suburb or commuter town: match the vacancy by its company, duties and area, but when the \
+job names a town or city, never substitute a posting for a different, distant city (answer NOT \
+FOUND unless the page is for that same city/area or explicitly lists that city among its \
+locations). Search again only when the results \
 show a different vacancy, a closed notice or only list other sites' ads, for example on the \
 employer's own careers site. Never substitute a different vacancy, and never give a page whose \
 result says the vacancy is closed, filled or no longer accepts applications. Prefer the \
@@ -198,7 +203,136 @@ def why_not_usable(url: str, reply: ResearchReply, group: JobGroup) -> str:
         return "a site that only repeats other sites' ads"
     if _address(url) in {_address(link) for link in _links(group)}:
         return "one of the job's own links"
+    if _url_names_other_place(url, group):
+        return "a posting in a different city"
     return ""
+
+
+# A careers URL naming a town further than this from every known workplace of the job points to
+# another city's vacancy (e.g. a Munich career page substituted for a Berlin or Cologne listing),
+# while suburbs and commuter towns (e.g. Beaconsfield/High Wycombe, Marienfelde/Berlin) pass.
+WRONG_CITY_KM = 60.0
+_MIN_URL_CITY_PEOPLE = 30_000
+_JOB_PATH_MARKERS = frozenset({
+    "job", "jobs", "vacancy", "vacancies", "stellenangebote", "stellenangebot", "stelle",
+    "karriere", "careers", "career", "job-details", "position", "positions", "opening",
+    "openings", "o", "apply",
+})
+# Common English/German job, street or slug words that also happen to be city names.
+_URL_NON_CITY_WORDS = frozenset({
+    "stelle", "essen", "reading", "bath", "sale", "deal", "march", "street", "wells", "fleet",
+    "ware", "bury", "nice", "tours", "orange", "mobile", "brand", "halle", "barry", "rugby",
+    "leer", "hamm", "hof", "berg", "stein", "grove", "park", "north", "south", "east", "west",
+    "square", "road", "lane", "way", "gate", "hill", "cross", "bridge", "green", "field",
+    "heath", "wood", "bank", "house", "court", "close", "place", "view",
+})
+_NON_TITLE_FOLLOWERS = frozenset({"apply", "description", "details", "view"})
+
+
+def _known_workplaces(group: JobGroup, country: str) -> tuple[list[tuple[float, float]], set[str]]:
+    """Every known workplace coordinate and town name for `group` in `country`."""
+    points: list[tuple[float, float]] = []
+    names: set[str] = set()
+
+    def add_town(town: place_list.Town | None) -> None:
+        if town is not None:
+            points.append((town.latitude, town.longitude))
+            names.add(normalise(town.name))
+
+    for copy in group.copies:
+        sites = travel._listed_sites(copy, country)
+        if sites:
+            for town in sites:
+                add_town(town)
+        elif copy.location_text:
+            add_town(place_list.locate(copy.location_text, country))
+            for part in copy.location_text.split(","):
+                part = part.strip()
+                if part:
+                    add_town(place_list.find(part, country))
+    for name in travel.found_places(group):
+        add_town(place_list.locate(name, country))
+    point = travel.job_point(group)
+    if point is not None:
+        points.append((point.latitude, point.longitude))
+        if point.town:
+            names.add(normalise(point.town))
+    return points, names
+
+
+def _exact_url_town(phrase: str, country: str, ignore_words: set[str],
+                    min_people: int) -> place_list.Town | None:
+    key = normalise(phrase)
+    if not key or key in _URL_NON_CITY_WORDS or key in ignore_words:
+        return None
+    if place_list._is_region(phrase, country):
+        return None
+    town = place_list.find(phrase, country)
+    if town is None or town.people < min_people:
+        return None
+    return town
+
+
+def _url_places(url: str, country: str, ignore_words: set[str]) -> list[place_list.Town]:
+    """Unambiguous city names encoded in structured career-site URL path slots (Workday
+    `/job/<Location>/<Title>`, SuccessFactors `/job/<City>-<Title>/<id>/`, or leading/trailing
+    city tokens in a job slug)."""
+    try:
+        segs = [unquote(seg) for seg in urlsplit(url).path.split("/") if seg]
+    except ValueError:
+        return []
+    found: list[place_list.Town] = []
+    for i, seg in enumerate(segs):
+        if seg.lower() not in _JOB_PATH_MARKERS or i + 1 >= len(segs):
+            continue
+        nxt = segs[i + 1]
+        toks = [tok for tok in re.split(r"[-_]+", nxt) if tok]
+        if not toks:
+            continue
+        # Dedicated location segment (e.g. Workday `/job/Munich/Role` or `/job/GB---Basildon/Role`).
+        if (i + 2 < len(segs) and not segs[i + 2].isdigit()
+                and segs[i + 2].lower() not in _NON_TITLE_FOLLOWERS):
+            whole = _exact_url_town(" ".join(toks), country, ignore_words, min_people=0)
+            if whole is not None:
+                found.append(whole)
+                continue
+        if len(toks) >= 2:
+            for k in (3, 2, 1):
+                if len(toks) >= k:
+                    town = _exact_url_town(" ".join(toks[:k]), country, ignore_words,
+                                           min_people=0 if k >= 2 else _MIN_URL_CITY_PEOPLE)
+                    if town is not None:
+                        found.append(town)
+                        break
+            end_toks = toks[:-1] if toks[-1].isdigit() else toks
+            for k in (3, 2, 1):
+                if len(end_toks) >= k:
+                    town = _exact_url_town(" ".join(end_toks[-k:]), country, ignore_words,
+                                           min_people=0 if k >= 2 else _MIN_URL_CITY_PEOPLE)
+                    if town is not None:
+                        found.append(town)
+                        break
+    return found
+
+
+def _url_names_other_place(url: str, group: JobGroup) -> bool:
+    """True when the job has a known town and the found URL's path clearly names a different,
+    distant city (never rejecting multi-city matches or nearby commuter towns)."""
+    country = job_country(group)
+    if country is None:
+        return False
+    workplaces, known_names = _known_workplaces(group, country)
+    if not workplaces:
+        return False
+    ignore = (set(normalise(group.main.company or "").split())
+              | set(normalise(group.main.title or "").split())) - known_names
+    url_towns = _url_places(url, country, ignore)
+    if not url_towns:
+        return False
+    return not any(
+        place_list.km(lat, lon, town.latitude, town.longitude) <= WRONG_CITY_KM
+        for town in url_towns for lat, lon in workplaces
+    )
 
 
 _SITE_NAME = re.compile(r"(?:[a-z0-9-]+\.)+[a-z]{2,}")
