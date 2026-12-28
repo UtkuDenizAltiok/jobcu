@@ -540,6 +540,25 @@ def test_the_quick_pass_reads_the_town_an_ad_names_when_its_site_gave_only_a_cou
                              order["2"]: [], order["3"]: []}
 
 
+def test_quick_pass_reads_the_town_named_in_another_merged_copys_title():
+    from jobcu.dedupe import JobGroup
+
+    # Country-only listings merged into one group: the longest copy omits the town, while a
+    # merged copy names the town in its title ("... - Ulm, DE").
+    primary = country_only("Ward Nurse gesucht", "North Clinic is a modern healthcare provider "
+                           "with strong clinical teams across Europe.", job_id="10")
+    primary.company = "North Clinic"
+    with_city = country_only("Ward Nurse - Ulm, DE", "North Clinic is a modern provider.",
+                             job_id="11")
+    with_city.company = "North Clinic"
+    group = JobGroup([primary, with_city], source_kinds={"adzuna": "aggregator"})
+    adapter = Scripted(lambda r: {"clearly_unrelated": [],
+                                  "places": [{"id": "J0", "places": ["Ulm", "Munich"]}]})
+    result = quick_pass(client(adapter), PROFILE, [group], [0])
+    assert "Ward Nurse - Ulm, DE" in adapter.prompts[0]
+    assert result.places == {0: ["Ulm"]}
+
+
 @pytest.mark.parametrize("title", ["Hardware Engineer", "Ward Nurse", "Primary Teacher"])
 @pytest.mark.parametrize("quote", ["Workplace: Munich", "", "Workplace: Hamburg",
                                    "A later workplace: Munich"])
