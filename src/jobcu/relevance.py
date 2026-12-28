@@ -137,6 +137,20 @@ def names_own_title(title: str, own_titles: list[str], job_types: list[str] | No
     return any(name and f" {name} " in words for name in map(normalise, own_titles))
 
 
+def _copy_titles(group: JobGroup) -> str:
+    """The primary title plus any distinct title from merged copies (for example when one
+    country-only board listing puts the workplace town in its title while another omits it)."""
+    primary = group.best_description_copy.title
+    seen = {normalise(primary)}
+    titles = [primary]
+    for copy in group.copies:
+        key = normalise(copy.title)
+        if key and key not in seen:
+            seen.add(key)
+            titles.append(copy.title)
+    return " / ".join(titles)
+
+
 def quick_pass(
     client: AIClient, profile: Profile, groups: list[JobGroup], indexes: list[int], *,
     on_result: Callable[[int, bool, list[str] | None], None] | None = None,
@@ -170,7 +184,8 @@ def quick_pass(
             job = groups[index].best_description_copy
             text = " ".join(job.description.split())
             if index in result.places:
-                lines.append(f"J{index} | {job.title} | {job.company or 'company unknown'} | "
+                lines.append(f"J{index} | {_copy_titles(groups[index])} | "
+                             f"{job.company or 'company unknown'} | "
                              f"{text[:PLACE_TEXT_CHARS]} | WHERE?")
             else:
                 lines.append(f"J{index} | {job.title} | {job.company or 'company unknown'} | "
@@ -219,8 +234,10 @@ def quick_pass(
 def _named_in_ad(group: JobGroup, answered: list[str]) -> list[str]:
     """The answered places the ad really names, and that are towns rather than a country or a
     region: anything else would be a guess."""
-    job = group.best_description_copy
-    text = f" {normalise(job.title)} {normalise(job.description)} "
+    parts = [normalise(copy.title) for copy in group.copies] + [
+        normalise(copy.description) for copy in group.copies
+    ]
+    text = f" {' '.join(parts)} "
     country = next((copy.country for copy in group.copies if copy.country), None)
     kept: list[str] = []
     for place in answered:
