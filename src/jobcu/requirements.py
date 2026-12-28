@@ -210,6 +210,25 @@ def _bracket_items(value: str) -> set[str]:
     return {item.strip() for part in parts for item in re.split(r"[;,]", part) if item.strip()}
 
 
+def _clause_in_profile(clause: str, keys: frozenset[str], values: set[str]) -> bool:
+    """A verbatim profile value (or multi-word span of one, keeping punctuation intact) checked
+    before comma-splitting, so comma-containing skill items joined with ';' stay whole while
+    fabricated splits like 'Ward, care' still fail."""
+    cleaned = clause.strip(_SURROUNDING_QUOTES).strip()
+    label = re.match(r"([\w ]+?)\s*:\s*(.+)", cleaned)
+    if label and _plain(label.group(1)) in keys:
+        cleaned = label.group(2).strip().strip(_SURROUNDING_QUOTES).strip()
+    plain_clause = _plain(cleaned)
+    if not plain_clause:
+        return False
+    if plain_clause in values:
+        return True
+    if len(plain_clause.split()) <= 1:
+        return False
+    pattern = re.compile(rf"(?<!\w){re.escape(plain_clause)}(?!\w)")
+    return any(pattern.search(value) for value in values)
+
+
 def _profile_quote(words: str, profile: str | dict) -> bool:
     documents = ""
     if isinstance(profile, dict):
@@ -236,6 +255,8 @@ def _profile_quote(words: str, profile: str | dict) -> bool:
         return False
     for clause in clauses:
         cleaned = clause.strip(_SURROUNDING_QUOTES).strip()
+        if _clause_in_profile(cleaned, keys, values):
+            continue
         if documents and len(cleaned.split()) > 1 and _stated_in(cleaned, documents):
             continue
         facts = _named_facts(clause, keys, value_set)
