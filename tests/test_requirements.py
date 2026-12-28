@@ -766,3 +766,42 @@ def test_empty_profile_quote_downgrade_shows_clear_explanation_while_invented_qu
     bare = absent.model_copy(update={"explanation": ""})
     bare_result = score([bare], hard=14)
     assert "the supporting profile wording could not be verified" in bare_result["notes"][0]
+
+
+@pytest.mark.parametrize("quote", [
+    "Triage, wound care, and medication administration; Patient handover, charting, and escalation",
+    "skills: Triage, wound care, and medication administration; "
+    "Patient handover, charting, and escalation",
+    "wound care, and medication administration; Patient handover, charting",
+    "Lesson planning, grading, and pastoral care... Classroom management",
+])
+def test_comma_containing_profile_values_joined_with_semicolons_verify_cleanly(quote):
+    person = {
+        **PROFILE.model_dump(),
+        "skills": [
+            "Triage, wound care, and medication administration",
+            "Patient handover, charting, and escalation",
+            "Lesson planning, grading, and pastoral care",
+            "Classroom management",
+        ],
+    }
+    assert requirements._profile_quote(quote, person)
+
+
+@pytest.mark.parametrize("quote", [
+    "Triage, wound care, and surgical robotics; Patient handover, charting, and escalation",
+    "grading; Classroom management",  # single word lifted from a comma list is not standalone
+    "Triage, wound, care",  # fabricated comma inside a multi-word phrase
+    "No triage, wound care, and medication administration",
+])
+def test_comma_containing_profile_clause_check_still_rejects_inventions_and_fragments(quote):
+    person = {
+        **PROFILE.model_dump(),
+        "skills": [
+            "Triage, wound care, and medication administration",
+            "Patient handover, charting, and escalation",
+            "Lesson planning, grading, and pastoral care",
+            "Classroom management",
+        ],
+    }
+    assert not requirements._profile_quote(quote, person)
