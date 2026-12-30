@@ -218,9 +218,16 @@ cover that continuation, while usage is cumulative.
   marked it Not interested (`search._reposts_to_assess`). A job Jobcu has never shown, which the
   employer's own career site lists from before the window while another copy (a job site's, or
   the employer's listing made again) is dated inside it, was posted again and is still open (the
-  employer's list was read today): it stays, dated the day it was posted again, with the
-  employer's page as its main link and "reposted, first posted by the employer on <day>"
-  (`filters.first_posted_by_employer`). A job site's older copy alone still proves a job old:
+  employer's list was read today): it stays up to 30 days (`filters.MAX_RELISTED_AGE`), with the
+  employer's page as its main link, no "New" badge, and "employer posted X days ago (<day>)"
+  (`filters.first_posted_by_employer`). Re-listed postings older than 30 days leave, while good
+  jobs reposted inside the window within 30 days still appear clearly labelled as reposted. Direct
+  employer and ATS pages found online
+  are politely verified via `onlinepostings.py` (following robots.txt and never visiting
+  middleman/pay-per-click job boards or `applylink.NEVER_READ` sites) to read real posting dates,
+  closing dates and structured job data, while `livepostings.py` records grounded online posting
+  dates from search notes and `jobidentity.py` remembers canonical direct vacancy URLs across
+  searches. A job site's older copy alone still proves a job old:
   sites list ads late and date them again. Saved results follow the same rules when opened.
   Modification timestamps and sitemap lastmod do not establish an original posting date.
   A date given only as a day is the whole day where it was written. A country's job service
@@ -767,7 +774,7 @@ CLAUDE.md imports it), LICENSE and Python/tool configuration.
 | Places/criteria | `countries.py`, `location.py`, `reference_places.py`, `reference_sources.py`, `reference_tables.py`, `places.py`, `placenames.py`, `travel.py`; supported geography, query interpretation, finite reference-city evidence, exact table calculations and measurements. |
 | Discovery | `keywords.py`, `wordyield.py`, `employers.py`; multilingual words, what each brought in each search (`search_word_yield`) and words replaced when they found nothing in three searches (`search_words_learned`), employers the person's AI finds every few weeks (a country's short answer, under `employers.SHORT_ANSWER` names, is asked once more for employers not yet named; also those whose careers page lists jobs as plain links: `listpages.recognise` finds the links' shape, kept when a job page carries job data), and employers' career sites learned from the links of each search's jobs. |
 | Evidence/matching | `text.py`, `jobposting.py`, `jobpage.py` (job pages without job data, read as text), `dedupe.py`, `filters.py`, `freshness.py`, `listmemory.py`, `relevance.py`, `jobplace.py`, `requirements.py`, `recheck.py`, `scoring.py`; text extraction, filtering, dates (also from a job's first sight on its employer's list), research, grounded requirements, saved-ad recovery and fit. |
-| Results/evaluation | `applications.py`, `applylink.py`, `employerpostings.py`, `livepostings.py`, `vacancy_evidence.py`, `jobidentity.py`, `jobstore.py`, `quality.py`, `quality_api.py`; application routes, apply links found on a click, employers' own postings of board-only jobs, verified original facts, remembered jobs, saved results and independent score checks. |
+| Results/evaluation | `applications.py`, `applylink.py`, `employerpostings.py`, `livepostings.py`, `onlinepostings.py`, `vacancy_evidence.py`, `jobidentity.py`, `jobstore.py`, `quality.py`, `quality_api.py`; application routes, apply links found on a click, employers' own postings of board-only jobs, polite direct-employer posting verification, verified original facts, remembered jobs, saved results and independent score checks. |
 | Private comparison capture | `review_capture.py`; explicitly armed one-run document/candidate/request/response evidence outside Git, without searches, timers or paid replay. `source_answers.py` keeps the job sites' answers for a twin search and gives them to it. |
 | `ai/` | `client.py` is the sole AI entry point; provider adapters, schemas, errors and token/web usage. `chatgpt_account.py` keeps the ChatGPT sign-in and `chatgpt_adapter.py` uses the person's ChatGPT plan; `claude_code.py` finds, checks and runs the person's own Claude Code and `claude_plan_adapter.py` uses their Claude plan through it; `antigravity_cli.py` finds, checks and runs the person's own Antigravity CLI (`agy`) and `gemini_plan_adapter.py` uses their Gemini plan through it. |
 | `sources/` | Isolated adapters and the registry. `base.py` defines `JobSource`; `http.py` applies polite requests/robots; `budget.py` tracks limits; `matching.py` matches lists; `careers.py` uses the directory; `careerlinks.py` recognizes career hosts. See [SOURCES](SOURCES.md). |

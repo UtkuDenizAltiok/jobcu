@@ -31,6 +31,7 @@ from jobcu import (
     jobplace,
     jobstore,
     livepostings,
+    onlinepostings,
     pipeline,
     preparation,
     quality,
@@ -59,9 +60,11 @@ from jobcu.filters import (
     apply_rules,
     fails_a_condition,
     fails_named_places,
+    first_posted_by_employer,
     leaves_for_job_type,
+    relist_too_old,
 )
-from jobcu.freshness import window_start
+from jobcu.freshness import parse_iso, window_start
 from jobcu.keystore import KeyStore
 from jobcu.keywords import (
     LEARN_SEARCHES,
@@ -1087,6 +1090,90 @@ def _shown_before_in_found_town(groups, job_pool, indexes, started_at,
     return reasons
 
 
+def _record_first_posted_online(job_pool, index: int, when: datetime) -> None:
+    """Keep the earliest verified online/employer posting date discovered for this pool job."""
+    existing = parse_iso(job_pool.jobs[index].first_posted_online)
+    if existing is None or when < existing:
+        job_pool.jobs[index].first_posted_online = when.isoformat()
+
+
+def _filter_verified_postings(groups, job_pool, indexes, started_at,
+                              posted_within_hours) -> dict[int, str]:
+    """Drop jobs whose verified employer/online posting is closed, older than MAX_RELISTED_AGE
+    (30 days), or already shown and ineligible to reappear as a repost.
+
+    A job posted <= 30 days ago that was genuinely reposted inside the search window stays and is
+    clearly labelled as reposted with the employer's original posting date (never "New") when it
+    passes the normal repost rules (_reposts_to_assess) or has never been shown before."""
+    if not indexes:
+        return {}
+    start = window_start(started_at, posted_within_hours)
+    reasons: dict[int, str] = {}
+    still_in: list[int] = []
+    for index in indexes:
+        group = groups[index]
+        if group.closes_at is not None and group.closes_at < started_at:
+            reasons[index] = "closed"
+            continue
+        online_date = parse_iso(job_pool.jobs[index].first_posted_online)
+        first_posted = first_posted_by_employer(group, start, online_date=online_date)
+        if relist_too_old(first_posted, started_at):
+            reasons[index] = "too_old"
+            continue
+        still_in.append(index)
+    # Re-check job memory now that canonical posting URLs or verified employer titles exist.
+    check_memory = [
+        i for i in still_in
+        if not job_pool.jobs[i].reposted_first_seen
+        and (groups[i].link_from_web or any(c.source == "employer_page" for c in groups[i].copies))
+    ]
+    if not check_memory:
+        return reasons
+    remembered, repeats = jobstore.find_jobs([groups[i] for i in check_memory])
+    looked_ids = ([job_id for job_id in remembered if job_id]
+                  + [job_id for same in repeats for job_id in same])
+    shown = jobstore.first_assessed(looked_ids)
+    last = jobstore.last_assessed(looked_ids)
+    states = jobstore.states([job_id for job_id in remembered if job_id])
+    before_window: list[int] = []
+    shown_at: list[datetime | None] = []
+    last_shown_at: list[datetime | None] = []
+    for position, (index, job_id, same) in enumerate(zip(check_memory, remembered, repeats,
+                                                         strict=True)):
+        dates = [shown[i] for i in ([job_id] if job_id else same) if i in shown]
+        first = min(dates) if dates else None
+        last_dates = [last[i] for i in ([job_id] if job_id else same) if i in last]
+        recent = max(last_dates) if last_dates else first
+        shown_at.append(first)
+        last_shown_at.append(recent)
+        state = states.get(job_id) if job_id else None
+        if state is not None and state.dismissed:
+            reasons[index] = "dismissed"
+        elif first is None or first >= started_at:
+            continue
+        elif recent is not None and start <= recent < started_at:
+            reasons[index] = "shown_before"
+        elif first < start:
+            reasons[index] = "repost"
+            before_window.append(position)
+        else:
+            reasons[index] = "shown_before"
+    if before_window:
+        kept_reposts = [job.group for job in job_pool.jobs if job.reposted_first_seen]
+        already = set(jobstore.find_job_ids(kept_reposts)) if kept_reposts else set()
+        reposts = _reposts_to_assess(
+            [groups[i] for i in check_memory],
+            [p for p in before_window if remembered[p] not in already],
+            remembered, [states.get(job_id) if job_id else None for job_id in remembered],
+            shown_at, started_at, last_shown_at=last_shown_at)
+        for position, first_shown in reposts.items():
+            job_pool.jobs[check_memory[position]].reposted_first_seen = first_shown
+            del reasons[check_memory[position]]
+    if reasons:
+        log.info("Filtered after verifying employer postings: %s", dict(Counter(reasons.values())))
+    return reasons
+
+
 def _preserve_interrupted_pool(run, job_pool) -> None:
     """Keep completed evidence without masking the failure or starting more work."""
     if run.capture:
@@ -1479,10 +1566,31 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
                    f"Looking for the employers' own postings of {len(need_posting)} jobs")
         with until_stopped():
             checkpoint()
-            posted = livepostings.find_postings(client, groups, need_posting,
-                                                research_cache=job_pool.research_notes)
+            posted = livepostings.find_postings(
+                client, groups, need_posting,
+                research_cache=job_pool.research_notes,
+                started_at=started_at,
+                on_date=lambda idx, when: _record_first_posted_online(job_pool, idx, when),
+            )
             found_online.append(
                 f"the employer's posting for {posted} of {len(need_posting)} jobs")
+    need_verify = [i for i in candidates
+                   if onlinepostings.needs_verification(groups[i], job_pool.jobs[i].scored)]
+    if need_verify and http is not None and not stopped:
+        run.update("places", "running",
+                   f"Verifying posting dates on {len(need_verify)} direct employer links")
+        with until_stopped():
+            onlinepostings.verify_postings(
+                groups, need_verify, http, started_at, form.posted_within_hours,
+                should_stop=lambda: run.stop_requested,
+                on_first_posted=lambda idx, when: _record_first_posted_online(job_pool, idx, when),
+            )
+    verified_dropped = _filter_verified_postings(
+        groups, job_pool, candidates, started_at, form.posted_within_hours)
+    if verified_dropped:
+        seen_again.update(verified_dropped)
+        candidates = [i for i in candidates if i not in verified_dropped]
+        location_pending = {i for i in location_pending if i not in verified_dropped}
     unavailable = client.web_research_unavailable_reason()
     if stopped:
         run.update("places", "interrupted", "Found online before you stopped: "
@@ -1647,6 +1755,7 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
             first_seen_at=first_seen.get(id_of[index]),
             reported_links=reported_links,
             reposted_first_seen=job_pool.jobs[index].reposted_first_seen,
+            first_posted_online=parse_iso(job_pool.jobs[index].first_posted_online),
             same_ad_in=[place for other in elsewhere.get(index, [])
                         if (place := pipeline.card_place(groups[other], plan.countries))],
             same_vacancy_posters=posters.get(index),
@@ -1798,6 +1907,7 @@ def _publish_preliminary_results(
             first_seen_at=first_seen.get(id_of[index]) if id_of[index] else None,
             reported_links=reported_links,
             reposted_first_seen=job_pool.jobs[index].reposted_first_seen,
+            first_posted_online=parse_iso(job_pool.jobs[index].first_posted_online),
             same_ad_in=[place for other in elsewhere.get(index, [])
                         if (place := pipeline.card_place(groups[other], plan.countries))],
             same_vacancy_posters=posters.get(index),
@@ -2136,8 +2246,27 @@ def _assess_late_jobs(
         key=lambda i: (i in late_location_pending, -_score(job_pool.jobs[i])),
     )
     if need_posting and not client.web_research_unavailable_reason():
-        livepostings.find_postings(client, groups, need_posting,
-                                   research_cache=job_pool.research_notes)
+        livepostings.find_postings(
+            client, groups, need_posting,
+            research_cache=job_pool.research_notes,
+            started_at=started_at,
+            on_date=lambda idx, when: _record_first_posted_online(job_pool, idx, when),
+        )
+    late_verify = [i for i in late_candidates
+                   if onlinepostings.needs_verification(groups[i], job_pool.jobs[i].scored)]
+    if late_verify and http is not None:
+        onlinepostings.verify_postings(
+            groups, late_verify, http, started_at, form.posted_within_hours,
+            should_stop=lambda: run.stop_requested,
+            on_first_posted=lambda idx, when: _record_first_posted_online(job_pool, idx, when),
+        )
+    late_verified_dropped = _filter_verified_postings(
+        groups, job_pool, late_candidates, started_at, form.posted_within_hours)
+    if late_verified_dropped:
+        late_seen_again.update(late_verified_dropped)
+        late_candidates = [i for i in late_candidates if i not in late_verified_dropped]
+        late_location_pending = {i for i in late_location_pending
+                                 if i not in late_verified_dropped}
 
     return {
         "candidates": [*existing_candidates, *late_candidates],

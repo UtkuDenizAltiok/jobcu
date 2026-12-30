@@ -1263,6 +1263,23 @@ function jobLink(card, link) {
 }
 
 function postedLabel(card) {
+  if (card.first_posted_at) {
+    const first = new Date(card.first_posted_at);
+    const now = new Date();
+    const days = Math.max(0, Math.round(
+      (Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) -
+        Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), first.getUTCDate())) /
+        86400000,
+    ));
+    const day = first.toLocaleDateString(undefined, { day: "numeric", month: "long" });
+    const age = days <= 0 ? "today" : days === 1 ? "1 day ago" : `${days} days ago`;
+    const listed = card.posted_at ? `re-listed ${postedLabelRaw(card).replace(/^posted /, "")}` : "";
+    return [`employer posted ${age} (${day})`, listed].filter(Boolean).join(" · ");
+  }
+  return postedLabelRaw(card);
+}
+
+function postedLabelRaw(card) {
   if (!card.posted_at) return "posting date unknown";
   const posted = new Date(card.posted_at);
   const now = new Date();
@@ -1293,21 +1310,24 @@ function closingLabel(card) {
 
 // An old ad posted again looks fresh: say when Jobcu first showed this job. A job shown a week
 // or more before and really posted again now is listed on purpose, with its earlier score. One
-// never shown, which the employer's own site lists from before, says when the employer posted it.
+// never shown, which the employer's own site lists from before, shows its real employer date in
+// postedLabel above.
 function repostLabel(card) {
-  const when = card.first_posted_at || card.first_seen_at;
+  if (card.first_posted_at) return null;
+  const when = card.first_seen_at;
   if (!when) return null;
   const day = new Date(when).toLocaleDateString(undefined, {
     day: "numeric", month: "long",
   });
-  if (card.first_posted_at) return `reposted, first posted by the employer on ${day}`;
   return card.reposted ? `reposted, first seen ${day}` : `first seen by Jobcu on ${day}`;
 }
 
 function renderCard(card) {
   const band = card.score === null ? "" : card.score >= 75 ? "high" : card.score >= 50 ? "mid" : "";
   const title = el("h3", { class: "job-title" }, document.createTextNode(card.title));
-  if (card.is_new && view.list === "results") title.append(el("span", { class: "badge new", text: "New" }));
+  if (card.is_new && !card.first_posted_at && view.list === "results") {
+    title.append(el("span", { class: "badge new", text: "New" }));
+  }
   if (card.state.applied) title.append(el("span", { class: "badge applied", text: "Applied" }));
   else if (card.state.saved) title.append(el("span", { class: "badge saved", text: "Saved" }));
   if (card.possible_duplicate_of) {

@@ -18,7 +18,16 @@ from datetime import UTC, datetime, timedelta
 from jobcu import db
 from jobcu.dedupe import JobGroup, group_duplicates
 from jobcu.freshness import parse_iso
-from jobcu.jobidentity import IdentityIndex, aliases, copy_key, family_ids, fingerprints, rows
+from jobcu.jobidentity import (
+    IdentityIndex,
+    aliases,
+    copy_key,
+    family_ids,
+    fingerprints,
+    posting_url_key,
+    rows,
+    url_keys,
+)
 from jobcu.jobidentity import identity_keys as identity_keys  # preserved helper for local tools
 from jobcu.sources.base import FoundJob
 
@@ -48,10 +57,31 @@ def find_jobs(groups: list[JobGroup]) -> tuple[list[int | None], list[set[int]]]
     """The remembered job for each group, and for a group that matches several remembered jobs
     exactly (employer, title and town) and so none of them, those jobs."""
     add_town_keys()
+    if any(url_keys(group) for group in groups):
+        add_posting_url_keys()
     with db.connect() as conn:
         index = IdentityIndex.load(conn, groups)
         ids = [index.resolve(group) for group in groups]
         return ids, [index.repeats.get(id(group), set()) for group in groups]
+
+
+def add_posting_url_keys() -> None:
+    """Once: index direct vacancy URLs already kept on saved cards, so re-scraped board copies
+    pointing to the same posting are recognised as the same job."""
+    with db.connect(write=True) as conn:
+        if conn.execute("SELECT 1 FROM repairs_done WHERE name = 'posting_url_keys'").fetchone():
+            return
+        found = []
+        for job_id, card_json in conn.execute("SELECT job_id, card_json FROM job_cards"):
+            try:
+                card = json.loads(card_json)
+            except ValueError:
+                continue
+            main_link = card.get("main_link") or {}
+            if main_link.get("direct") and (key := posting_url_key(main_link.get("url"))):
+                found.append((key, job_id))
+        conn.executemany("INSERT OR IGNORE INTO job_keys (key, job_id) VALUES (?, ?)", found)
+        conn.execute("INSERT OR IGNORE INTO repairs_done (name) VALUES ('posting_url_keys')")
 
 
 def add_town_keys() -> None:
@@ -157,6 +187,7 @@ def remember(groups: list[JobGroup], search_id: int) -> tuple[list[int], list[bo
             new.append(first_search[job_id] == search_id)
             copy_rows.extend((copy_key(c.source, c.source_job_id), job_id)
                              for c in group.copies if c.source_job_id)
+            copy_rows.extend((key, job_id) for key in url_keys(group))
             name_rows.extend((key, job_id, country) for key, country in index.name_entries(group))
             index.register(group, job_id)
             ids.append(job_id)
