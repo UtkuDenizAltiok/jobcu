@@ -620,3 +620,15 @@ def test_jobplace_structuring_passes_person_as_cacheable_prompt_prefix():
     assert seen[0]["prompt_prefix"].startswith("The person: ")
     assert "Pediatric nurse" in seen[0]["prompt_prefix"]
     assert "The person:" not in seen[0]["prompt"]
+
+
+def test_online_posting_title_is_grounded_in_research_notes_and_kept_in_blockers():
+    notes = "JOB J0\nLondon. Actual posting title: Senior/Lead Ward Nurse. Needs 5+ years."
+    found_lead = {**online("J0", ["London"]), "posting_title": "Senior/Lead Ward Nurse"}
+    ungrounded = {**online("J0", ["London"]), "posting_title": "Chief Surgeon"}
+
+    ok = jobplace.find_online(Researcher([notes], [[found_lead]]), jobs(("London", "GB")), [0])
+    assert ok.requirements[0].blockers["online_title"] == "Senior/Lead Ward Nurse"
+
+    bad = jobplace.find_online(Researcher([notes], [[ungrounded]]), jobs(("London", "GB")), [0])
+    assert "online_title" not in bad.requirements[0].blockers

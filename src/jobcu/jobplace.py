@@ -97,6 +97,8 @@ for each job, write down what the ad itself says about:
 - the full web address (URL) of that open vacancy page on the employer's own careers site (or \
 the agency's own page for a staffing agency ad) when found in the results; never give a posting \
 URL for a different, distant city than the job's workplace;
+- the exact job title written on the open posting (important when a summary site reworded the \
+title or omitted a seniority word such as Senior, Lead, Principal or Head);
 - the town or city where the work is. For a staffing agency or recruiter, that is the client's \
 site the ad names, never the agency's own office;
 - the languages it asks for, in the ad's own words, and whether each is required or a plus;
@@ -124,6 +126,8 @@ what the notes say about that job's ad.
 - found: false when the notes say the ad wasn't found; then leave everything else empty.
 - posting_url: the full web address (URL) of that open vacancy page if the notes give one for \
 this job, copied exactly; empty when none is given, the ad is closed, or the ad wasn't found.
+- posting_title: the exact job title written on the open vacancy page if the notes quote it; \
+empty when not given or the ad wasn't found.
 - towns: where the work is, as the notes write it. Empty when the ad names no town, when it is \
 fully remote, or when only a country or region is known.
 - country: the country where the work is, as a two-letter ISO 3166-1 code (GB, DE, US), when the \
@@ -170,6 +174,7 @@ class OnlineJob(BaseModel):
     right_to_work_words: str = ""
     versions_differ: str = ""
     posting_url: str = ""
+    posting_title: str = ""
     _grounded_checks: list[dict] | None = PrivateAttr(default=None)
     _sponsorship_confirmed: bool = PrivateAttr(default=False)
     _grounded_posting_url: str = PrivateAttr(default="")
@@ -398,6 +403,8 @@ def _keep_answer(group, index: int, answer: OnlineJob | None, looked_up: LookedU
                 "right_to_work_required": answer.right_to_work_required,
                 "right_to_work_words": answer.right_to_work_words,
                 "versions_differ": answer.versions_differ.strip(),
+                **({"online_title": answer.posting_title.strip()}
+                   if answer.posting_title.strip() else {}),
                 "sponsorship_confirmed": answer._sponsorship_confirmed},
             role_and_skills=answer.role_and_skills, role_words=answer.role_words,
             requirement_checks=(answer._grounded_checks
@@ -507,6 +514,12 @@ def _look_up(client: AIClient, lines: list[str], jobs: int,
         else:
             job._grounded_posting_url = ""
             job.posting_url = ""
+        online_title = " ".join(job.posting_title.split())
+        if (job.found and online_title and len(online_title) <= 180
+                and requirements._plain(online_title) in requirements._plain(own_notes)):
+            job.posting_title = online_title
+        else:
+            job.posting_title = ""
     if research_cache is not None:
         research_cache.pop(cache_key, None)
     return {job.id: job for job in answer.jobs}

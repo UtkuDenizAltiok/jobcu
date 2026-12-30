@@ -176,7 +176,7 @@ class LanguageAsked(BaseModel):
 EVIDENCE = ("ad_language", "languages_asked", "years_required", "years_words", "doctorate",
             "citizenship_or_clearance", "citizenship_or_clearance_words", "requirement_checks",
             "visa_sponsorship", "visa_sponsorship_words", "right_to_work_required",
-            "right_to_work_words", "versions_differ")
+            "right_to_work_words", "versions_differ", "online_title")
 
 SPONSORSHIP_RULES = """\
 visa_sponsorship: available_for_this_job only when this vacancy explicitly offers employer \
@@ -585,7 +585,14 @@ def judge(result: dict, profile: Profile, note: str | None = None) -> dict:
         rubric_limits = [limit for limit in rubric_limits
                          if limit["why"] != "A requirement you clearly don't meet"]
     title = result["evidence"].get("job_title")
-    limits = sorted([*language.limits, *other_limits(score, profile, title), *rubric_limits,
+    online_title = (result["evidence"].get("online_title") or "").strip()
+    extra_limits = other_limits(score, profile, title)
+    if online_title and not any(limit["at"] == LIMIT_LEADERSHIP for limit in extra_limits):
+        extra_limits.extend(
+            limit for limit in other_limits(score, profile, online_title)
+            if limit["at"] == LIMIT_LEADERSHIP
+        )
+    limits = sorted([*language.limits, *extra_limits, *rubric_limits,
                      *required.limits, *work.limits],
                     key=lambda x: x["at"])
     deductions = sponsorship_deductions(result["evidence"], profile)
@@ -620,6 +627,10 @@ def judge(result: dict, profile: Profile, note: str | None = None) -> dict:
         # Why the total is lower than the parts add up to, lowest limit first.
         "limits": limits,
         "notes": ([note] if note else []) + (
+            [f'Posting title found online: "{online_title}"']
+            if online_title and requirements.plain(online_title) != requirements.plain(title or "")
+            else []
+        ) + (
             [f'{ROLE_REVIEW_NOTE}: "{evidence["role_words"]}"']
             if evidence.get("role_checked_online") and evidence.get("role_words") else []
         ) + ([f"Found online in versions that differ ({_short(evidence['versions_differ'])}); "
