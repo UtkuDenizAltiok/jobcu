@@ -29,7 +29,7 @@ REPEATS_ADS = frozenset({
 })
 REPEATS_ADS_DOMAINS = frozenset({
     "drimble.nl", "expertini.com", "genaujobs.de", "jobbird.com", "jobilize.com",
-    "jobs-im-allgaeu.de", "jobs.co.uk", "kimeta.de", "misujob.com", "recruit.net",
+    "jobs-im-allgaeu.de", "jobs.co.uk", "kimeta.de", "metaintro.com", "misujob.com", "recruit.net",
     "topstatecareers.com", "ujob.uk", "usemimi.com", "werkzoeken.nl", "yourjobs.co.uk",
 })
 # Job sites a person applies through, or that show others' ads: a job whose links are all on them
@@ -42,15 +42,16 @@ MIDDLEMEN = REPEATS_ADS | frozenset({
     "ziprecruiter",
 })
 MIDDLEMAN_DOMAINS = REPEATS_ADS_DOMAINS | frozenset({
-    "apply4u.co.uk", "careerstructure.com", "cibsejournal.com", "constructionjobs.uk",
-    "cwjobs.co.uk", "devjobs.de", "finest-jobs.com", "fish4.co.uk", "forcesfamiliesjobs.co.uk",
-    "get-in-engineering.de", "get-in-it.de", "hardtechuk.com", "haystackapp.io", "heyjobs.co",
-    "intermediair.nl", "irishjobs.ie", "jobs.ie", "jobs24.co.uk", "jobsuche-bw.de",
+    "apply4u.co.uk", "builtin.com", "careerstructure.com", "cibsejournal.com",
+    "constructionjobs.uk", "cwjobs.co.uk", "devjobs.de", "finest-jobs.com", "fish4.co.uk",
+    "forcesfamiliesjobs.co.uk", "fusionenergybase.com", "get-in-engineering.de", "get-in-it.de",
+    "hardtechuk.com", "haystackapp.io", "heyjobs.co", "hiredonline.co.uk", "intermediair.nl",
+    "irishjobs.ie", "jobs.ie", "jobs.theengineer.co.uk", "jobs24.co.uk", "jobsuche-bw.de",
     "jobvector.de", "karriere-hamburg.de", "karriere-suedniedersachsen.de", "kununu.com",
     "magnet.me", "meinestadt.de", "nationalevacaturebank.nl", "oproma.de", "remotely.de",
     "salutemyjob.com", "sponsorshipscout.co.uk", "startup.jobs", "stellenanzeigen.de",
-    "stellenonline.de", "technojobs.co.uk", "thesun.co.uk", "uniroles.co.uk",
-    "welcometothejungle.com", "womenforhire.com", "workwise.io",
+    "stellenmarkt.faz.net", "stellenonline.de", "technojobs.co.uk", "thesun.co.uk",
+    "uniroles.co.uk", "welcometothejungle.com", "womenforhire.com", "workwise.io",
 })
 FOUND_EMPLOYER = "Employer's site, found online"
 EXCLUSION_REASON = "CV-Library application route, with no other saved link"

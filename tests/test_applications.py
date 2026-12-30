@@ -511,6 +511,12 @@ def test_a_search_provider_s_own_link_is_never_shown_as_a_job_s_page():
     ("https://www.careerstructure.com/job/fictional-127", True, False),
     ("https://www.fish4.co.uk/jobs/fictional-128", True, False),
     ("https://uniroles.co.uk/display-job/129/fictional", True, False),
+    ("https://www.hiredonline.co.uk/jobs/130-fictional-role/example-agency", True, False),
+    ("https://stellenmarkt.faz.net/job/detail/fictional-role.131.html", True, False),
+    ("https://jobs.theengineer.co.uk/job/fictional-role/132", True, False),
+    ("https://builtin.com/job/fictional-role/133", True, False),
+    ("https://www.fusionenergybase.com/job/fictional-role-134", True, False),
+    ("https://www.metaintro.com/jobs/fictional-role-135", True, True),
     ("https://www.kununu.com/de/job/fictional-106", True, False),
     ("https://portal.oproma.de/jobs/fictional-107", True, False),
     ("https://magnet.me/en/jobs/fictional-5", True, False),
@@ -550,6 +556,7 @@ def test_domain_matched_job_boards_and_aggregators_are_not_mistaken_for_employer
     "https://www.careers-page.com/acme/job/110",
     "https://acme-fictional.onlyfy.jobs/job/111",
     "https://recruitingapp-1234.de.umantis.com/Vacancies/112/Description/1",
+    "https://app.screenloop.com/careers/example-studio/job_posts/113",
 ])
 def test_hosted_employer_application_systems_count_as_direct_links(url):
     assert applications.application_system(url)

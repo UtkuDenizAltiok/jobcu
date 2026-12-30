@@ -120,6 +120,7 @@ APPLICATION_SYSTEMS = (
     "jobvite.com",
     "onlyfy.jobs",
     "pinpointhq.com",
+    "screenloop.com",
     "taleo.net",
     "umantis.com",
 )
