@@ -44,6 +44,8 @@ AGENCY_TEXT_MATCH = 0.5
 # Two summaries count as one job only when nearly the same, and long enough to tell.
 SUMMARY_TEXT_MATCH = 0.9
 SUMMARY_SHINGLES = 40
+# A verbatim ad republished under a job-board syndicator's own label rather than the employer's.
+SYNDICATOR_TEXT_MATCH = 0.95
 # A complete ad under another title: practically the same text, and a whole ad, not a stub.
 RETITLED_TEXT_MATCH = 0.97
 RETITLED_SHINGLES = 200
@@ -91,6 +93,19 @@ _CAREER_PREFIX_WORDS = frozenset({
     "aktuelle", "ausbildung", "bewerbung", "career", "careers", "job", "jobs", "karriere",
     "recruiting", "stellen", "vacancies",
 })
+# Company labels emitted by job-board syndication feeds rather than the hiring employer or a
+# staffing agency ("Example Jobline ZR", "Regional Stellenmarkt"): matched only inside the
+# verbatim cross-company join below, and ranked behind real employer/agency names on a card.
+_SYNDICATOR_COMPANY = re.compile(
+    r"\b(?:job\s*line|job\s*board|job\s*site|job\s*portal|job\s*bank|job\s*search|"
+    r"career\s*site|stellenportal|stellenmarkt|stellenb[oö]rse|jobboerse|jobb[oö]rse)\b",
+    re.IGNORECASE,
+)
+_SUBTITLE_STOPWORDS = frozenset({
+    "a", "an", "and", "at", "by", "for", "from", "in", "of", "on", "or", "the", "to", "with",
+    "am", "das", "der", "die", "fuer", "fur", "im", "mit", "und",
+})
+_IN_PLACE_SUFFIX = re.compile(r"^(.+?)\s+in\s+([^()]+)$", re.IGNORECASE)
 _AD_PREFIX = re.compile(r"^(?:wir\s+suchen|gesucht|we\s+are\s+hiring|wanted)\s*:?\s+", re.I)
 _AD_SUFFIX = re.compile(
     r"(?:\.\s+job\s+in\s+\S.*|\s*[-–—]\s*in\s+\d+\s+minuten\b.*|\s+(?:gesucht|wanted)\s*[!.]?)$",
@@ -168,6 +183,10 @@ def _has_career_prefix(company: str | None) -> bool:
     return len(words) > 1 and words[0] in _CAREER_PREFIX_WORDS
 
 
+def _is_syndicator_company(company: str | None) -> bool:
+    return bool(company and _SYNDICATOR_COMPANY.search(company))
+
+
 def normal_city(location: str | None, *, legacy_dashes: bool = False) -> str:
     first = fold(place_list.without_more_places(location).split(",")[0],
                  legacy_dashes=legacy_dashes)
@@ -177,14 +196,23 @@ def normal_city(location: str | None, *, legacy_dashes: bool = False) -> str:
 def _title_context(job: FoundJob) -> tuple[str, place_list.Town | None]:
     """Remove non-role decorations only for evidence-backed comparison, not saved keys.
 
-    A role's specialism, level and reference numbers stay intact. A place suffix (after a dash
-    or a trailing comma, e.g. "Hardware Engineer, Hanau") also supplies a missing town, so two
-    explicitly different workplaces cannot collapse.
+    A role's specialism, level and reference numbers stay intact. A place suffix (" in Leeds",
+    after a dash, or after a trailing comma) also supplies a missing town, so two explicitly
+    different workplaces cannot collapse.
     """
     title = _AD_SUFFIX.sub("", _AD_PREFIX.sub("", job.title.strip()))
     inferred = None
+    listed = place_list.locate(job.location_text, job.country) if job.country else None
+    if job.country and (in_match := _IN_PLACE_SUFFIX.match(title)):
+        head, tail = in_match.group(1).strip(), in_match.group(2).strip()
+        named = re.sub(r"\s*\([^)]*\)\s*$", "", tail)
+        first_part = named.split(",")[0].strip()
+        town = place_list.locate(first_part, job.country, villages=False) if first_part else None
+        if (head and town and normal_city(first_part) == normal_city(town.name)
+                and (listed is None or place_list.distance_km(town, listed) <= NEARBY_KM)):
+            inferred, title = town, head
     parts = re.split(r"\s+[–—-]\s+", title)
-    if len(parts) > 1:
+    if inferred is None and len(parts) > 1:
         suffix = parts[-1].strip()
         if normal_company(suffix) == normal_company(job.company) and job.company:
             title = " - ".join(parts[:-1])
@@ -192,7 +220,6 @@ def _title_context(job: FoundJob) -> tuple[str, place_list.Town | None]:
             named = re.sub(r"\s*\([^)]*\)\s*$", "", suffix)
             # What follows a dash in a title is often no place ("Engineer - Bank").
             town = place_list.locate(named, job.country, villages=False)
-            listed = place_list.locate(job.location_text, job.country)
             if town and (listed is None or place_list.distance_km(town, listed) <= NEARBY_KM):
                 inferred, title = town, " - ".join(parts[:-1])
     if inferred is None and job.country and "," in title:
@@ -200,7 +227,6 @@ def _title_context(job: FoundJob) -> tuple[str, place_list.Town | None]:
         named = re.sub(r"\s*\([^)]*\)\s*$", "", tail.strip())
         if head.strip() and named:
             town = place_list.locate(named, job.country, villages=False)
-            listed = place_list.locate(job.location_text, job.country)
             if town and (listed is None or place_list.distance_km(town, listed) <= NEARBY_KM):
                 inferred, title = town, head.strip()
     return normal_title(title), inferred
@@ -240,6 +266,7 @@ class JobGroup:
             self.copies,
             key=lambda c: (
                 SOURCE_KIND_RANK.get(self.source_kinds.get(c.source, "aggregator"), 3),
+                _is_syndicator_company(c.company),
                 not c.description_is_complete,
                 _has_career_prefix(c.company),
             ),
@@ -328,6 +355,11 @@ def group_duplicates(jobs: list[FoundJob], source_kinds: dict[str, str]) -> list
     cities = [_town_part(j.location_text, j.country) for j in jobs]
     towns = [(place_list.locate(j.location_text, j.country) if j.country else None) or inferred
              for j, (_, inferred) in zip(jobs, contexts, strict=True)]
+    regions = [
+        place_list.find_region(j.location_text.split(",")[0].strip(), j.country)
+        if town is None and j.location_text else None
+        for j, town in zip(jobs, towns, strict=True)
+    ]
     cities = [town.name if not city and town else city
               for city, town in zip(cities, towns, strict=True)]
 
@@ -362,15 +394,17 @@ def group_duplicates(jobs: list[FoundJob], source_kinds: dict[str, str]) -> list
             for b in members[n + 1 :]:
                 if find(a) == find(b):
                     continue
-                if not _same_place(jobs[a], jobs[b], cities[a], cities[b], towns[a], towns[b]) \
+                if not _same_place(jobs[a], jobs[b], cities[a], cities[b], towns[a], towns[b],
+                                   regions[a], regions[b]) \
                         and not _same_ad_listed_apart(jobs[a], jobs[b], text_cache):
                     continue
                 title_score = title_similarity(titles[a], titles[b])
                 same_raw_title = normal_title(jobs[a].title) == normal_title(jobs[b].title)
                 if ((decorated[a] or decorated[b])
                         and not (same_raw_title and not is_agency(jobs[a].company))
-                        and not _both_full_and_similar(
-                            jobs[a], jobs[b], TEXT_MATCH, text_cache)):
+                        and not (_both_full_and_similar(
+                                     jobs[a], jobs[b], TEXT_MATCH, text_cache)
+                                 or _summary_of(jobs[a], jobs[b], text_cache))):
                     continue
                 if is_agency(jobs[a].company):
                     # Agencies post near-identical ads for different clients: the text must match.
@@ -378,6 +412,8 @@ def group_duplicates(jobs: list[FoundJob], source_kinds: dict[str, str]) -> list
                             _both_full_and_similar(jobs[a], jobs[b], TEXT_MATCH, text_cache)
                             or _summary_of(jobs[a], jobs[b], text_cache))) or (
                             _same_ad_level_omitted(
+                                jobs[a], jobs[b], titles[a], titles[b], text_cache)) or (
+                            _same_ad_subtitled(
                                 jobs[a], jobs[b], titles[a], titles[b], text_cache)):
                         union(a, b)
                 elif title_score >= TITLE_MATCH:
@@ -389,6 +425,8 @@ def group_duplicates(jobs: list[FoundJob], source_kinds: dict[str, str]) -> list
                 elif _same_ad_retitled(jobs[a], jobs[b], titles[a], titles[b], text_cache):
                     union(a, b)
                 elif _same_ad_level_omitted(jobs[a], jobs[b], titles[a], titles[b], text_cache):
+                    union(a, b)
+                elif _same_ad_subtitled(jobs[a], jobs[b], titles[a], titles[b], text_cache):
                     union(a, b)
 
     # One ad can carry a parent name on one site and a division, branch or legal name on
@@ -427,7 +465,7 @@ def group_duplicates(jobs: list[FoundJob], source_kinds: dict[str, str]) -> list
                 for b in parent_members:
                     if (find(a) != find(b)
                             and _same_place(jobs[a], jobs[b], cities[a], cities[b],
-                                            towns[a], towns[b])
+                                            towns[a], towns[b], regions[a], regions[b])
                             and title_similarity(titles[a], titles[b]) >= TITLE_MATCH
                             and (_both_full_and_similar(jobs[a], jobs[b], TEXT_MATCH, text_cache)
                                  or _summary_of(jobs[a], jobs[b], text_cache))):
@@ -452,12 +490,39 @@ def group_duplicates(jobs: list[FoundJob], source_kinds: dict[str, str]) -> list
                     for b in members_b:
                         if (find(a) != find(b)
                                 and _same_place(jobs[a], jobs[b], cities[a], cities[b],
-                                                towns[a], towns[b])
+                                                towns[a], towns[b], regions[a], regions[b])
                                 and title_similarity(titles[a], titles[b]) >= TITLE_MATCH
                                 and (_both_full_and_similar(jobs[a], jobs[b], TEXT_MATCH,
                                                             text_cache)
                                      or _summary_of(jobs[a], jobs[b], text_cache))):
                             union(a, b)
+
+    # Join verbatim syndicated copies whose feed wrote a job-board label in the company field
+    # ("Example Jobline ZR") instead of the hiring employer or agency, preserving agency-vs-
+    # employer flagging for real staffing agencies.
+    syndicators = [_is_syndicator_company(j.company) for j in jobs]
+    if any(syndicators):
+        by_country_title: dict[tuple[str | None, str], list[int]] = {}
+        for i, title in enumerate(titles):
+            if title:
+                by_country_title.setdefault((jobs[i].country, title), []).append(i)
+        for members in by_country_title.values():
+            if len(members) < 2 or not any(syndicators[i] for i in members):
+                continue
+            for n, a in enumerate(members):
+                for b in members[n + 1:]:
+                    if (find(a) != find(b)
+                            and (syndicators[a] or syndicators[b])
+                            and _same_place(jobs[a], jobs[b], cities[a], cities[b],
+                                            towns[a], towns[b], regions[a], regions[b])
+                            and title_similarity(titles[a], titles[b]) >= TITLE_MATCH
+                            and min(
+                                len(_prepared_shingles(jobs[a].description, text_cache)),
+                                len(_prepared_shingles(jobs[b].description, text_cache)),
+                            ) >= SUMMARY_SHINGLES
+                            and _text_similarity(jobs[a].description, jobs[b].description,
+                                                 text_cache) >= SYNDICATOR_TEXT_MATCH):
+                        union(a, b)
 
     grouped: dict[int, list[int]] = {}
     for i in range(len(jobs)):
@@ -560,7 +625,9 @@ def same_company_spacing(companies: list[str]) -> list[str]:
 
 def _same_place(a: FoundJob, b: FoundJob, city_a: str, city_b: str,
                 town_a: place_list.Town | None = None,
-                town_b: place_list.Town | None = None) -> bool:
+                town_b: place_list.Town | None = None,
+                region_a: place_list.Region | None = None,
+                region_b: place_list.Region | None = None) -> bool:
     if a.country and b.country and a.country != b.country:
         return False
     if None not in (a.latitude, a.longitude, b.latitude, b.longitude):
@@ -569,6 +636,12 @@ def _same_place(a: FoundJob, b: FoundJob, city_a: str, city_b: str,
     # "Heeley, Sheffield" is Sheffield.
     if town_a is not None and town_b is not None:
         return place_list.distance_km(town_a, town_b) <= NEARBY_KM
+    # A borough, county, district or state either contains the other copy's town
+    # (for example Farnborough inside Rushmoor District or Hampshire) or rules a match out.
+    if town_a is not None and region_b is not None:
+        return town_a.lies_in(region_b.code)
+    if town_b is not None and region_a is not None:
+        return town_b.lies_in(region_a.code)
     # A location like "Germany" or a missing one can't rule a match out.
     return not city_a or not city_b or city_a == city_b or city_a in city_b or city_b in city_a
 
@@ -683,6 +756,32 @@ def _same_ad_level_omitted(a: FoundJob, b: FoundJob, title_a: str, title_b: str,
         return False
     unleveled, leveled_title = (a, title_b) if not levels_a else (b, title_a)
     return f" {leveled_title} " in f" {fold(unleveled.description)} "
+
+
+def _same_ad_subtitled(a: FoundJob, b: FoundJob, title_a: str, title_b: str,
+                       cache: dict[str, set[str]] | None = None) -> bool:
+    """One ad whose listing on another board adds a descriptive subtitle ("Senior Ward Nurse" vs
+    "Senior Ward Nurse - Intensive Care / Progression to Lead"): merge only when reference
+    numbers match, the shorter title is a word-prefix of the longer one, every extra content
+    word of the subtitle appears verbatim in the shorter-titled copy's own ad text, and the
+    texts match."""
+    if set(_REFERENCE_NUMBERS.findall(title_a)) != set(_REFERENCE_NUMBERS.findall(title_b)):
+        return False
+    words_a, words_b = title_a.split(), title_b.split()
+    if len(words_a) == len(words_b):
+        return False
+    short_w, long_w, short_job = (
+        (words_a, words_b, a) if len(words_a) < len(words_b) else (words_b, words_a, b)
+    )
+    if len(short_w) < 2 or long_w[:len(short_w)] != short_w:
+        return False
+    extra = [w for w in long_w[len(short_w):] if len(w) >= 3 and w not in _SUBTITLE_STOPWORDS]
+    if not extra:
+        return False
+    if not (_both_full_and_similar(a, b, TEXT_MATCH, cache) or _summary_of(a, b, cache)):
+        return False
+    desc = f" {fold(short_job.description)} "
+    return all(f" {word} " in desc for word in extra)
 
 
 def _tag_agency_repeats(groups: list[JobGroup], cache: dict[str, set[str]] | None = None) -> None:

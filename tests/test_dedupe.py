@@ -760,3 +760,101 @@ def test_matching_ad_merges_when_one_board_omits_the_seniority_word_from_its_tit
                   city="Manchester, Greater Manchester", description=summary,
                   description_is_complete=False)
     assert len(group_duplicates([junior, leveled], KINDS)) == 2
+
+
+def test_enclosing_district_or_county_matches_a_town_inside_it_only():
+    def uk(source, job_id, city):
+        return FoundJob(source=source, source_job_id=job_id, url=f"https://{source}/{job_id}",
+                        title="Senior Ward Nurse", company="North Clinic Ltd",
+                        location_text=city, country="GB", description=WHOLE_AD,
+                        description_is_complete=True)
+
+    # Farnborough lies inside Rushmoor District and Hampshire, not Leicestershire.
+    assert len(group_duplicates([uk("adzuna", "1", "Farnborough, Hampshire"),
+                                 uk("board", "2", "Rushmoor")], KINDS)) == 1
+    assert len(group_duplicates([uk("adzuna", "1", "Farnborough"),
+                                 uk("board", "2", "Hampshire")], KINDS)) == 1
+    assert len(group_duplicates([uk("adzuna", "1", "Farnborough"),
+                                 uk("board", "2", "Leicestershire")], KINDS)) == 2
+
+
+def test_subtitled_copy_merges_only_when_subtitle_words_appear_in_shorter_ad():
+    full = (
+        "Senior Ward Nurse (Intensive Care / Progression to Ward Lead) Bristol (Hybrid) "
+        "We are looking for an experienced Senior Ward Nurse with intensive care experience "
+        "who wants progression to Ward Lead while staying hands-on with patient rounds, "
+        "clinical handovers, safety audits, medication planning, family updates, and "
+        "multidisciplinary ward coordination across day and evening shifts at our clinic. "
+        "You will mentor junior colleagues, review care protocols, and shape clinical standards."
+    )
+    summary = full[:460]
+    for company in ("North Clinic", "North Clinic Recruitment"):
+        plain = job("adzuna", "1", company=company, title="Senior Ward Nurse",
+                    city="Bristol, South West England", description=summary,
+                    description_is_complete=False)
+        subtitled = job("board", "2", company=company,
+                        title="Senior Ward Nurse - Intensive Care / Ward Lead Progression",
+                        city="Bristol", description=full, description_is_complete=True)
+        plain.country = subtitled.country = "GB"
+        assert len(group_duplicates([plain, subtitled], KINDS)) == 1
+        assert len(group_duplicates([subtitled, plain], KINDS)) == 1
+
+    # Generic company intro that never mentions the subtitle's specialty must stay separate.
+    intro = " ".join(
+        f"About North Clinic: for {n} decades our regional hospitals have delivered modern "
+        f"patient care and collaborative clinical practice across multiple specialties."
+        for n in range(1, 8)
+    )[:460]
+    a = job("adzuna", "3", company="North Clinic", title="Senior Ward Nurse",
+            city="Bristol", description=intro, description_is_complete=False)
+    b = job("adzuna", "4", company="North Clinic",
+            title="Senior Ward Nurse - Paediatric Oncology",
+            city="Bristol", description=intro, description_is_complete=False)
+    a.country = b.country = "GB"
+    assert len(group_duplicates([a, b], KINDS)) == 2
+
+
+def test_in_place_title_suffix_and_verbatim_job_board_syndicator_merge_cleanly():
+    body = (
+        "Northwind Bakery builds autonomous kitchen workflows for community cafeterias across "
+        "the region. You will plan daily prep schedules, coordinate ingredient suppliers, test "
+        "oven temperature profiles, supervise hygiene audits, train new team members, document "
+        "recipes, and improve energy efficiency across morning and afternoon production lines."
+    )
+    employer = FoundJob(
+        source="adzuna", source_job_id="1", url="https://adzuna/1",
+        title="Head Baker (m/w/d) – Autonomous Kitchen & Supply",
+        company="Northwind Bakery GmbH", location_text="Deutschland", country="DE",
+        description=body, description_is_complete=False,
+    )
+    syndicator = FoundJob(
+        source="freehire", source_job_id="2", url="https://freehire/2",
+        title="Head Baker (m/w/d) - Autonomous Kitchen & Supply in Berlin",
+        company="Example Jobline ZR", location_text="Berlin, DE", country="DE",
+        description="Job Description " + body + " Apply today for our Berlin team.",
+        description_is_complete=False,
+    )
+    kinds = {"adzuna": "aggregator", "freehire": "aggregator"}
+    groups = group_duplicates([syndicator, employer], kinds)
+    assert len(groups) == 1
+    assert groups[0].main.company == "Northwind Bakery GmbH"
+
+    # A different role from a syndicator with unrelated text stays separate.
+    different = FoundJob(
+        source="freehire", source_job_id="3", url="https://freehire/3",
+        title="Head Baker (m/w/d) - Autonomous Kitchen & Supply in Berlin",
+        company="Example Jobline ZR", location_text="Berlin, DE", country="DE",
+        description=" ".join(
+            f"Clinic duty {n} covers hospital triage, medication checks and shift handovers."
+            for n in range(1, 10)
+        ),
+        description_is_complete=False,
+    )
+    assert len(group_duplicates([employer, different], kinds)) == 2
+
+    # Non-place "in <noun>" titles are not stripped.
+    test_role = job("board", "4", title="Software Engineer in Test", company="Northwind",
+                    city="Berlin")
+    plain_role = job("board", "5", title="Software Engineer", company="Northwind",
+                     city="Berlin")
+    assert len(group_duplicates([test_role, plain_role], KINDS)) == 2
