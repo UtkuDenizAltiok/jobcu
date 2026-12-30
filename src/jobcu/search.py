@@ -611,6 +611,13 @@ def _mark_remaining(run: SearchRun, status: StepStatus, *, stopped: bool = False
             run.update(step.id, "skipped")
 
 
+def _learned_words_note(dropped: list[str], added: list[str]) -> str:
+    verb = "was" if len(dropped) == 1 else "were"
+    return (f"Search words: {len(dropped)} that found no job in your last "
+            f"{LEARN_SEARCHES} searches {verb} replaced by {len(added)} your AI suggested "
+            f"({', '.join(added[:6])}{'…' if len(added) > 6 else ''}).")
+
+
 def run_search(run: SearchRun) -> None:
     """The search steps, in order."""
     settings = load_settings()
@@ -699,10 +706,9 @@ def run_search(run: SearchRun) -> None:
     if earlier:
         detail += f" · {earlier} kept from earlier readings of your documents"
     if added:
-        detail += f" · {len(added)} new in place of words that found nothing lately"
-        run.note(f"Search words: {len(dropped)} that found no job in your last "
-                 f"{LEARN_SEARCHES} searches were replaced by {len(added)} your AI suggested "
-                 f"({', '.join(added[:6])}{'…' if len(added) > 6 else ''}).")
+        detail += (f" · {len(added)} new in place of "
+                   f"{'a word' if len(dropped) == 1 else 'words'} that found nothing lately")
+        run.note(_learned_words_note(dropped, added))
     run.update("search_words", "done", detail)
     checkpoint()
 

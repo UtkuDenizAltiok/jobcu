@@ -454,6 +454,30 @@ def test_a_single_refusing_site_retries_once_at_ten_minutes_and_uses_human_check
     assert ctx.report.status == "partial" and "BlockedCo" in ctx.report.message
 
 
+def test_single_pending_human_check_uses_singular_wording(monkeypatch):
+    from jobcu.sources import listpages
+
+    directory = (
+        Employer("BlockedCo", "listpage", "https://blocked.example.test/careers", ("DE",),
+                 jobs=r"/jobs/\d+"),
+    )
+    monkeypatch.setattr(careers, "load_directory", lambda: directory)
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nAllow: /\n")
+        return httpx.Response(403, text=CHALLENGE, headers={"cf-mitigated": "challenge"})
+
+    ctx = context(handler, "listpage")
+    deferred = []
+    ctx.defer_retry = deferred.append
+    list(listpages.ListPageSource().search(query(["DE"]), ctx))
+    assert len(deferred) == 1
+    assert "1 company's job list asked for a human check; Jobcu will try it again" in (
+        ctx.report.message
+    )
+
+
 def test_a_recovered_shared_server_tolerates_a_single_company_refusal_after_answering(
         monkeypatch):
     # Once a retried shared server answers again, one company's human check must not shut down

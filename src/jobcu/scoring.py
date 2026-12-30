@@ -75,6 +75,21 @@ LEADERSHIP_TITLE = re.compile(
     r"\bstaff (?:[\w&-]+ ){0,4}engineer\b|\bleiter(?:in)?\b|\bleitung\b|"
     r"\b(?:team|gruppen|abteilungs|bereichs|projekt|werks|betriebs|labor|entwicklungs)"
     r"(?:leiter(?:in)?|leitung)\b", re.I)
+# Phrases advertising future career progression toward leadership ("Progression to Technical
+# Lead", "Technical Lead Progression") do not make the advertised role itself a leadership role.
+_LEADERSHIP_PROGRESSION = re.compile(
+    r"\b(?:progression|path|route|track)\s+(?:to|into|towards?)\s+"
+    r"(?:[\w-]+\s+){0,2}(?:lead|head|director|principal|manager)\b|"
+    r"\b(?:technical|team|engineering)?\s*lead\s+(?:progression|track|path)\b",
+    re.I,
+)
+
+
+def is_leadership_title(title: str | None) -> bool:
+    """True when the role itself is a leadership title, ignoring future-progression promises."""
+    if not title:
+        return False
+    return bool(LEADERSHIP_TITLE.search(_LEADERSHIP_PROGRESSION.sub(" ", title)))
 EARLY_CAREER = {"student", "graduate_or_entry", "junior"}
 EARLY_CAREER_YEARS = 5
 LIMITS_YEARS = [(8, 60), (5, 75), (3, 80)]  # this many years short of what the ad asks: at most
@@ -832,7 +847,7 @@ def judge_languages(score: JobScore, profile: Profile) -> LanguageJudgement:
 
 def other_limits(score: JobScore, profile: Profile, title: str | None = None) -> list[dict]:
     limits = []
-    if (title and LEADERSHIP_TITLE.search(title) and profile.seniority in EARLY_CAREER
+    if (is_leadership_title(title) and profile.seniority in EARLY_CAREER
             and (profile.years_full_time_experience or 0) < EARLY_CAREER_YEARS):
         limits.append({"at": LIMIT_LEADERSHIP, "why": "A leading role, well above your experience"})
     if score.citizenship_or_clearance == "required_definitely_out_of_reach":
