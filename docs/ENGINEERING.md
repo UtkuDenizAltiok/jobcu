@@ -133,6 +133,14 @@ happens before a new search is created or source collection begins, including wi
    richer summaries after failed/incomplete reads. Recheck newly revealed objective facts.
 4. Check fit, workplaces, requirements and travel; use sourced research where supported.
    `requirements.py` validates ad/profile evidence; `scoring.py` applies deterministic limits.
+   `ai.base.unique_answers` folds identical replies and isolates contradictory rows by job ID.
+   A missing, conflicting, out-of-range or inconsistent remote score gets one individual
+   attempt. A valid answer for another job is saved before that retry. Conflicting online
+   checks and missing checks with an address can be read once more from their own paragraph
+   without repeating web research. An unresolved contradiction stays unchecked.
+   For a batch, an employer address must occur in that job’s own notes and pass the source
+   and destination checks. Only one supported URL can resolve conflicting addresses.
+   A conflicting date is never borrowed from another reply.
    A job whose town nobody gave is scored first; only one that scores 50 or more
    (`jobplace.MIN_SCORE`) is looked up online, its town and full ad in one request, and a found
    town then decides the conditions about places (reference-city facts near it are looked up

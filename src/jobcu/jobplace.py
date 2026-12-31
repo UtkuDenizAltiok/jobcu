@@ -32,6 +32,7 @@ from jobcu.ai.base import (
     ResearchReply,
     Source,
     Usage,
+    unique_answers,
 )
 from jobcu.ai.client import AIClient, in_parallel
 from jobcu.countries import WORLD_CODES
@@ -271,7 +272,7 @@ def find_online(client: AIClient, groups: list[JobGroup], indexes: list[int],
     stopped = threading.Event()
     answered = threading.Event()  # a look-up of this round came back: the provider is up
 
-    def ask(batch: list[int]) -> dict[str, OnlineJob]:
+    def ask(batch: list[int]) -> dict:
         lines = []
         groups_by_id = {}
         for index in batch:
@@ -282,7 +283,7 @@ def find_online(client: AIClient, groups: list[JobGroup], indexes: list[int],
             lines.append(f"{job_id} | {job.title} | {job.company or 'company unknown'} | "
                          f"{job_country(groups[index])} | {groups[index].main.url} | {text}")
         answers = _look_up(client, lines, len(batch), profile, research_cache=research_cache,
-                           groups_by_id=groups_by_id)
+                           groups_by_id=groups_by_id, stopped=stopped)
         answered.set()
         return answers
 
@@ -293,7 +294,9 @@ def find_online(client: AIClient, groups: list[JobGroup], indexes: list[int],
         answers: dict = {_NOT_ASKED: set(), _UNCHECKED: set()}
         for part in (batch[:len(batch) // 2], batch[len(batch) // 2:]):
             try:
-                answers.update(ask(part))
+                part_answers = ask(part)
+                answers[_UNCHECKED].update(part_answers.pop(_UNCHECKED, ()))
+                answers.update(part_answers)
             except AILimitReached:
                 answers[_NOT_ASKED].update(part)
             except ONE_ANSWER_PROBLEMS as exc:
@@ -450,7 +453,8 @@ def saved_lookups(groups: list[JobGroup], evidence: dict[int, dict]) -> LookedUp
 def _look_up(client: AIClient, lines: list[str], jobs: int,
              profile: Profile | None = None, *,
              research_cache: dict[str, dict] | None = None,
-             groups_by_id: dict[str, JobGroup] | None = None) -> dict[str, OnlineJob]:
+             groups_by_id: dict[str, JobGroup] | None = None,
+             stopped: threading.Event | None = None) -> dict:
     """What the ads found online say, by job ID. Nothing when the model answered twice without
     searching the web: an answer from memory is a guess (0 searches for 5 jobs, 2026-09-23)."""
     settings = getattr(client, "settings", None)
@@ -490,17 +494,47 @@ def _look_up(client: AIClient, lines: list[str], jobs: int,
         return {}
     # Ordinary eligibility comparisons also need stated study, qualifications and skills.
     person = comparison_facts(profile) if profile else {}
-    answer = client.generate(
-        OnlineAnswer,
-        step="job_places",
-        system=STRUCTURE_SYSTEM,
-        prompt_prefix=f"The person: {person}\n\n",
-        prompt="Jobs (ID | title | company | country | original URL | start of the ad):\n"
-        + "\n".join(lines)
-        + f"\n\nResearch notes:\n{reply.text}",
-        max_output_tokens=1200 * jobs + 500,
-    )
-    for job in answer.jobs:
+
+    def structure(items: list[str], notes: str) -> OnlineAnswer:
+        return client.generate(
+            OnlineAnswer,
+            step="job_places",
+            system=STRUCTURE_SYSTEM,
+            prompt_prefix=f"The person: {person}\n\n",
+            prompt="Jobs (ID | title | company | country | original URL | start of the ad):\n"
+            + "\n".join(items)
+            + f"\n\nResearch notes:\n{notes}",
+            max_output_tokens=1200 * len(items) + 500,
+        )
+
+    by_id = {line.partition(" |")[0]: line for line in lines}
+    rows, conflicts = unique_answers(structure(lines, reply.text).jobs, lambda job: job.id)
+    kept = {key: value for key, value in rows.items() if key in by_id}
+    unchecked = set()
+    stopped = stopped or threading.Event()
+    for key in by_id:
+        if key in kept:
+            continue
+        passage = _job_notes(reply.text, key, jobs).strip()
+        # Isolate a contradictory entry, or a skipped entry with a cited passage.
+        # Only reformat existing research. Never buy a second web search here.
+        if key not in conflicts and not livepostings.urls_named(passage):
+            continue
+        if passage and not stopped.is_set():
+            try:
+                retry = structure([by_id[key]], f"JOB {key}\n{passage}")
+                repaired, _ = unique_answers(retry.jobs, lambda job: job.id)
+                if key in repaired:
+                    kept[key] = repaired[key]
+                    continue
+            except ONE_ANSWER_PROBLEMS:
+                pass
+            except AIError as exc:
+                # The research and the unaffected rows are already paid for.
+                log.info("Checking an inconsistent online answer failed: %s", exc)
+                stopped.set()
+        unchecked.add(int(key[1:]))
+    for job in kept.values():
         own_notes = _job_notes(reply.text, job.id, jobs)
         if not (job.found and (reply.sources or getattr(reply, "search_results", None))
                 and job.role_and_skills is not None
@@ -534,6 +568,7 @@ def _look_up(client: AIClient, lines: list[str], jobs: int,
         url = job.posting_url.strip()
         if (job.found and group is not None and url
                 and livepostings.wants_posting_url(group)
+                and livepostings.in_job_notes(url, own_notes, jobs)
                 and livepostings.usable(url, reply, group)):
             job._grounded_posting_url = url
             job.posting_url = url
@@ -546,9 +581,12 @@ def _look_up(client: AIClient, lines: list[str], jobs: int,
             job.posting_title = online_title
         else:
             job.posting_title = ""
-    if research_cache is not None:
+    if research_cache is not None and not unchecked:
         research_cache.pop(cache_key, None)
-    return {job.id: job for job in answer.jobs}
+    if unchecked:
+        client.notify(INCOMPLETE_CHECKS)
+        return {**kept, _UNCHECKED: unchecked}
+    return kept
 
 
 def _other_workplace(group: JobGroup, answer: OnlineJob, notes: str) -> str | None:

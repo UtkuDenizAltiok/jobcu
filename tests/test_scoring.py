@@ -1129,3 +1129,42 @@ def test_online_experience_keeps_its_own_words_and_explains_an_estimate():
     assert "Asks for 3+" not in why
     removed = scoring.with_ad_read_online(again, PROFILE, [], None)
     assert not removed["evidence"]["years_words"] and not removed["limits"]
+
+
+@pytest.mark.parametrize("bad_rows", [
+    [score_json("J1", role=24), score_json("J1"), score_json("J1", role=24)],
+    [score_json("J1", role=41)],
+    [score_json("J1", hard_requirements=-1)],
+    [score_json("J1", fully_remote=True, work_mode="on_site")],
+])
+def test_one_inconsistent_score_is_repaired_alone_and_saved_once(bad_rows):
+    def answer(request):
+        if "J0" in request["prompt"]:
+            return {"scores": [score_json("J0"), *bad_rows, score_json("J0"), score_json("J9")]}
+        return {"scores": [score_json("J1", role=34)]}
+
+    adapter, kept = Scripted(answer), []
+    scores = score_groups(client(adapter), PROFILE, PLAN, groups("A", "B"), [0, 1],
+                          on_result=lambda i, result: kept.append(i))
+    assert len(adapter.prompts) == 2 and "J0" not in adapter.prompts[1]
+    assert kept == [0, 1] and scores[1]["parts"]["role_and_skills"] == 34
+
+
+@pytest.mark.parametrize("rows", [[], [score_json("J0", role=33), score_json("J0", role=12)]])
+def test_a_persistently_missing_or_ambiguous_score_cannot_win_by_order_or_retry_forever(rows):
+    adapter = Scripted(lambda request: {"scores": rows})
+    ai = client(adapter)
+    alerts = []
+    ai.notify = alerts.append
+    assert score_groups(ai, PROFILE, PLAN, groups("A"), [0]) == {}
+    assert len(adapter.prompts) == 2 and alerts == [scoring.NOT_SCORED]
+
+
+def test_two_different_towns_for_one_id_do_not_arbitrarily_decide_the_first_check():
+    found = groups("A")
+    found[0].main.description = "This post is in Berlin or Munich."
+    found[0].main.location_text, found[0].main.country = "Deutschland", "DE"
+    adapter = Scripted(lambda r: {"clearly_unrelated": [], "places": [
+        {"id": "J0", "places": ["Berlin"]}, {"id": "J0", "places": ["Munich"]}]})
+    result = quick_pass(client(adapter), PROFILE, found, [0])
+    assert not result.unrelated and not result.places.get(0)

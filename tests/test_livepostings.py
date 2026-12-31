@@ -570,3 +570,27 @@ def test_a_freehire_forwarding_link_still_needs_an_employer_posting():
     assert not livepostings.needs_posting(group(0, url, CAREERS.format(0)), {"score": 77})
     job.link_from_web = CAREERS.format(0)
     assert not livepostings.needs_posting(job, {"score": 77})
+
+
+def test_a_sourced_address_for_a_different_job_cannot_migrate_within_the_batch():
+    groups = [group(0), group(1)]
+    a, b = CAREERS.format(1), CAREERS.format(10)
+    notes = f"JOB J0 [Here]({b})\nJOB J1 {a}."
+    client = Researcher([(notes, [a, b], 2)], [[{"id": "J0", "url": a}, {"id": "J1", "url": a}]])
+    assert livepostings.find_postings(client, groups, [0, 1]) == 1
+    assert groups[0].link_from_web is None and groups[1].link_from_web == a
+
+
+def test_only_the_uniquely_grounded_address_resolves_a_conflict_and_no_disputed_date_survives():
+    from datetime import UTC, datetime
+
+    a, b = CAREERS.format(0), CAREERS.format(1)
+    groups = [group(0), group(1)]
+    notes = f"JOB J0 [{a}]({a}) 7 days ago\nJOB J1 {b}"
+    client = Researcher([(notes, [a, b], 2)], [[
+        {"id": "J0", "url": a, "date_words": "7 days ago"}, {"id": "J0", "url": b},
+        {"id": "J1", "url": ""}, {"id": "J1", "url": b}]])
+    dates = {}
+    assert livepostings.find_postings(client, groups, [0, 1], started_at=datetime.now(UTC),
+                                      on_date=dates.__setitem__) == 1
+    assert groups[0].link_from_web == a and groups[1].link_from_web is None and not dates

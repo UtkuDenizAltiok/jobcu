@@ -50,6 +50,7 @@ from jobcu.ai.base import (
     ResearchReply,
     Source,
     Usage,
+    unique_answers,
 )
 from jobcu.ai.client import AIClient, in_parallel
 from jobcu.dedupe import JobGroup
@@ -221,6 +222,16 @@ def _address(url: str) -> str:
     host = (parts.hostname or "").lower().removeprefix("www.")
     path = parts.path.rstrip("/")
     return f"{host}{path}" + (f"?{parts.query}" if parts.query else "")
+
+
+def in_job_notes(url: str, notes: str, jobs: int) -> bool:
+    """A batch's list of sources cannot tell which vacancy an address belongs to."""
+    if jobs == 1:
+        return True
+    return _address(url) in {
+        _address(candidate.rstrip(".,;:!?)]}"))
+        for candidate in re.findall(r"""https?://[^\s\]<>"']+""", notes, re.I)
+    }
 
 
 def usable(url: str, reply: ResearchReply, group: JobGroup) -> bool:
@@ -515,11 +526,26 @@ def find_postings(client: AIClient, groups: list[JobGroup], indexes: list[int], 
         reply, answer = outcome
         if reply is None:
             return "inconclusive"
-        by_id = {job.id: job for job in answer.jobs}
+        by_id, conflicts = unique_answers(answer.jobs, lambda job: job.id)
         not_kept: Counter[str] = Counter()
         for index in batch:
-            entry = by_id.get(f"J{index}")
+            key = f"J{index}"
+            entry = by_id.get(key)
+            notes = job_notes(reply.text, key, len(batch))
+            if key in conflicts:
+                # A single page confirmed for this job can resolve two competing
+                # URLs. Never inherit a disputed date, or overrule a "not found".
+                choices = [row.url.strip() for row in answer.jobs if row.id == key]
+                possible = {url for url in choices if in_job_notes(url, notes, len(batch))
+                            and usable(url, reply, groups[index])}
+                if len(possible) != 1 or not all(choices):
+                    not_kept["conflicting answers"] += 1
+                    continue
+                entry = Posting(id=key, url=possible.pop())
             url = entry.url.strip() if entry else ""
+            if url and not in_job_notes(url, notes, len(batch)):
+                not_kept["address not confirmed for this job"] += 1
+                continue
             why = why_not_usable(url, reply, groups[index]) if url else "no address named"
             groups[index].link_from_web = "" if why else url
             if why:
@@ -528,8 +554,7 @@ def find_postings(client: AIClient, groups: list[JobGroup], indexes: list[int], 
                 found += 1
                 if (entry is not None and started_at is not None and on_date is not None
                         and (posted := parse_online_date(
-                            entry.date_posted, entry.date_words,
-                            job_notes(reply.text, entry.id, len(batch)), started_at))):
+                            entry.date_posted, entry.date_words, notes, started_at))):
                     on_date(index, posted)
         reasons = ", ".join(f"{count} {why}" for why, count in not_kept.most_common())
         log.info("Open postings: %d of %d jobs kept%s; the provider's %d sources include %d that "
