@@ -676,7 +676,7 @@ def judge(result: dict, profile: Profile, note: str | None = None) -> dict:
         # Why the total is lower than the parts add up to, lowest limit first.
         "limits": limits,
         "notes": ([note] if note else []) + (
-            [f'Posting title found online: "{online_title}"']
+            [f'{TITLE_NOTE}: "{online_title}"']
             if online_title and requirements.plain(online_title) != requirements.plain(title or "")
             else []
         ) + (
@@ -784,6 +784,29 @@ def sponsorship_confirmed(status: str, words: str, ad_text: str) -> bool:
         r"\b(?:(?:visa\s+)?sponsorship\s+(?:is\s+)?(?:available|provided|offered)|"
         r"(?:provide|offer|provides|offers)\s+(?:skilled worker\s+|visa\s+)?sponsorship|"
         r"(?:will|can)\s+sponsor\s+(?:your|a|the|work)\s+visa)\b", quote))
+
+
+FULL_AD_NOTE = "Jobcu updated this score using the employer’s full ad."
+TITLE_NOTE = "Posting title found online"
+FULL_AD_PENDING = ("Jobcu couldn't confirm a new score from the employer’s full ad. "
+                   "This score still uses the earlier summary.")
+
+
+def replaces_summary(earlier: dict, later: dict) -> bool:
+    """A later full ad can change fit in either direction. A missing comparison
+    or a lost known blocker is not a sound reason to replace the first reading."""
+    old, new = earlier["evidence"], later.get("evidence") or {}
+    checks = new.get("requirement_checks")
+    if (not new.get("requirements_complete") or checks is None
+            or any(c.get("grounding_issues") for c in checks)
+            or (old.get("requirement_checks") and not checks)
+            or (requirements.special_blocker(old) and not requirements.special_blocker(new))):
+        return False
+
+    def unmet(rows):
+        return {requirements.plain(c["requirement"]) for c in rows if c["status"] == "not_met"}
+
+    return unmet(old.get("requirement_checks") or []) <= unmet(checks)
 
 
 LEGACY_ONLINE_NOTE = "Languages, experience and other requirements read from the full ad online"

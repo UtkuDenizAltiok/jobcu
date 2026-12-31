@@ -1160,6 +1160,53 @@ def _verify_direct_pages(run, groups, job_pool, candidates, http, started_at,
                 pending.discard(i)
 
 
+def _score_verified_originals(run, client, profile, plan, groups, job_pool, candidates):
+    """An employer's full ad can arrive after a summary was scored. Only retained,
+    verified originals with a complete text merit another assessment."""
+    pending = []
+    for index in candidates:
+        group, previous = groups[index], job_pool.jobs[index].scored
+        best = group.best_description_copy
+        if (previous and previous.get("evidence", {}).get("requirements_complete") is False
+                and not previous.get("full_ad_check_pending")
+                and best.source == "employer_page"
+                and group.source_kinds.get(best.source) == "employer"
+                and scoring._description(group)[1]):
+            pending.append(index)
+    if not pending or run.stop_requested:
+        return
+
+    def keep(index, revised):
+        job = job_pool.jobs[index]
+        if scoring.replaces_summary(job.scored, revised):
+            job.scored = {
+                **{k: job.scored[k] for k in ("read_online", "online_check") if k in job.scored},
+                **revised, "assessed_employer_ad": True,
+                "notes": [scoring.FULL_AD_NOTE, *revised["notes"]],
+            }
+
+    for step in run.steps:
+        if step.id in ("places", "late_retries") and step.status == "running":
+            run.update(step.id, "running",
+                       f"Checking scores against {len(pending)} full employer ads")
+            break
+    already_unscored = scoring.NOT_SCORED in run.notes
+    try:
+        scoring.score_groups(client, profile, plan, groups, pending, on_result=keep)
+    except AIError as exc:
+        # Keep completed improvements and the first assessment for everything else.
+        run.note("Some full employer ads could not be assessed. " + exc.message)
+    finally:
+        if not already_unscored:
+            run.replace_notes([scoring.NOT_SCORED], [])
+        for index in pending:
+            job = job_pool.jobs[index]
+            if not job.scored.get("assessed_employer_ad"):
+                job.scored = {**job.scored, "full_ad_check_pending": True,
+                              "notes": list(dict.fromkeys([*job.scored.get("notes", []),
+                                                          scoring.FULL_AD_PENDING]))}
+
+
 def _expired_posting(group, job, start, started_at) -> str | None:
     if group.closes_at is not None and group.closes_at < started_at:
         return "closed"
@@ -1661,6 +1708,9 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
         seen_again.update(verified_dropped)
         candidates = [i for i in candidates if i not in verified_dropped]
         location_pending = {i for i in location_pending if i not in verified_dropped}
+    if not stopped:
+        with until_stopped():
+            _score_verified_originals(run, client, profile, plan, groups, job_pool, candidates)
     unavailable = client.web_research_unavailable_reason()
     if stopped:
         run.update("places", "interrupted", "Found online before you stopped: "
@@ -2334,6 +2384,7 @@ def _assess_late_jobs(
         late_location_pending = {i for i in late_location_pending
                                  if i not in late_verified_dropped}
 
+    _score_verified_originals(run, client, profile, plan, groups, job_pool, late_candidates)
     return {
         "candidates": [*existing_candidates, *late_candidates],
         "ruled_out": late_ruled_out,
@@ -2592,6 +2643,8 @@ def _prepare_saved_evidence_retry(job_pool) -> None:
     for job in job_pool.jobs:
         if job.unrelated:
             continue
+        if job.scored:
+            job.scored.pop("full_ad_check_pending", None)
         if jobplace.needs_evidence_retry(job.group, job.scored):
             job.online_evidence = None
             job.scored = {**job.scored, "read_online": False}
