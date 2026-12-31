@@ -346,7 +346,8 @@ cover that continuation, while usage is cumulative.
   scoring run immediately during the retry wait and fold late-recovered jobs into the final
   results. While a retry is pending, the preliminary view keeps each unsaved card
   separate. The zero ID marks it as read-only and cannot establish a shared identity.
-  Confirmed aliases of saved jobs still share one card. Otherwise,
+  Confirmed aliases of saved jobs share one card. Opening or reporting a link on that card
+  requires its exact URL on a saved copy in the same confirmed group. Otherwise,
   for a person who uses FreeHire, FreeHire's copy of the same vacancy (one request: the title in
   the job's country; the same address, or the same employer and title; only a copy read from
   Workday itself or from another of the employer's own career systems, as FreeHire's source list

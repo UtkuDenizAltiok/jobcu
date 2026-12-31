@@ -581,3 +581,26 @@ def test_middleman_employer_url_is_never_labelled_as_the_employers_site():
     )
     assert main_ats == {"source": "Employer's site", "url": ats_url, "direct": True}
     assert also_ats == [{"source": "Reed", "url": reed_url, "direct": False}]
+
+
+def test_a_combined_history_card_accepts_only_links_saved_on_its_confirmed_copies():
+    alternative = "https://careers.example.test/jobs/fictional-2"
+    unrelated = "https://careers.example.test/jobs/fictional-3"
+    with db.connect(write=True) as conn:
+        for index, url in enumerate([EMPLOYER_LINK, alternative, unrelated], 1):
+            conn.execute("INSERT INTO jobs(id, title) VALUES (?, 'Example role')", (index,))
+            card = {"job_id": index, "main_link": {"url": url, "source": "Example"}}
+            conn.execute("INSERT INTO job_cards(job_id, card_json) VALUES (?, ?)",
+                         (index, json.dumps(card)))
+        conn.execute("INSERT INTO job_aliases VALUES (2, 1)")
+    assert applications.link_to_open(1, alternative)["url"] == alternative
+    assert applications.link_to_open(2, EMPLOYER_LINK)["url"] == EMPLOYER_LINK
+    applications.report_link(1, alternative)
+    assert applications.reported_urls() == {alternative}
+    for other in (unrelated, alternative + "?extra=1"):
+        with pytest.raises(ValueError):
+            applications.link_to_open(1, other)
+        with pytest.raises(ValueError):
+            applications.report_link(1, other)
+    with pytest.raises(KeyError):
+        applications.link_to_open(8, alternative)
