@@ -22,7 +22,7 @@ Every left-out job is counted with its reason, for "Search details".
 
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from jobcu import applications, travel, vacancy_evidence
 from jobcu.dedupe import JobGroup
@@ -30,6 +30,10 @@ from jobcu.freshness import freshness, window_start
 from jobcu.jobstore import JobState
 from jobcu.location import fits
 from jobcu.placenames import names_an_office
+
+# A job an employer posted before the window and a job board re-listed recently stays (when never
+# shown before) only up to this age; older re-listed ads are treated as too old.
+MAX_RELISTED_AGE = timedelta(days=30)
 
 REASONS = {
     **vacancy_evidence.REASONS,
@@ -105,9 +109,11 @@ def _reason(group, state, start, wanted_types, exclude_remote, countries, condit
     # "Posted within 24 hours" means what it says, also for sites that list ads days late
     # (JSearch, FreeHire): their late ads were 55 of search 16's 186 cards, and the person asked
     # for nothing older than the window (2026-11-04).
-    if freshness(group.posted_at, group.date_precision, start) == "too_old" and not (
-            shown is None and first_posted_by_employer(group, start)):
-        return "repost" if any(copy.older_copy for copy in group.copies) else "too_old"
+    if freshness(group.posted_at, group.date_precision, start) == "too_old":
+        first_posted = first_posted_by_employer(group, start)
+        if not (shown is None and first_posted is not None
+                and not relist_too_old(first_posted, now)):
+            return "repost" if any(copy.older_copy for copy in group.copies) else "too_old"
     # Shown again inside this window (including a repost already shown by yesterday's search):
     # it isn't new to the person, whatever its date or original first-seen date says.
     recent = last_shown if last_shown is not None else shown
@@ -142,23 +148,27 @@ def _reason(group, state, start, wanted_types, exclude_remote, countries, condit
     return None
 
 
-def first_posted_by_employer(group: JobGroup, start: datetime) -> datetime | None:
-    """When the employer first posted a job that was posted again inside the window: its own
-    career site lists it from before `start`, and another copy (a job site's, or the employer's
-    listing made again) is dated inside it. None for any other job.
+def relist_too_old(first_posted: datetime | None, now: datetime) -> bool:
+    """True when an employer's original posting date is older than MAX_RELISTED_AGE."""
+    return first_posted is not None and (now - first_posted) > MAX_RELISTED_AGE
 
-    The employer's list is read today, so the job is still open. Left out as "posted again",
-    weeks-old graduate programmes that job sites had listed again came in as new where Jobcu
-    didn't read the employer's older entries, and were hidden where it did, although the
-    person had never seen them and judged them among the best of their list (November 2026).
-    The owner's rule for such jobs: "if it's really reposted ... show it in the usual list but
-    mention it's reposted". Only a job never shown before gets this: one shown earlier stays a
-    repeat (`_reason`)."""
+
+def first_posted_by_employer(group: JobGroup, start: datetime, *,
+                             online_date: datetime | None = None) -> datetime | None:
+    """When the employer first posted a job that was posted again inside the window: its own
+    career site (or verified online posting date) lists it from before `start`, and another copy
+    (a job site's, or the employer's listing made again) is dated inside it. None otherwise.
+
+    The employer's list is read today, so the job is still open. Never-seen re-listed jobs stay
+    up to MAX_RELISTED_AGE (30 days) with the employer's original posting date shown clearly;
+    anything older than 30 days or already shown earlier leaves (`_reason`)."""
     fresh = any(freshness(copy.posted_at, copy.date_precision, start) == "fresh"
                 for copy in group.copies)
     older = [copy.posted_at for copy in group.copies
              if group.source_kinds.get(copy.source) == "employer" and copy.posted_at
              and freshness(copy.posted_at, copy.date_precision, start) == "too_old"]
+    if online_date is not None and freshness(online_date, "day", start) == "too_old":
+        older.append(online_date)
     return min(older) if fresh and older else None
 
 

@@ -169,10 +169,63 @@ def test_a_job_never_shown_that_the_employer_posted_before_the_window_is_listed_
                        source_names={"adzuna": "Adzuna", "workday": "Workday"},
                        possible_duplicate_of=None, started_at=NOW, posted_within_hours=72)
     # Dated the day it was posted again, so it isn't an old ad among the new ones; the
-    # employer's own page is its main link.
+    # employer's own page is its main link, and it never carries a "New" badge.
     assert shown["posted_at"] == (NOW - timedelta(days=1)).isoformat() and shown["date_known"]
     assert shown["first_posted_at"] == (NOW - timedelta(days=20)).isoformat()
-    assert shown["reposted"] and shown["main_link"]["url"].startswith("https://board.test/w1")
+    assert shown["reposted"] and not shown["is_new"]
+    assert shown["main_link"]["url"].startswith("https://board.test/w1")
+
+
+def test_relisted_employer_postings_older_than_30_days_are_hidden():
+    board = found("a1", source="adzuna", title="Ward Nurse", company="Northwind Health",
+                  location_text="Berlin, Deutschland", posted_at=NOW - timedelta(hours=12))
+    ancient = found("w1", source="workday", title="Ward Nurse", company="Northwind Health",
+                    location_text="Berlin, Deutschland", posted_at=NOW - timedelta(days=45),
+                    older_copy=True)
+    collected = Collected([board, ancient], [],
+                          {"adzuna": FakeSource("aggregator"), "workday": FakeSource("employer")})
+    groups = make_groups(collected)
+    assert len(groups) == 1
+    assert dict(rules(groups).left_out) == {"repost": 1}
+
+
+def test_verified_postings_filter_hides_stale_and_keeps_recent_reposts():
+    from jobcu import pool, search
+
+    fresh_copy = found("a1", source="adzuna", title="Ward Nurse", company="Northwind Health",
+                       location_text="Berlin", posted_at=NOW - timedelta(hours=6))
+    g_ancient = make_groups(Collected([fresh_copy], [], {"adzuna": FakeSource("aggregator")}))[0]
+    g_keep = make_groups(Collected([found(
+        "a2", source="adzuna", title="Clinic Chef", company="Example Kitchen",
+        location_text="Berlin", posted_at=NOW - timedelta(hours=6))],
+        [], {"adzuna": FakeSource("aggregator")}))[0]
+    g_recent_repost = make_groups(Collected([found(
+        "a3", source="adzuna", title="School Teacher", company="River Academy",
+        location_text="Berlin", posted_at=NOW - timedelta(hours=6))],
+        [], {"adzuna": FakeSource("aggregator")}))[0]
+    g_old_repost = make_groups(Collected([found(
+        "a4", source="adzuna", title="Lab Assistant", company="Meadow Clinic",
+        location_text="Berlin", posted_at=NOW - timedelta(hours=6))],
+        [], {"adzuna": FakeSource("aggregator")}))[0]
+
+    job_pool = pool.Pool(
+        search_id=50,
+        jobs=[
+            pool.PoolJob(g_ancient, first_posted_online=(NOW - timedelta(days=70)).isoformat()),
+            pool.PoolJob(g_keep, first_posted_online=(NOW - timedelta(days=18)).isoformat()),
+            pool.PoolJob(g_recent_repost,
+                         reposted_first_seen=(NOW - timedelta(days=14)).isoformat(),
+                         first_posted_online=(NOW - timedelta(days=14)).isoformat()),
+            pool.PoolJob(g_old_repost,
+                         reposted_first_seen=(NOW - timedelta(days=14)).isoformat(),
+                         first_posted_online=(NOW - timedelta(days=45)).isoformat()),
+        ],
+        profile={},
+    )
+    dropped = search._filter_verified_postings(
+        [j.group for j in job_pool.jobs], job_pool, [0, 1, 2, 3], NOW, 48)
+    # > 30 days old leaves even if reposted; <= 30 days old stays (clearly labelled as reposted).
+    assert dropped == {0: "too_old", 3: "too_old"}
 
 
 def test_a_job_sites_older_copy_alone_still_proves_a_job_old():

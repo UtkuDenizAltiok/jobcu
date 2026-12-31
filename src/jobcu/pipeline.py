@@ -801,6 +801,7 @@ def build_card(
     ruled_out: bool = False,
     first_seen_at: datetime | None = None,
     reposted_first_seen: str | None = None,
+    first_posted_online: datetime | None = None,
     reported_links: set[str] | None = None,
     location_pending: bool = False,
     same_ad_in: list[str] | None = None,
@@ -814,7 +815,8 @@ def build_card(
         scored or {}
     ).get("work_mode")
     reported_links = applications.reported_urls() if reported_links is None else reported_links
-    main_link, also_on = applications.links(group, source_names, reported_links)
+    names_map = {"employer_page": "Employer's site", **source_names}
+    main_link, also_on = applications.links(group, names_map, reported_links)
     country = main.country or next((c.country for c in group.copies if c.country), None)
     checks = []
     elsewhere = group.found_elsewhere
@@ -829,7 +831,7 @@ def build_card(
         checks.append({
             "label": f"In {COUNTRIES[country].name}" if country in COUNTRIES else country,
             "status": "verified",
-            "source": source_names.get(main.source, main.source),
+            "source": names_map.get(main.source, main.source),
         })
     elif not country:
         checks.append({"label": "Location unclear", "status": "unclear", "source": None})
@@ -885,7 +887,7 @@ def build_card(
                       and not travel.several_workplaces(group) else
                       f"Jobcu doesn't know where \"{where}\" is, so {conditions} couldn't be "
                       "checked" if where else
-                      f"{source_names.get(main.source, main.source)} doesn't say which town "
+                      f"{names_map.get(main.source, main.source)} doesn't say which town "
                       f"this job is in, nor does its text, so {conditions} couldn't be checked"),
             "status": "unclear", "source": None, "detail": None, "whole_sentence": True,
         })
@@ -896,7 +898,7 @@ def build_card(
     state = state or JobState()
     # A job the employer posted before the window and posted again inside it shows the day it
     # was posted again, and says when the employer first posted it (filters.py).
-    first_posted = first_posted_by_employer(group, start)
+    first_posted = first_posted_by_employer(group, start, online_date=first_posted_online)
     dated = min((c for c in group.copies
                  if freshness(c.posted_at, c.date_precision, start) == "fresh"),
                 key=lambda c: earliest_possible(c.posted_at, c.date_precision)
@@ -910,7 +912,7 @@ def build_card(
     location = card_place(group, plan.countries)
     return {
         "job_id": job_id,
-        "is_new": is_new,
+        "is_new": bool(is_new and not first_posted and not reposted_first_seen),
         "state": asdict(state),
         "title": main.title,
         "company": main.company,

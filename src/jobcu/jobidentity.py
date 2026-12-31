@@ -1,17 +1,81 @@
 """Conservative remembered-job identity: source IDs before potentially ambiguous names."""
 
 import json
+import re
 import sqlite3
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
 from itertools import batched
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
+from jobcu import applications
 from jobcu import places as place_list
 from jobcu.dedupe import SOURCE_KIND_RANK, JobGroup, normal_city, normal_company, normal_title
+
+_NOISE_QUERY_PARAMS = frozenset({
+    "fbclid", "gclid", "jobdbpvid", "l", "lang", "locale", "navigation", "offset",
+    "ref", "sortingdirection", "sortingtype", "source", "tab",
+})
+_INDEX_PATH_WORDS = frozenset({
+    "", "apply", "career", "careers", "de", "de-de", "en", "en-gb", "en-us", "job", "jobs",
+    "join-us", "karriere", "openings", "opportunities", "search", "stellen", "stellenangebote",
+    "uk", "vacancies", "vacancy",
+})
+# Trailing job-board eligibility tags ("- For German Resident Only", "(UK Residents Only)")
+# that aggregators sometimes append to an existing vacancy's title.
+_ELIGIBILITY_SUFFIX = re.compile(
+    r"(?:\s*[-–—,/]\s*|\s*\(\s*)(?:for\s+)?(?:[a-zäöüß]{2,15}\s+){0,2}"
+    r"(?:residents?|citizens?|nationals?|candidates?|applicants?)\s+only\s*\)?\s*$",
+    re.I,
+)
 
 
 def copy_key(source: str, vacancy: str) -> str:
     return f"copy:{source}:{vacancy}"
+
+
+def posting_url_key(url: str | None) -> str | None:
+    """Canonical key for one direct/online vacancy page, ignoring tracking query parameters."""
+    if not url:
+        return None
+    if (applications.search_link(url) or applications.blocked(url)
+            or applications.uk_visitors_only(url) or applications.repeats_ads(url)
+            or applications.opaque(url)):
+        return None
+    try:
+        parts = urlsplit(url.strip())
+    except ValueError:
+        return None
+    host = (parts.hostname or "").lower().rstrip(".").removeprefix("www.")
+    if parts.scheme not in {"http", "https"} or not host:
+        return None
+    path = parts.path.rstrip("/")
+    kept_params = sorted(
+        (k, v) for k, v in parse_qsl(parts.query, keep_blank_values=False)
+        if k.lower() not in _NOISE_QUERY_PARAMS and not k.lower().startswith("utm_")
+    )
+    meaningful = [w for w in path.lower().strip("/").split("/") if w not in _INDEX_PATH_WORDS]
+    if not meaningful and not kept_params:
+        return None
+    query = urlencode(kept_params)
+    canonical = f"{host}{path.lower()}" + (f"?{query}" if query else "")
+    return f"url:{canonical}"
+
+
+def url_keys(group: JobGroup) -> list[str]:
+    """Canonical vacancy-URL keys for online-found or verified direct postings on `group`."""
+    found: list[str] = []
+    if group.link_from_web and (key := posting_url_key(group.link_from_web)):
+        found.append(key)
+    for copy in group.copies:
+        if copy.source == "employer_page" and (key := posting_url_key(copy.url)):
+            found.append(key)
+        elif (copy.employer_url and group.source_kinds.get(copy.source) != "employer"
+              and (not applications.middleman(copy.employer_url)
+                   or applications.application_system(copy.employer_url))
+              and (key := posting_url_key(copy.employer_url))):
+            found.append(key)
+    return list(dict.fromkeys(found))
 
 
 def found_town(group: JobGroup) -> str | None:
@@ -40,6 +104,12 @@ def fingerprints(group: JobGroup) -> list[tuple[str, str]]:
             company = normal_company(copy.company, legacy_dashes=legacy)
             title = normal_title(copy.title, legacy_dashes=legacy)
             if company and title:
+                titles = [title]
+                if not legacy:
+                    trimmed = _ELIGIBILITY_SUFFIX.sub("", copy.title or "").strip()
+                    clean_title = normal_title(trimmed)
+                    if clean_title and clean_title != title:
+                        titles.append(clean_title)
                 cities = [normal_city(copy.location_text, legacy_dashes=legacy)]
                 if town is not None:
                     cities.append(normal_city(town.name, legacy_dashes=legacy))
@@ -49,8 +119,8 @@ def fingerprints(group: JobGroup) -> list[tuple[str, str]]:
                              if copy.country else None)
                     if named is not None:
                         cities.append(normal_city(named.name))
-                entries.extend((f"job:{company}|{title}|{city}", (copy.country or "").upper())
-                               for city in cities)
+                entries.extend((f"job:{company}|{t}|{city}", (copy.country or "").upper())
+                               for t in titles for city in cities)
     return list(dict.fromkeys(entries))
 
 
@@ -79,7 +149,8 @@ def _relaxed_prefixes(group: JobGroup) -> list[tuple[str, str]]:
 
 def identity_keys(group: JobGroup) -> list[str]:
     copies = [copy_key(c.source, c.source_job_id) for c in group.copies if c.source_job_id]
-    return list(dict.fromkeys([*copies, *(key for key, _ in fingerprints(group))]))
+    names = [key for key, _ in fingerprints(group)]
+    return list(dict.fromkeys([*copies, *url_keys(group), *names]))
 
 
 def rows(conn: sqlite3.Connection, query: str, values: Iterable) -> Iterator[sqlite3.Row]:
@@ -104,6 +175,7 @@ class IdentityIndex:
 
     def __init__(self):
         self.copies: dict[str, int] = {}
+        self.urls: dict[str, int] = {}
         self.names: dict[str, set[int]] = defaultdict(set)
         self.sources: dict[int, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
         self.countries: dict[int, set[str]] = defaultdict(set)
@@ -145,6 +217,11 @@ class IdentityIndex:
         uncertain = [group for group in groups if index._fast_id(group) is None]
         if not uncertain:
             return index
+        uncertain_urls = [key for group in uncertain for key in url_keys(group)]
+        if uncertain_urls:
+            for row in rows(conn, "SELECT key, job_id FROM job_keys WHERE key IN ({})",
+                            uncertain_urls):
+                index._add_url(row["key"], row["job_id"])
         index._batch_ambiguity(groups)
         names = [key for group in uncertain for key, _ in index.name_entries(group)]
         for row in rows(conn, "SELECT key, job_id, country FROM job_fingerprints "
@@ -159,6 +236,8 @@ class IdentityIndex:
         candidates = {index.copies[key] for group in uncertain for copy in group.copies
                       if copy.source_job_id and (key := copy_key(copy.source, copy.source_job_id))
                       in index.copies}
+        candidates.update(index.urls[key] for group in uncertain for key in url_keys(group)
+                          if key in index.urls)
         candidates.update(job_id for key in names for job_id in index.names[key])
         candidates = family_ids(candidates, index.linked)
         for row in rows(conn, "SELECT key, job_id FROM job_keys WHERE job_id IN ({}) "
@@ -185,6 +264,10 @@ class IdentityIndex:
         _, source, vacancy = key.split(":", 2)
         if vacancy:
             self.sources[job_id][source].add(vacancy)
+
+    def _add_url(self, key: str, job_id: int) -> None:
+        job_id = self.linked.get(job_id, job_id)
+        self.urls.setdefault(key, job_id)
 
     def _add_name(self, key: str, job_id: int, country: str) -> None:
         job_id = self.linked.get(job_id, job_id)
@@ -228,6 +311,10 @@ class IdentityIndex:
             job_id = self.copies.get(copy_key(copy.source, copy.source_job_id))
             if copy.source_job_id and job_id is not None and self._compatible(group, job_id):
                 return job_id
+        for key in url_keys(group):
+            job_id = self.urls.get(key)
+            if job_id is not None and self._compatible(group, job_id):
+                return job_id
         candidates = {job_id for key, _ in self.name_entries(group)
                       if key not in self.ambiguous_names[id(group)] for job_id in self.names[key]
                       if self._compatible(group, job_id, names_only=True)}
@@ -258,5 +345,8 @@ class IdentityIndex:
                 key = copy_key(copy.source, copy.source_job_id)
                 owner = self.copies.get(key, job_id)
                 self._add_copy(key, owner)
+        for key in url_keys(group):
+            owner = self.urls.get(key, job_id)
+            self._add_url(key, owner)
         for key, country in self.name_entries(group):
             self._add_name(key, job_id, country)

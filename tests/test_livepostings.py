@@ -151,6 +151,32 @@ def test_jobs_whose_found_posting_is_one_page_are_possible_duplicates_of_the_bes
     assert livepostings.same_postings(groups, [0, 1, 2, 3, 4], scores.get) == {0: 1}
 
 
+def test_grounded_online_posting_dates_require_quoted_words_in_notes():
+    from datetime import UTC, datetime
+
+    now = datetime(2026, 12, 30, 18, 0, tzinfo=UTC)
+    groups = [group(0), group(1)]
+    notes = (f"JOB J0 {CAREERS.format(0)} (posted 21 days ago)\n"
+             f"JOB J1 {CAREERS.format(1)} (no date stated)")
+    client = Researcher(
+        [(notes, [CAREERS.format(0), CAREERS.format(1)], 2)],
+        [[
+            {"id": "J0", "url": CAREERS.format(0), "date_posted": "",
+             "date_words": "21 days ago"},
+            # Ungrounded hallucinated date: "2026-11-01" is absent from the notes.
+            {"id": "J1", "url": CAREERS.format(1), "date_posted": "2026-11-01",
+             "date_words": "2026-11-01"},
+        ]],
+    )
+    dates: dict[int, datetime] = {}
+    assert livepostings.find_postings(
+        client, groups, [0, 1], started_at=now,
+        on_date=lambda idx, when: dates.__setitem__(idx, when),
+    ) == 2
+    assert set(dates) == {0}
+    assert dates[0].date().isoformat() == "2026-12-09"
+
+
 def board_group(n, *urls, kinds=None):
     copies = [FoundJob(source=f"s{k}", source_job_id=f"{n}-{k}", url=url,
                        title="Hardware Engineer", company="FakeCo", location_text="Munich",

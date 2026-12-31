@@ -537,3 +537,50 @@ def test_a_town_jobcu_found_itself_identifies_a_job_whose_site_named_none_or_ano
     later = group("six", "Test Engineer", source="board", kind="job_board")
     later.main.location_text = "Leipzig"
     assert jobstore.find_job_ids([later]) == found_ids
+
+
+def test_canonical_posting_url_matches_resraped_copy_with_changed_title_and_company():
+    from jobcu.jobidentity import posting_url_key
+
+    assert posting_url_key(
+        "https://careers.northwind.example/job/777/ward-nurse?jobDbPVId=111&l=en&utm_source=ai"
+    ) == "url:careers.northwind.example/job/777/ward-nurse"
+    assert posting_url_key("https://careers.northwind.example/jobs/") is None
+    assert posting_url_key("https://www.adzuna.co.uk/jobs/details/12345") is None
+
+    first = group("b1", "Ward Nurse", source="jsearch", kind="aggregator",
+                  company="Northwind Clinic Ltd")
+    first.link_from_web = "https://careers.northwind.example/job/777/ward-nurse?l=en"
+    ids, _ = jobstore.remember([first], new_search())
+
+    later = group("b2", "Acute Care Nurse (Reworded)", source="jsearch", kind="aggregator",
+                  company="Wrong Aggregator Name")
+    later.link_from_web = (
+        "https://www.careers.northwind.example/job/777/ward-nurse/?utm_source=openai&tab=overview"
+    )
+    assert jobstore.find_job_ids([later]) == ids
+
+
+def test_saved_cards_direct_url_backfill_and_eligibility_title_suffix_match_memory():
+    first = group("c1", "Surgical Nurse (m/w/d)", source="jsearch", kind="aggregator",
+                  company="Northwind Health")
+    ids, _ = jobstore.remember([first], new_search())
+    jobstore.save_cards([{
+        "job_id": ids[0],
+        "main_link": {
+            "source": "Employer's site, found online",
+            "url": "https://northwind.wd5.myworkdayjobs.com/Ext/job/Berlin/Nurse_900",
+            "direct": True,
+        },
+    }])
+    # Force the one-time backfill to run against the saved card.
+    with db.connect(write=True) as conn:
+        conn.execute("DELETE FROM repairs_done WHERE name = 'posting_url_keys'")
+    by_url = group("c2", "Different Rewritten Title", source="adzuna", kind="aggregator",
+                   company="Another Name")
+    by_url.link_from_web = "https://northwind.wd5.myworkdayjobs.com/Ext/job/Berlin/Nurse_900/"
+    assert jobstore.find_job_ids([by_url]) == ids
+
+    with_suffix = group("c3", "Surgical Nurse (m/w/d) - For Local Resident Only",
+                        source="jsearch", kind="aggregator", company="Northwind Health")
+    assert jobstore.find_job_ids([with_suffix]) == ids
