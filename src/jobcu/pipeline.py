@@ -28,11 +28,13 @@ from jobcu.jobstore import JobState
 from jobcu.location import TOWN_KINDS, LocationPlan
 from jobcu.placenames import countries_in
 from jobcu.scoring import (
+    FULL_AD_NOTE,
     LEGACY_ONLINE_NOTE,
     ONLINE_NOTE,
     PARTS,
     ROLE_REVIEW_NOTE,
     SPONSORSHIP_NOTE,
+    TITLE_NOTE,
     evidence_priority,
     person_levels,
 )
@@ -940,8 +942,9 @@ def build_card(
         "score_notes": (scored or {}).get("notes", []),
         # What Jobcu did or found is information; anything else is still to be checked.
         "score_checks": [{"text": ONLINE_NOTE if note == LEGACY_ONLINE_NOTE else note,
-                          "status": "info" if note in {ONLINE_NOTE, LEGACY_ONLINE_NOTE}
-                          or note.startswith((ROLE_REVIEW_NOTE, SPONSORSHIP_NOTE))
+                          "status": "info" if note in {ONLINE_NOTE, LEGACY_ONLINE_NOTE,
+                                                        FULL_AD_NOTE}
+                          or note.startswith((ROLE_REVIEW_NOTE, SPONSORSHIP_NOTE, TITLE_NOTE))
                           else "unclear"}
                          for note in (scored or {}).get("notes", [])],
         "reasons": scored["reasons"] if scored else [],
@@ -955,11 +958,13 @@ def build_card(
         "same_ad_in": sorted(set(same_ad_in or []) - {location}),
         # Others posting this title in this town the same day (same_vacancy_posters).
         "same_vacancy_posters": list(same_vacancy_posters or []),
-        "summary_only": not best.description_is_complete,
+        "summary_only": (not best.description_is_complete
+                         or bool(scored and scored.get("full_ad_check_pending"))),
         "assessed_employer_ad": bool(scored and best.description_is_complete
                                      and group.source_kinds.get(best.source) == "employer"
                                      and scored.get("evidence", {}).get("requirements_complete")
-                                     and best.source != "employer_page"),
+                                     and (best.source != "employer_page"
+                                          or scored.get("assessed_employer_ad"))),
         "salary": best.salary_text or main.salary_text,
         "location_checks": checks,
     }

@@ -1754,6 +1754,87 @@ class ResearchingAI(FakeAI):
                              Usage(10, 5, web_searches=len(ids)))
 
 
+@pytest.mark.parametrize("outcome", ["higher", "lower", "unavailable", "incomplete", "old"])
+def test_a_late_employer_ad_gets_its_own_score_only_when_complete_and_still_eligible(
+        ready, monkeypatch, outcome):
+    from jobcu import pool, scoring
+
+    class Source(SummarySource):
+        titles = ["Hardware Engineer"]
+
+    class FullAdReader(FakeAI):
+        full = 0
+
+        def complete_json(self, **request):
+            if request["schema_name"] != "ScoringAnswer" or "Employer original" not in request[
+                    "prompt"]:
+                return super().complete_json(**request)
+            self.full += 1
+            if outcome == "unavailable":
+                raise AIAuthError("Temporary test failure")
+            raw = super().complete_json(**request)
+            row, = json.loads(raw.text)["scores"]
+            row["role_and_skills"] = 39 if outcome == "higher" else 15
+            return RawReply(json.dumps({"scores": [row]}), Usage(10, 5))
+
+    def verify(run, groups, job_pool, indexes, *args):
+        for index in indexes:
+            group = groups[index]
+            if any(c.source == "employer_page" for c in group.copies):
+                continue
+            group.copies.append(replace(
+                group.main, source="employer_page", url="https://careers.example.test/ad/11",
+                description="Employer original. Design new circuits.",
+                description_is_complete=outcome != "incomplete",
+                posted_at=(datetime.now(UTC) - timedelta(days=100)
+                           if outcome == "old" else group.main.posted_at)))
+            group.source_kinds = {**group.source_kinds, "employer_page": "employer"}
+
+    ai = FullAdReader()
+    monkeypatch.setattr("jobcu.ai.client.AIClient.adapter", lambda self: ai)
+    monkeypatch.setattr(pipeline, "all_sources", lambda: [Source()])
+    monkeypatch.setattr(search, "_verify_direct_pages", verify)
+    manager = search.SearchManager()
+    run = manager.start(SearchForm(location_text="Germany"))
+    result = wait_until_done(manager)
+    assert result["status"] == "finished", result["error"]
+    if outcome == "old":
+        assert not result["result"]["jobs"]["cards"] and not ai.full
+        return
+    card, = result["result"]["jobs"]["cards"]
+    assert ai.full == (0 if outcome == "incomplete" else 1)
+    if outcome in ("unavailable", "incomplete"):
+        assert card["summary_only"] and card["parts"]["role_and_skills"] == 35
+        assert (scoring.FULL_AD_PENDING in card["score_notes"]) == (outcome == "unavailable")
+    else:
+        assert not card["summary_only"] and card["assessed_employer_ad"]
+        assert card["parts"]["role_and_skills"] == (39 if outcome == "higher" else 15)
+        assert any(c == {"status": "info", "text": scoring.FULL_AD_NOTE}
+                   for c in card["score_checks"])
+        assert not any("incomplete ad" in note for note in card["score_notes"])
+    kept = next(j for j in pool.load(run.id).jobs if j.scored)
+    assert kept.scored["score"] == card["score"]
+    assert jobstore.saved_cards([card["job_id"]])[card["job_id"]]["score"] == card["score"]
+    manager.reapply(run.id, [])
+    assert wait_until_done(manager)["status"] == "finished"
+    assert ai.full == (0 if outcome == "incomplete" else 1)
+
+
+def test_an_employer_recheck_must_not_lose_an_established_blocker_or_use_a_rejected_quote():
+    from jobcu import scoring
+
+    def assessed(*checks):
+        return {"evidence": {"requirements_complete": True, "requirement_checks": list(checks)}}
+
+    unmet = {"status": "not_met", "requirement": "Teaching licence"}
+    met = {"status": "met", "requirement": "Teaching licence"}
+    assert not scoring.replaces_summary(assessed(unmet), assessed(met))
+    assert not scoring.replaces_summary(assessed(met), assessed())
+    assert not scoring.replaces_summary(assessed(), assessed(
+        {**met, "grounding_issues": ["ad_quote_unverified"]}))
+    assert scoring.replaces_summary(assessed(unmet), assessed(unmet))
+
+
 def test_summaries_near_the_top_are_read_online_and_the_rules_applied(ready, monkeypatch):
     ai = ResearchingAI()
     monkeypatch.setattr("jobcu.ai.client.AIClient.adapter", lambda self: ai)

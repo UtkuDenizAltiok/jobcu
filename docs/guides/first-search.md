@@ -494,6 +494,10 @@ needs the full ad, it prefers the employer's original and can try another matche
 an available source. This uses the same source limits; it may take longer when the first copy
 is incomplete or unavailable. It does not start another search. Scores are worked out afresh
 for each new search. If full text still cannot be read, the job stays with its summary warning.
+When a verified employer page supplies a complete ad after a summary was scored,
+Jobcu can check the score again using that ad. This can use more AI. The score
+can rise or fall. If the check fails, the card explains that the earlier score
+still uses the summary.
 Some original pages put duties, skills and requirements in separate sections. Jobcu keeps
 those sections together for scoring, including stated language, experience and work-permission
 requirements. It preserves words such as “preferred” and alternatives such as experience

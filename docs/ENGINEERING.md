@@ -354,6 +354,12 @@ cover that continuation, while usage is cumulative.
   without the employer's link, full ad or date; with its posting it leads to the employer's page,
   is scored on the employer's ad, and an older posting makes it a labelled repost. Same public
   list, polite client and request budget as the search; no job site is asked and no AI.
+- When a verified direct employer page brings the complete ad after its summary was
+  scored, `search._score_verified_originals` asks for a full assessment after the date
+  and location exclusions, including in the late pass. Only an eligible summary with
+  readable, complete new text qualifies. A rejected quote, missing checks, or a lost
+  confirmed blocker leaves the earlier assessment and a warning. A normal edit
+  cannot keep retrying a failed assessment. The explicit retry action can reopen it.
 - A Workday ad behind a human check (never passed) is read from the employer's own career site
   when the directory names that site's job sitemap (`Employer.ads`): the page whose address names
   the same vacancy number, taken only with the job's title and a full ad; its date only when
