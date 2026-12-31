@@ -447,7 +447,9 @@ done. Implementation details belong in pull requests; current behavior is descri
 
 ## Then: coverage
 
-6. **Original postings for more jobs.** Extend the online look-up of the employer's own posting
+6. **Original postings for more jobs.** A direct employer page is now checked against the
+   vacancy before using its title, date or workplace. Dates from grouped research stay with
+   their own vacancy. Extend the online look-up of the employer's own posting
    to other good jobs whose only links are sites that refuse Jobcu, prefer employer pages over
    other job sites, and use the original posting date. Measure per AI provider how often the
    right open page is found: the log counts each look-up's postings kept and why the others

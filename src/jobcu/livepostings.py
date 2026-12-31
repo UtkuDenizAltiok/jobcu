@@ -54,7 +54,7 @@ from jobcu.ai.base import (
 from jobcu.ai.client import AIClient, in_parallel
 from jobcu.dedupe import JobGroup
 from jobcu.freshness import day_at_utc
-from jobcu.text import normalise
+from jobcu.text import job_notes, normalise
 from jobcu.travel import job_country
 
 log = logging.getLogger(__name__)
@@ -131,7 +131,8 @@ def parse_online_date(date_posted: str, date_words: str, notes: str,
     """Resolve a posting date only when its quoted words appear in the research notes."""
     quoted = " ".join((date_words or "").split())
     plain_notes = " ".join((notes or "").split()).casefold()
-    if not quoted or quoted.casefold() not in plain_notes:
+    if not quoted or not re.search(r"(?<!\w)" + re.escape(quoted.casefold()) + r"(?!\w)",
+                                   plain_notes):
         return None
     if parsed := onlinepostings.parse_calendar_date(quoted, reference):
         return parsed
@@ -140,7 +141,10 @@ def parse_online_date(date_posted: str, date_words: str, notes: str,
             word = match.group(5).lower()
             delta = 1 if word in {"yesterday", "gestern"} else 0
             return day_at_utc(reference.date() - timedelta(days=delta))
-        amount = int(match.group(1) or match.group(3))
+        digits = match.group(1) or match.group(3)
+        if len(digits) > 4:
+            return None
+        amount = int(digits)
         unit = (match.group(2) or match.group(4)).lower()
         if unit.startswith(("day", "tag")):
             days = amount
@@ -152,10 +156,12 @@ def parse_online_date(date_posted: str, date_words: str, notes: str,
             days += 1
         return onlinepostings._bounded_date(
             day_at_utc(reference.date() - timedelta(days=days)), reference)
-    # Fall back to structured ISO date only when the quoted words confirm the year and day.
+    # A year and a day alone cannot confirm the month. Accept a full date quoted
+    # inside a longer phrase only if it agrees with the structured answer.
     if parsed := onlinepostings.parse_calendar_date(date_posted, reference):
-        if str(parsed.year) in quoted and str(parsed.day) in quoted:
-            return parsed
+        for raw in onlinepostings.calendar_dates(quoted, reference):
+            if raw.date() == parsed.date():
+                return parsed
     return None
 
 
@@ -522,7 +528,8 @@ def find_postings(client: AIClient, groups: list[JobGroup], indexes: list[int], 
                 found += 1
                 if (entry is not None and started_at is not None and on_date is not None
                         and (posted := parse_online_date(
-                            entry.date_posted, entry.date_words, reply.text, started_at))):
+                            entry.date_posted, entry.date_words,
+                            job_notes(reply.text, entry.id, len(batch)), started_at))):
                     on_date(index, posted)
         reasons = ", ".join(f"{count} {why}" for why, count in not_kept.most_common())
         log.info("Open postings: %d of %d jobs kept%s; the provider's %d sources include %d that "

@@ -1103,6 +1103,58 @@ def _record_first_posted_online(job_pool, index: int, when: datetime) -> None:
         job_pool.jobs[index].first_posted_online = when.isoformat()
 
 
+def _verify_direct_pages(run, groups, job_pool, candidates, http, started_at,
+                         plan, measured, travel_meter, pending) -> None:
+    """An employer copy can become the main ad after scoring and travel are already done."""
+    indexes = [i for i in candidates if onlinepostings.needs_verification(
+        groups[i], job_pool.jobs[i].scored, http.accepted_terms)]
+    if not indexes:
+        return
+    run.update("places", "running",
+               f"Checking {len(indexes)} direct employer postings")
+    old_keys = {i: travel.job_key(groups[i]) for i in indexes}
+    old_points = {i: travel.job_point(groups[i]) for i in indexes}
+
+    def direct_date(index, when):
+        # The employer's actual page takes precedence over a date in search notes.
+        job_pool.jobs[index].first_posted_online = when.isoformat() if when else None
+
+    def reject(index):
+        direct_date(index, None)
+        if saved := job_pool.jobs[index].online_evidence:
+            saved["posting_url"] = ""  # Edit must not restore a rejected address.
+
+    onlinepostings.verify_postings(
+        groups, indexes, http, started_at, run.form.posted_within_hours,
+        should_stop=lambda: run.stop_requested,
+        on_first_posted=direct_date, on_rejected=reject,
+    )
+    _carry_travel_entries(plan, groups, old_keys, old_points)
+    changed = [i for i in indexes if travel.job_key(groups[i]) != old_keys[i]]
+    # Skip journeys for jobs that the employer has already confirmed too old or closed.
+    start = window_start(started_at, run.form.posted_within_hours)
+    moved = [i for i in changed
+             if not _expired_posting(groups[i], job_pool.jobs[i], start, started_at)
+             and _needs_travel_measure(groups[i], old_points[i], measured, check_point=True)]
+    try:
+        if moved and not run.stop_requested:
+            travel_meter.measure(measured, groups, moved)
+    finally:
+        for i in changed:
+            if pipeline.unchecked_location_conditions(groups[i], plan):
+                pending.add(i)
+            else:
+                pending.discard(i)
+
+
+def _expired_posting(group, job, start, started_at) -> str | None:
+    if group.closes_at is not None and group.closes_at < started_at:
+        return "closed"
+    online_date = parse_iso(job.first_posted_online)
+    first = first_posted_by_employer(group, start, online_date=online_date)
+    return "too_old" if relist_too_old(first, started_at) else None
+
+
 def _filter_verified_postings(groups, job_pool, indexes, started_at,
                               posted_within_hours) -> dict[int, str]:
     """Drop jobs whose verified employer/online posting is closed, older than MAX_RELISTED_AGE
@@ -1118,13 +1170,8 @@ def _filter_verified_postings(groups, job_pool, indexes, started_at,
     still_in: list[int] = []
     for index in indexes:
         group = groups[index]
-        if group.closes_at is not None and group.closes_at < started_at:
-            reasons[index] = "closed"
-            continue
-        online_date = parse_iso(job_pool.jobs[index].first_posted_online)
-        first_posted = first_posted_by_employer(group, start, online_date=online_date)
-        if relist_too_old(first_posted, started_at):
-            reasons[index] = "too_old"
+        if reason := _expired_posting(group, job_pool.jobs[index], start, started_at):
+            reasons[index] = reason
             continue
         still_in.append(index)
     # Re-check job memory now that canonical posting URLs or verified employer titles exist.
@@ -1580,18 +1627,17 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
             )
             found_online.append(
                 f"the employer's posting for {posted} of {len(need_posting)} jobs")
-    need_verify = [i for i in candidates
-                   if onlinepostings.needs_verification(
-                       groups[i], job_pool.jobs[i].scored, accepted_terms(settings))]
-    if need_verify and http is not None and not stopped:
-        run.update("places", "running",
-                   f"Verifying posting dates on {len(need_verify)} direct employer links")
+    if http is not None and not stopped:
         with until_stopped():
-            onlinepostings.verify_postings(
-                groups, need_verify, http, started_at, form.posted_within_hours,
-                should_stop=lambda: run.stop_requested,
-                on_first_posted=lambda idx, when: _record_first_posted_online(job_pool, idx, when),
-            )
+            _verify_direct_pages(run, groups, job_pool, candidates, http, started_at,
+                                 plan, measured, travel_meter, location_pending)
+    verified_fails = {i for i in candidates if groups[i].main.source == "employer_page"
+                      and (fails_a_condition(groups[i], plan.conditions)
+                           or fails_named_places(groups[i], plan))}
+    if verified_fails:
+        ruled_out = sorted(set(ruled_out) | verified_fails)
+        candidates = [i for i in candidates if i not in verified_fails]
+        location_pending -= verified_fails
     verified_dropped = _filter_verified_postings(
         groups, job_pool, candidates, started_at, form.posted_within_hours)
     if verified_dropped:
@@ -2259,15 +2305,16 @@ def _assess_late_jobs(
             started_at=started_at,
             on_date=lambda idx, when: _record_first_posted_online(job_pool, idx, when),
         )
-    late_verify = [i for i in late_candidates
-                   if onlinepostings.needs_verification(
-                       groups[i], job_pool.jobs[i].scored, accepted_terms(settings))]
-    if late_verify and http is not None:
-        onlinepostings.verify_postings(
-            groups, late_verify, http, started_at, form.posted_within_hours,
-            should_stop=lambda: run.stop_requested,
-            on_first_posted=lambda idx, when: _record_first_posted_online(job_pool, idx, when),
-        )
+    if http is not None:
+        _verify_direct_pages(run, groups, job_pool, late_candidates, http, started_at,
+                             plan, measured, travel_meter, late_location_pending)
+    late_fails = {i for i in late_candidates if groups[i].main.source == "employer_page"
+                  and (fails_a_condition(groups[i], plan.conditions)
+                       or fails_named_places(groups[i], plan))}
+    if late_fails:
+        late_ruled_out = sorted(set(late_ruled_out) | late_fails)
+        late_candidates = [i for i in late_candidates if i not in late_fails]
+        late_location_pending -= late_fails
     late_verified_dropped = _filter_verified_postings(
         groups, job_pool, late_candidates, started_at, form.posted_within_hours)
     if late_verified_dropped:

@@ -525,3 +525,35 @@ def test_posting_url_location_guard_keeps_same_nearby_multi_city_and_generic_url
     job = _group_in(job_loc, country, title=title, company=company)
     assert livepostings.why_not_usable(url, reply, job) == ""
     assert livepostings.usable(url, reply, job)
+
+
+def test_a_date_in_the_next_jobs_notes_cannot_hide_a_fresh_posting():
+    from datetime import UTC, datetime
+
+    now = datetime(2026, 10, 12, 16, tzinfo=UTC)
+    url, other = CAREERS.format(7), CAREERS.format(8)
+    notes = f"JOB J0 {url} (no date)\n**JOB J1** {other} (posted 68 days ago)"
+    client = Researcher(
+        [(notes, [url, other], 2)],
+        [[{"id": "J0", "url": url, "date_words": "68 days ago"},
+          {"id": "J1", "url": other, "date_words": "68 days ago"}]],
+    )
+    dates = {}
+    assert livepostings.find_postings(
+        client, [group(0), group(1)], [0, 1], started_at=now,
+        on_date=dates.__setitem__,
+    ) == 2
+    assert set(dates) == {1}
+
+
+@pytest.mark.parametrize("day,quote,notes", [
+    ("", "6 days ago", "posted 76 days ago"),
+    ("2026-02-02", "2026", "open since 2026"),
+    ("2026-02-02", "posted 2 March 2026", "posted 2 March 2026"),
+    ("", "9999999999 days ago", "9999999999 days ago"),
+])
+def test_partial_or_conflicting_date_quotes_do_not_establish_an_age(day, quote, notes):
+    from datetime import UTC, datetime
+
+    now = datetime(2026, 10, 12, 16, tzinfo=UTC)
+    assert livepostings.parse_online_date(day, quote, notes, now) is None

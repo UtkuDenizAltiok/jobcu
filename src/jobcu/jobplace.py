@@ -13,7 +13,6 @@ so Edit reuses the same evidence without another request.
 import hashlib
 import json
 import logging
-import re
 import threading
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
@@ -56,6 +55,7 @@ from jobcu.scoring import (
     sponsorship_confirmed,
     years_grounded,
 )
+from jobcu.text import job_notes as _job_notes
 from jobcu.travel import job_country, job_point, several_workplaces, workplace_conflict
 
 log = logging.getLogger(__name__)
@@ -523,21 +523,6 @@ def _look_up(client: AIClient, lines: list[str], jobs: int,
     if research_cache is not None:
         research_cache.pop(cache_key, None)
     return {job.id: job for job in answer.jobs}
-
-
-def _job_notes(text: str, job_id: str, jobs: int) -> str:
-    """Quotes from another job in a research batch cannot support this job's blocker."""
-    headings = list(re.finditer(
-        r"(?im)^\s*(?:#{1,6}\s*)?(?:\*{1,2}|_{1,2})?(?:JOB\s+)?(J\d+)\b"
-        r"(?:\*{1,2}|_{1,2})?", text))
-    if not headings:
-        return text if jobs == 1 else ""
-    matches = [i for i, heading in enumerate(headings) if heading[1] == job_id]
-    if len(matches) != 1:
-        return ""  # missing/duplicate IDs do not establish a unique evidence paragraph
-    index = matches[0]
-    end = headings[index + 1].start() if index + 1 < len(headings) else len(text)
-    return text[headings[index].end():end]
 
 
 def _names_other_country(name: str, listed: str | None) -> bool:

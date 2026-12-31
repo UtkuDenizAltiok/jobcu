@@ -29,6 +29,22 @@ _UNUSABLE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff￾￿]")
 _INVISIBLE = re.compile(r"[\u00ad\u200b-\u200d\ufeff]")
 
 
+def job_notes(text: str, job_id: str, jobs: int) -> str:
+    """Quotes from another job in a research batch cannot support this job's evidence."""
+    headings = list(re.finditer(
+        r"(?im)^\s*(?:#{1,6}\s*)?(?:\*{1,2}|_{1,2})?(?:JOB\s+)?(J\d+)\b"
+        r"(?:\*{1,2}|_{1,2})?", text))
+    if not headings:
+        return text if jobs == 1 else ""
+    matches = [i for i, heading in enumerate(headings)
+               if heading[1].casefold() == job_id.casefold()]
+    if len(matches) != 1:
+        return ""  # missing/duplicate IDs do not establish a unique evidence paragraph
+    index = matches[0]
+    end = headings[index + 1].start() if index + 1 < len(headings) else len(text)
+    return text[headings[index].end():end]
+
+
 def strip_invisible(text: str) -> str:
     """Remove invisible formatting characters without altering visible text or spaces."""
     return _INVISIBLE.sub("", text)

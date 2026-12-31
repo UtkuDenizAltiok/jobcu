@@ -19,9 +19,11 @@ from urllib.parse import urljoin, urlsplit
 import httpx
 
 from jobcu import applications, applylink
+from jobcu.countries import WORLD_CODES
 from jobcu.dedupe import JobGroup
 from jobcu.freshness import day_at_utc, freshness, parse_closing, parse_iso, window_start
-from jobcu.jobposting import find_job_posting
+from jobcu.jobposting import single_posting
+from jobcu.placenames import countries_in
 from jobcu.sources.base import FoundJob
 from jobcu.sources.careers import job_types_from_text, work_mode_from_text
 from jobcu.sources.http import (
@@ -32,7 +34,7 @@ from jobcu.sources.http import (
     public_web_url,
     terms_denial,
 )
-from jobcu.text import html_to_text
+from jobcu.text import html_to_text, normalise
 
 log = logging.getLogger(__name__)
 
@@ -98,6 +100,7 @@ class VerifiedPosting:
 
     url: str
     closed: bool = False
+    mismatch: bool = False
     first_posted: datetime | None = None
     copy: FoundJob | None = None
 
@@ -186,6 +189,8 @@ def parse_workday_posted_on(text: str | None, reference: datetime) -> datetime |
     match = _WORKDAY_DAYS.search(raw)
     if match is None:
         return None
+    if len(match.group(1)) > 4:
+        return None
     days = int(match.group(1))
     if "+" in match.group(0):
         days += 1
@@ -204,7 +209,7 @@ def _bounded_date(when: datetime | None, reference: datetime) -> datetime | None
 
 def parse_calendar_date(raw: str | None, reference: datetime) -> datetime | None:
     """Parse an unambiguous calendar date (ISO, DD.MM.YYYY, or named month)."""
-    text = (raw or "").strip().rstrip(".")
+    text = raw.strip().rstrip(".") if isinstance(raw, str) else ""
     if not text:
         return None
     if len(text) == 10 and text[4:5] == "-" and text[7:8] == "-":
@@ -239,17 +244,35 @@ def parse_calendar_date(raw: str | None, reference: datetime) -> datetime | None
     return None
 
 
+def calendar_dates(text: str, reference: datetime) -> list[datetime]:
+    """Full calendar dates present in a quote, without guessing an omitted month or day."""
+    return [parsed for match in re.finditer(rf"(?<!\w)({_DATE_VALUE})(?!\w)", text, re.I)
+            if (parsed := parse_calendar_date(match[1], reference))]
+
+
 def extract_labelled_date(html: str, reference: datetime) -> datetime | None:
-    """Read an explicitly labelled posting date from HTML/JSON when JSON-LD JobPosting is absent."""
-    if not html:
-        return None
-    for pattern in _JSON_DATE_PATTERNS:
-        if match := pattern.search(html):
-            if parsed := parse_calendar_date(match.group(1), reference):
-                return parsed
-    if match := _LABELLED_DATE.search(html):
-        return parse_calendar_date(match.group(1), reference)
-    return None
+    """A page listing several dates doesn't establish which one belongs to this vacancy."""
+    dates = [parsed for pattern in (*_JSON_DATE_PATTERNS, _LABELLED_DATE)
+             for match in pattern.finditer(html or "")
+             if (parsed := parse_calendar_date(match[1], reference))]
+    return dates[0] if len({day.date() for day in dates}) == 1 else None
+
+
+def _different_vacancy(group: JobGroup, title: str, countries: list[str]) -> bool:
+    """A replacement listing must not supply another job's title, deadline or posting date."""
+    known = {copy.country for copy in group.copies if copy.country}
+    if known and countries:
+        named = [{value.upper()} if value.upper() in WORLD_CODES else countries_in(value)
+                 for value in countries]
+        if all(found and not found & known for found in named):
+            return True
+    # Job sites often shorten a title or omit seniority. Require some common wording
+    # before promoting a different title over the board's, even at the same employer.
+    def words(value):
+        return {w for w in normalise(value or "").split() if len(w) >= 3}
+    original = set().union(*(words(c.title) for c in group.copies))
+    actual = words(title)
+    return bool(original and actual and original.isdisjoint(actual))
 
 
 def _robots_allowed(url: str, http: PoliteClient, cache: dict[str, RobotsRules | None],
@@ -340,8 +363,12 @@ def verify_one(url: str, group: JobGroup, http: PoliteClient, started_at: dateti
     if response.status_code != 200:
         return None
     html = response.text or ""
-    posting = find_job_posting(html)
+    posting, ambiguous = single_posting(html)
+    if ambiguous:
+        return VerifiedPosting(url=url, mismatch=True)
     if posting is not None:
+        if _different_vacancy(group, posting.title, posting.countries):
+            return VerifiedPosting(url=url, mismatch=True)
         posted = _bounded_date(posting.date_posted, started_at)
         precision = ("exact" if posting.date_has_time else "day") if posted else "unknown"
         if posted is None:
@@ -389,6 +416,9 @@ def _verify_workday(url: str, cxs_url: str, group: JobGroup, http: PoliteClient,
         return None
     if not isinstance(info, dict) or not info:
         return None
+    title = info.get("title") or ""
+    if not isinstance(title, str) or _different_vacancy(group, title, []):
+        return VerifiedPosting(url=url, mismatch=True)
     posted = parse_calendar_date(info.get("startDate"), started_at)
     if posted is None:
         posted = _bounded_date(parse_workday_posted_on(info.get("postedOn"), started_at),
@@ -403,7 +433,7 @@ def _verify_workday(url: str, cxs_url: str, group: JobGroup, http: PoliteClient,
         source="employer_page",
         source_job_id=url,
         url=url,
-        title=(info.get("title") or "").strip() or group.main.title,
+        title=title.strip() or group.main.title,
         company=group.main.company,
         location_text=location or group.main.location_text,
         country=group.main.country,
@@ -429,6 +459,7 @@ def verify_postings(
     *,
     should_stop: Callable[[], bool] | None = None,
     on_first_posted: Callable[[int, datetime], None] | None = None,
+    on_rejected: Callable[[int], None] | None = None,
 ) -> int:
     """Verify direct employer/ATS pages for `indexes` politely in parallel.
 
@@ -458,15 +489,20 @@ def verify_postings(
     with ThreadPoolExecutor(max_workers=PARALLEL, thread_name_prefix="verify-postings") as pool:
         results = list(pool.map(check, targets))
 
-    verified = dated = closed_links = 0
+    verified = dated = closed_links = mismatched = 0
     for index, outcome in results:
         if outcome is None:
             continue
         group = groups[index]
-        if outcome.closed:
+        if outcome.closed or outcome.mismatch:
             if group.link_from_web == outcome.url:
                 group.link_from_web = ""
-                closed_links += 1
+                if on_rejected is not None:
+                    on_rejected(index)
+                if outcome.closed:
+                    closed_links += 1
+                else:
+                    mismatched += 1
             continue
         if outcome.copy is not None:
             group.copies.append(outcome.copy)
@@ -478,6 +514,6 @@ def verify_postings(
             dated += 1
             if on_first_posted is not None:
                 on_first_posted(index, outcome.first_posted)
-    log.info("Direct posting checks: %d of %d verified (%d dated, %d closed links dropped)",
-             verified, len(targets), dated, closed_links)
+    log.info("Direct posting checks: %d of %d verified (%d dated, %d closed links dropped, "
+             "%d mismatches)", verified, len(targets), dated, closed_links, mismatched)
     return verified

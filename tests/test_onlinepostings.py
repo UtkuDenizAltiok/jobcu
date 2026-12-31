@@ -255,3 +255,69 @@ def test_unexpected_workday_fields_do_not_interrupt_the_other_checks():
     finally:
         client.close()
     assert len(groups[0].copies) == 1
+
+
+@pytest.mark.parametrize("postings", [
+    [{"title": "Pastry Chef"}],
+    [{"title": "Clinical Nurse", "jobLocation": {"address": {"addressCountry": "SE"}}}],
+    [{"title": "Clinical Nurse"}, {"title": "Ward Supervisor"}],
+])
+def test_another_vacancy_cannot_close_or_redate_the_job(postings):
+    url = "https://northwind.example/jobs/7"
+    page = [dict(item, **{"@type": "JobPosting", "datePosted": "2026-01-05",
+                           "validThrough": "2026-01-30"}) for item in postings]
+    html = '<script type="application/ld+json">' + json.dumps(page) + '</script>'
+    group = make_group(link_from_web=url)
+    client = make_client({url: (200, html)})
+    rejected = []
+    try:
+        assert onlinepostings.verify_postings(
+            [group], [0], client, NOW, 48, on_rejected=rejected.append) == 0
+    finally:
+        client.close()
+    assert group.link_from_web == "" and rejected == [0]
+    assert group.main.title == "Clinical Nurse" and len(group.copies) == 1
+    assert group.closes_at is None
+
+
+def test_several_labelled_dates_on_a_page_are_not_one_vacancys_age():
+    html = "Post Date: July 2, 2026 <br> Post Date: December 29, 2026"
+    assert onlinepostings.extract_labelled_date(html, NOW) is None
+
+
+def test_verifying_the_same_workplace_preserves_the_journey_and_corrects_the_date():
+    from types import SimpleNamespace
+
+    from jobcu import location, pool, search, travel
+
+    url = "https://northwind.example/jobs/8"
+    group = make_group(link_from_web=url)
+    item = pool.PoolJob(group, scored={"score": 87}, first_posted_online="2026-10-04")
+    job_pool = pool.Pool(search_id=1, jobs=[item], profile={})
+    plan = location.LocationPlan(
+        text="Near Bristol", understood_as="Near Bristol", countries=["GB"], places=[],
+        not_checked_yet=[], outside_supported_area=[], broad=False,
+        conditions=[location.Condition(
+            text="Near Bristol", understood_as="Near Bristol", status="applied",
+            reference_status="applied", kind="near", max_minutes=25, travel_mode="transit",
+            anchor=location.Anchor(named=[location.TownRef(name="Bristol", country="GB")]),
+        )],
+    )
+    cond = plan.conditions[0]
+    cond.travel[travel.job_key(group)] = {"minutes": {"Bristol": 0}, "by": "distance",
+                                          "from": "town"}
+    page = {"@type": "JobPosting", "title": "Lead Clinical Nurse", "datePosted": "2026-12-29"}
+    client = make_client({url: (200, '<script type="application/ld+json">' + json.dumps(page)
+                                + '</script>')})
+    run = SimpleNamespace(update=lambda *_: None, stop_requested=False,
+                          form=SimpleNamespace(posted_within_hours=48))
+    pending = set()
+    try:
+        search._verify_direct_pages(run, [group], job_pool, [0], client, NOW,
+                                    plan, [cond], None, pending)
+    finally:
+        client.close()
+    assert group.main.source == "employer_page"
+    assert item.first_posted_online.startswith("2026-12-29")
+    assert travel.answer(cond, group) == "yes"
+    assert not pending
