@@ -110,6 +110,12 @@ sitemaps' 28 requests and no page opened before the AI's check.
 
 ## Access and protocol records
 
+**Interrupted employer lists.** A failure or refusal on a later page no longer discards
+listings already returned by that employer or marks a working list as gone. Mocked later-page
+errors, a spent request allowance and a refusal followed by an allowed retry all retained
+earlier results without repeating them. Request budgets, permissions and retry timing are
+unchanged.
+
 **Direct employer posting checks.** A direct vacancy URL supplied by a site or found online
 is checked through `PoliteClient` at its usual host pace. Each redirect (at most three) needs
 a permitted public host, the person's opt-in where applicable and a path allowed by that
