@@ -1582,9 +1582,6 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
     fails = list(dict.fromkeys([*fails, *abroad]))
     ruled_out = sorted([*ruled_out, *fails])
     candidates = [i for i in candidates if i not in set(fails)]
-    # A job whose town was found only now and meets the conditions is a match, no longer waiting.
-    location_pending = {i for i in location_pending if i in set(candidates)
-                        and pipeline.unchecked_location_conditions(groups[i], plan)}
     # A town resolved online can show that two cards are copies of the same vacancy (for example
     # one board using an unrecognised foreign city spelling while another used the local name).
     joined_web = (
@@ -1593,8 +1590,9 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
     )
     if joined_web:
         candidates = [i for i in candidates if i not in joined_web]
-        location_pending = {i for i in location_pending if i in set(candidates)
-                            and pipeline.unchecked_location_conditions(groups[i], plan)}
+    # Research can settle a missing town or call an earlier journey into question.
+    location_pending = {i for i in candidates
+                        if pipeline.unchecked_location_conditions(groups[i], plan)}
     seen_again.update(_shown_before_in_found_town(
         groups, job_pool, candidates, started_at, form.posted_within_hours,
         joined=set(joined_web.values()),
@@ -2288,8 +2286,8 @@ def _assess_late_jobs(
     fails = list(dict.fromkeys([*fails, *late_abroad]))
     late_ruled_out = sorted([*late_ruled_out, *fails])
     late_candidates = [i for i in late_candidates if i not in set(fails)]
-    late_location_pending = {i for i in late_location_pending if i in set(late_candidates)
-                             and pipeline.unchecked_location_conditions(groups[i], plan)}
+    late_location_pending = {i for i in late_candidates
+                             if pipeline.unchecked_location_conditions(groups[i], plan)}
     late_seen_again.update(_shown_before_in_found_town(
         groups, job_pool, late_candidates, started_at, form.posted_within_hours))
     late_candidates = [i for i in late_candidates if i not in late_seen_again]
@@ -2446,6 +2444,8 @@ def _join_same_jobs(groups, job_pool, indexes, plan, points) -> dict[int, int]:
             groups[kept].link_from_web = groups[duplicate].link_from_web
         if not groups[kept].place_from_web and groups[duplicate].place_from_web:
             groups[kept].place_from_web = groups[duplicate].place_from_web
+        if not groups[kept].other_workplace:
+            groups[kept].other_workplace = groups[duplicate].other_workplace
         if job_pool.jobs[kept].reposted_first_seen is None:
             job_pool.jobs[kept].reposted_first_seen = job_pool.jobs[duplicate].reposted_first_seen
     for kept, key in keys.items():

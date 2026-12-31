@@ -247,7 +247,7 @@ def _counts(group: JobGroup, copy) -> bool:
     work out their places themselves: in all 9 disagreements checked in search 14 the ad stated
     the real workplace ("Location: Eastbourne, East Sussex", listed as South Nutfield). "London (+1
     other)" doesn't say this ad's workplace either."""
-    return not found_places(group) or (
+    return not (found_places(group) or group.other_workplace) or (
         group.source_kinds.get(copy.source) != "aggregator"
         and not place_list.names_more_places(copy.location_text))
 
@@ -350,6 +350,8 @@ def workplace_conflict(group: JobGroup) -> bool:
     if group.site is not None:
         return False
     country = job_country(group)
+    if group.other_workplace and not employers_town(group, country):
+        return True
     named = [town for name in found_places(group)
              if (town := place_list.locate(name, country)) is not None]
     if not named:

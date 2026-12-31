@@ -886,7 +886,10 @@ def build_card(
         conditions = "your condition about places" if unanswered == 1 else (
             "your conditions about places")
         checks.append({
-            "label": ("The source and ad name different workplaces; location eligibility "
+            "label": (f"The job site lists {main.location_text}, but the ad found online "
+                      f"names {group.other_workplace}. The workplace needs confirmation."
+                      if group.other_workplace and travel.workplace_conflict(group) else
+                      "The source and ad name different workplaces; location eligibility "
                       "needs confirmation" if travel.workplace_conflict(group)
                       and not travel.several_workplaces(group) else
                       f"Jobcu doesn't know where \"{where}\" is, so {conditions} couldn't be "

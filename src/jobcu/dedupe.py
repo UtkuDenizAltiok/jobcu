@@ -259,6 +259,9 @@ class JobGroup:
     # One workplace of a job that names several (travel.job_sites): the checks about places look
     # at that town alone. Set only on those temporary views, never saved with a search.
     site: str | None = None
+    # A summary's own URL and the full-ad research agree on a town different from the feed's.
+    # This calls the journey into question without choosing either workplace.
+    other_workplace: str | None = None
 
     @property
     def main(self) -> FoundJob:
