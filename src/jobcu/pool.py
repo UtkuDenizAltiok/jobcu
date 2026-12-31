@@ -62,6 +62,20 @@ def save(pool: Pool) -> None:
         )
 
 
+def save_progress(pool: Pool, snapshot: dict) -> None:
+    """Replace the last checkpoint only once both halves are ready. Keep history separate."""
+    payload = (pool.search_id, json.dumps(snapshot), json.dumps(_to_dict(pool)))
+    with db.connect(write=True) as conn:
+        conn.execute("INSERT OR REPLACE INTO search_progress VALUES (?, ?, ?)", payload)
+
+
+def read_progress(body: str, search_id: int) -> Pool:
+    pool = _from_dict(json.loads(body))
+    if pool.search_id != search_id or not pool.jobs or any(not j.group.copies for j in pool.jobs):
+        raise ValueError("Unusable search progress")
+    return pool
+
+
 def load(search_id: int) -> Pool | None:
     with db.connect() as conn:
         row = conn.execute(

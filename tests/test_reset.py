@@ -41,6 +41,7 @@ def populated(temporary_data_dir):
         conn.execute("INSERT INTO job_states (job_id,saved,applied,dismissed) VALUES (5,1,1,1)")
         conn.execute("INSERT INTO job_cards (job_id,card_json) VALUES (5,'{}')")
         conn.execute("INSERT INTO search_results VALUES (7,'{}')")
+        conn.execute("INSERT INTO search_progress VALUES (7,'{}','{}')")
         conn.execute("INSERT INTO search_pool VALUES (7,'{}')")
         conn.execute("INSERT INTO application_link_reports (url,job_id,source) "
                      "VALUES ('https://example.test/apply',5,'example')")

@@ -322,6 +322,58 @@ def _resumable(run: "SearchRun") -> bool:
             and search_pool.exists(run.id))
 
 
+RECOVERED_NOTE = ("Jobcu closed during this search. The last saved jobs and checks were "
+                  "recovered. Continue saved search can finish the remaining checks. "
+                  "Unfinished site retries may need a new search.")
+PROGRESS_WARNING = "Jobcu couldn't save a recovery copy. Keep the app open until it finishes."
+PROGRESS_JOBS = 25
+PROGRESS_SECONDS = 60
+
+
+def _recover_progress(conn, keep_id: int | None) -> None:
+    """Only the newest original search can replace the last editable candidate pool.
+    The caller closes the orphan in this same transaction. No provider is contacted."""
+    row = conn.execute("""
+        SELECT p.search_id, p.snapshot_json, COALESCE(c.pool_json, p.pool_json) AS candidates
+        FROM search_progress p JOIN searches s ON s.id = p.search_id
+        LEFT JOIN search_pool c ON c.search_id = p.search_id
+        WHERE s.status = 'running' AND s.id = (SELECT MAX(id) FROM searches)
+          AND NOT EXISTS (SELECT 1 FROM search_results WHERE search_id = s.id)
+          AND NOT EXISTS (SELECT 1 FROM search_pool WHERE search_id > s.id)
+          AND s.id != ?
+    """, (keep_id or 0,)).fetchone()
+    if row is not None:
+        search_id = row["search_id"]
+        try:
+            snapshot = json.loads(row["snapshot_json"])
+            if (snapshot["id"] != search_id or snapshot["kind"] != "search"
+                    or snapshot["status"] != "running"):
+                raise ValueError("Mismatched progress")
+            SearchForm.model_validate(snapshot["form"])
+            datetime.fromisoformat(snapshot["started_at"])
+            LocationPlan.model_validate(snapshot["result"]["location"])
+            progress = search_pool.read_progress(row["candidates"], search_id)
+            Profile.model_validate(progress.profile)
+            snapshot["result"].pop("jobs", None)  # a preview is never a completed list
+            snapshot.update(status="stopped", question=None, error=None)
+            snapshot["notes"].append(RECOVERED_NOTE)
+            for step in snapshot["steps"]:
+                if step["status"] == "running":
+                    step["status"] = "interrupted"
+                elif step["status"] == "waiting":
+                    step["status"] = "skipped"
+        except (ValueError, KeyError, TypeError, AttributeError, IndexError):
+            log.warning("Search %s had invalid progress. Keeping the last search.", search_id)
+        else:
+            conn.execute("DELETE FROM search_pool WHERE search_id != ?", (search_id,))
+            conn.execute("INSERT OR REPLACE INTO search_pool VALUES (?, ?)",
+                         (search_id, row["candidates"]))
+            conn.execute("INSERT INTO search_results VALUES (?, ?)",
+                         (search_id, json.dumps(snapshot)))
+            log.info("Recovered search %s with %d collected jobs", search_id, len(progress.jobs))
+    conn.execute("DELETE FROM search_progress WHERE search_id != ?", (keep_id or 0,))
+
+
 def _close_orphaned_searches(conn=None, *, keep_id: int | None = None) -> int:
     """Mark leftover DB rows stuck in 'running' (e.g. after a crash or closed terminal) as
     'stopped' so they don't linger indefinitely."""
@@ -333,8 +385,10 @@ def _close_orphaned_searches(conn=None, *, keep_id: int | None = None) -> int:
         sql += " AND id != ?"
         params = (finished_at, keep_id)
     if conn is not None:
+        _recover_progress(conn, keep_id)
         return conn.execute(sql, params).rowcount
     with db.connect(write=True) as own:
+        _recover_progress(own, keep_id)
         return own.execute(sql, params).rowcount
 
 
@@ -428,7 +482,7 @@ class SearchManager:
             check_edits(LocationPlan.model_validate(snapshot["result"]["location"]), edits)
             earlier_notes = [note for note in snapshot.get("notes", [])
                              if note not in {STOPPING_NOTE, STOPPED_NOTE,
-                                             STOPPED_WITH_RESULTS_NOTE}]
+                                             STOPPED_WITH_RESULTS_NOTE, RECOVERED_NOTE}]
             if snapshot.get("error"):
                 earlier_notes.append(snapshot["error"])
             run = SearchRun(
@@ -1267,6 +1321,32 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
     started_at = datetime.fromisoformat(run.started_at)
     profile = with_documents(Profile.model_validate(job_pool.profile))
     groups = [job.group for job in job_pool.jobs]
+    last_save, last_count = 0.0, 0
+
+    def save_progress(done: int | None = None) -> None:
+        # Only the search thread serialises a checkpoint. Each worker publishes
+        # whole research replies. Freeze the mapping before walking its values.
+        nonlocal last_save, last_count
+        if run.kind != "search" or not job_pool.jobs or run.stop_requested:
+            return
+        if (done is not None and last_count and done - last_count < PROGRESS_JOBS
+                and time.monotonic() - last_save < PROGRESS_SECONDS):
+            return
+        last_save, last_count = time.monotonic(), done or 0
+        try:
+            job_pool.reports = [asdict(report) for report in collected.reports]
+            snapshot = run.snapshot()
+            snapshot["result"]["location"] = plan.model_dump()
+            snapshot["result"].pop("jobs", None)
+            snapshot["notes"] = [note for note in snapshot["notes"] if note != PROGRESS_WARNING]
+            frozen = replace(job_pool, research_notes=job_pool.research_notes.copy())
+            search_pool.save_progress(frozen, snapshot)
+            run.replace_notes([PROGRESS_WARNING], [])
+        except Exception:
+            log.exception("Search %s could not save its progress", run.id)
+            run.note(PROGRESS_WARNING)
+
+    save_progress()
     deferred_references = any(c.anchor is not None and c.anchor.reference_deferred
                               and not c.switched_off for c in plan.conditions)
     # Travel times cost a request each, so they're measured last, only for jobs still worth a
@@ -1378,8 +1458,13 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
         c.status != "not_checked" and (c.kind != "near" or c.reference_status == "applied"
                                       or c.anchor is not None and c.anchor.reference_deferred)
         for c in hard_conditions))
+    online_done = 0
+
     def keep_online(index: int, evidence: dict) -> None:
+        nonlocal online_done
         job_pool.jobs[index].online_evidence = evidence
+        online_done += 1
+        save_progress(online_done)
 
     early_lookup = jobplace.saved_lookups(groups, {
         i: job.online_evidence for i, job in enumerate(job_pool.jobs)
@@ -1444,6 +1529,7 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
         _retry_requirements(run, client, job_pool, settings, indexes=eligible)
 
     run.update("scoring", "running")
+    save_progress()
     order = pipeline.newest_first(groups, to_score)
     cap = settings.limits.scoring_cap or len(order)  # None: no limit
     scored_now: dict[int, dict] = {}
@@ -1493,6 +1579,8 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
 
         def progress(done, total, base=position):
             run.update("scoring", "running", f"{base + done} of {len(order)} jobs")
+            if done < total or base + done < len(order):
+                save_progress(base + done)
 
         with until_stopped():
             scored_now.update(scoring.score_groups(client, profile, plan, groups, chunk,
@@ -1515,6 +1603,7 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
     # the person's AI finds their ads online. The conditions about places then decide about
     # them too, and the rules for languages and experience are applied to the full ad.
     run.update("places", "running")
+    save_progress()
     for index in candidates:
         if job_pool.jobs[index].scored is not None:
             job_pool.jobs[index].scored = scoring.with_location_confidence(
@@ -1671,6 +1760,7 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
         run.update("places", "done", "Found online: " + ", ".join(found_online)
                    if found_online else "Nothing needed looking up")
 
+    save_progress()
     # Overlapped background source retries (e.g. Workday hosts waiting out a temporary human check)
     # have been ticking during filtering, full ads, scoring and look-ups; fold any recovered jobs
     # into the single final card build below.
@@ -1736,6 +1826,7 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
                 abroad = list(dict.fromkeys([*abroad, *late_result["abroad"]]))
                 unchecked = [*unchecked, *late_result["unchecked"]]
                 scored_now.update(late_result["scored_now"])
+                save_progress()
         working_now = [r for r in collected.reports if r.status in ("ok", "partial")]
         unfinished_retries = [retry for retry in collected.pending_retries
                               if not retry.done.is_set()]

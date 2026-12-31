@@ -171,6 +171,14 @@ happens before a new search is created or source collection begins, including wi
 5. Build ranked cards and job memory. `jobstore.finish_search` commits status and the final
    snapshot together. Failed/stopped attempts retain available raw candidates and reports even
    before ranked cards exist. A save failure remains visible and preserves prior saved data.
+   A new search with candidates writes a private SQLite checkpoint after filtering,
+   before scoring, at the first finished scoring batch and online check, periodically
+   as answers arrive (25 jobs or a minute), after each stage and after late results. The snapshot and candidate pool
+   are saved together outside history. The final status transaction removes the checkpoint.
+   At startup only the newest unfinished initial search can be recovered, and only
+   if its saved data validates. No completed result can be replaced. Recovery restores a
+   stopped search and never starts a provider request. Clearing search data also clears
+   these temporary records.
    Stop, once jobs are scored, ends the remaining scoring and online look-ups and builds the
    cards from what is done (status `stopped`, with results); "Retry incomplete checks" finishes
    the rest. Before any score exists, and when corrections to a finished search are stopped,
