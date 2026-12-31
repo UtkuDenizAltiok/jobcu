@@ -2132,3 +2132,94 @@ def test_workday_falls_back_cleanly_when_facet_cache_table_is_missing(monkeypatc
                                              start=NOW - timedelta(hours=24)))
     assert len(jobs) == 1
     assert [b["appliedFacets"] for b in seen] == [{}, {"locationCountry": ["ie-id"]}]
+
+
+@pytest.mark.parametrize("failure", [
+    SourceError("Second page unavailable."),
+    careers.EmployerNotFound("Later page missing."),
+    careers.BudgetExhausted("Search allowance spent."),
+])
+def test_an_employers_later_failure_preserves_earlier_jobs_and_the_board(monkeypatch, failure):
+    source = greenhouse.GreenhouseSource()
+    monkeypatch.setattr(careers, "load_directory", lambda: (employer(),))
+    gone = []
+    monkeypatch.setattr(careers, "_note_gone", lambda *args: gone.append(args))
+
+    def pages(*args, **kwargs):
+        yield job("Clinic Manager")
+        yield job("Receptionist", location="Paris, France", country="FR")
+        raise failure
+
+    monkeypatch.setattr(source, "list_jobs", pages)
+    ctx = context(lambda _: pytest.fail("No network needed"), source.id)
+    try:
+        kept = list(source.search(query(terms=[term("Clinic Manager")]), ctx))
+    finally:
+        ctx.http.close()
+    assert [j.title for j in kept] == ["Clinic Manager"]
+    assert ctx.report.status == "partial"
+    assert not gone
+
+
+@pytest.mark.parametrize("background", [True, False])
+def test_a_recovered_list_adds_only_jobs_not_already_returned(monkeypatch, background):
+    source = greenhouse.GreenhouseSource()
+    monkeypatch.setattr(careers, "load_directory", lambda: (employer(),))
+    attempts = []
+
+    def pages(*args, **kwargs):
+        attempts.append(1)
+        yield job("Clinic Manager")
+        if len(attempts) == 1:
+            raise Blocked("clinic.example")
+        yield dataclasses.replace(job("Clinic Manager"), source_job_id="fakeco/2",
+                                  url="https://example.test/2")
+
+    monkeypatch.setattr(source, "list_jobs", pages)
+    ctx = context(lambda _: pytest.fail("No network needed"), source.id)
+    deferred = []
+    if background:
+        ctx.defer_retry = deferred.append
+    try:
+        kept = list(source.search(query(terms=[term("Clinic Manager")]), ctx))
+        if background:
+            assert [j.source_job_id for j in kept] == ["fakeco/1"]
+            assert ctx.report.status == "partial"
+            kept += deferred[0]()
+    finally:
+        ctx.http.close()
+    assert [j.source_job_id for j in kept] == ["fakeco/1", "fakeco/2"]
+    assert ctx.report.status == "ok" and len(attempts) == 2
+
+
+def test_a_human_check_cannot_mask_another_companys_connection_failure(monkeypatch):
+    boards = (employer(name="Orchard", board="orchard"), employer(name="Cove", board="cove"))
+    monkeypatch.setattr(careers, "load_directory", lambda: boards)
+    source = greenhouse.GreenhouseSource()
+
+    def pages(company, ctx, **kwargs):
+        if company.board == "orchard":
+            raise Blocked("orchard.example")
+        source.require_allowed("https://cove.example/jobs", ctx)
+        return []
+
+    def never_connects(request):
+        assert request.url.path == "/robots.txt"
+        raise httpx.ConnectTimeout("Timeout", request=request)
+
+    monkeypatch.setattr(source, "list_jobs", pages)
+    ctx = context(never_connects, source.id)
+    deferred = []
+    ctx.defer_retry = deferred.append
+    try:
+        assert not list(source.search(query(), ctx))
+        assert ctx.report.requests == 1
+        assert ctx.report.status == "partial"
+        assert "2 of 2" in ctx.report.message and "Cove" in ctx.report.message
+        assert "1 of them asked for a human check" in ctx.report.message
+        assert deferred[0]() == []
+        assert ctx.report.status == "failed"
+        assert "2 of 2" in ctx.report.message and "Cove" in ctx.report.message
+        assert "1 of them asked for a human check" in ctx.report.message
+    finally:
+        ctx.http.close()

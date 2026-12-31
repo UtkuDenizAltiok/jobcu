@@ -296,6 +296,12 @@ class CareerSystemSource(JobSource):
         refused: list[tuple[Employer, Blocked]] = []
         stop: list[BaseException] = []  # a problem that ends reading for every company
         retry_cancel: list[threading.Event | None] = [None]
+        # A later page or country can fail after earlier pages yielded jobs. A retry
+        # starts at page one, so keep track of just those partially read lists.
+        returned: dict[str, set[tuple]] = {}
+
+        def listing_key(job: FoundJob) -> tuple:
+            return (job.source_job_id or job.url, job.country, job.location_text, job.title)
 
         def cancelled() -> bool:
             cancel = retry_cancel[0]
@@ -304,10 +310,17 @@ class CareerSystemSource(JobSource):
         def read(employer: Employer) -> list[FoundJob]:
             if stop or cancelled():
                 return []
+            jobs: list[FoundJob] = []
+            saw_listing = False
+            with state_lock:
+                earlier = returned.get(employer.board, set())
             try:
-                jobs = [kept for job in self.list_jobs(employer, ctx, countries=query.countries,
-                                                       start=start, terms=query.terms)
-                        if (kept := keep_job(job, employer, query, start)) is not None]
+                for job in self.list_jobs(employer, ctx, countries=query.countries,
+                                          start=start, terms=query.terms):
+                    saw_listing = True
+                    kept = keep_job(job, employer, query, start)
+                    if kept is not None and (not earlier or listing_key(kept) not in earlier):
+                        jobs.append(kept)
                 if (employer.system, employer.board.lower()) in found_gone:
                     _note_answered(employer)
                 return jobs
@@ -328,10 +341,12 @@ class CareerSystemSource(JobSource):
                 # A list the person's AI found that no longer exists is forgotten; a
                 # directory company's is remembered as gone (GONE_CONFIRM), and the next
                 # directory check drops it.
-                if employer.found_by_ai:
-                    forget_found_employer(employer)
-                else:
-                    _note_gone(employer, query.started_at)
+                # A missing later page says nothing about the list being gone.
+                if not saw_listing and not earlier:
+                    if employer.found_by_ai:
+                        forget_found_employer(employer)
+                    else:
+                        _note_gone(employer, query.started_at)
                 log.info("%s: %s couldn't be read: %s", self.name, employer.name, exc)
                 with state_lock:
                     failed.append(employer.name)
@@ -343,7 +358,12 @@ class CareerSystemSource(JobSource):
                 log.exception("%s: reading %s failed", self.name, employer.name)
                 with state_lock:
                     failed.append(employer.name)
-            return []
+            if jobs:
+                with state_lock:
+                    returned.setdefault(employer.board, set()).update(map(listing_key, jobs))
+                log.info("%s: kept %d jobs from %s before the list stopped",
+                         self.name, len(jobs), employer.name)
+            return jobs
 
         def finalize_report(recovered: int, *, pending_retry: bool,
                             raise_on_all_failed: bool) -> None:
@@ -362,7 +382,9 @@ class CareerSystemSource(JobSource):
                 ctx.report.status = "partial"
                 ctx.report.message = f"{stop[0].message} Some companies weren't read."
                 return
-            if failed and len(failed) == len(employers):
+            all_failed = bool(failed) and len(failed) == len(employers) and not returned
+            # A refusal on one host must not obscure the other companies' failures.
+            if all_failed and (not refused or len(refused) == len(failed)):
                 if pending_retry:
                     ctx.report.status = "partial"
                     noun = ("1 company's job list" if len(refused) == 1
@@ -391,7 +413,7 @@ class CareerSystemSource(JobSource):
                     )
                 return
             if failed:
-                ctx.report.status = "partial"
+                ctx.report.status = "failed" if all_failed and not pending_retry else "partial"
                 retry_note = (
                     f" {len(refused)} of them asked for a human check; Jobcu will try them "
                     "again while the rest of the search runs."
@@ -400,9 +422,11 @@ class CareerSystemSource(JobSource):
                     "answers; it tries them again in the next search."
                     if refused else ""
                 )
+                incomplete = " in full" if returned else ""
+                names = ", ".join(failed[:5]) + ("…" if len(failed) > 5 else "")
                 ctx.report.message = ((ctx.report.message + " ") if gone else "") + (
                     f"{self.name}: {len(failed)} of {len(employers)} companies' job lists "
-                    f"couldn't be read ({', '.join(failed[:5])}{'…' if len(failed) > 5 else ''})."
+                    f"couldn't be read{incomplete} ({names})."
                     + retry_note
                     + (f" {recovered} more answered when asked again later in the search, after "
                        "a human check." if recovered else "")
@@ -559,6 +583,10 @@ class CareerSystemSource(JobSource):
                 # shows one itself ends all reading of that server (http.Blocked).
                 ctx.report.requests += 1
                 response, unavailable = None, True
+            except httpx.TransportError:
+                # A timed-out rules request still counts once, like a timed-out job list.
+                ctx.report.requests += 1
+                response = None
             except Exception:
                 response = None
             if response is not None and response.status_code == 200:

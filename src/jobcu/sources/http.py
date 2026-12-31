@@ -524,7 +524,7 @@ class PoliteClient:
                      len(ASK_AGAIN_AFTER), ": not asked again in this search"
                      if asks >= len(ASK_AGAIN_AFTER) else "")
         else:
-            log.info("%s refused %d of its sites in a row: not asked again in this search",
+            log.info("%s refused %d of its sites in a row: pausing this server",
                      server, REFUSALS_IN_A_ROW)
 
     def refusal_key(self, host: str) -> str:

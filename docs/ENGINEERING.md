@@ -95,8 +95,12 @@ happens before a new search is created or source collection begins, including wi
    first page with its country filter, Greenhouse, Lever, Ashby, Workable, Teamtailor, Recruitee,
    Personio, Pinpoint) every directory employer is asked, also one not known to hire in the countries
    searched: an employer that starts hiring there is read from that day on. Systems read country
-   by country ask only employers known there. Career-title screening rejects only explicitly
-   unrelated titles; unseen titles survive its preliminary request bound. Each batch of 150
+   by country ask only employers known there. Jobs already read from an employer's earlier
+   pages or countries survive a failure later on. A partial list is reported as such, and a
+   retry adds only listings the earlier pass did not return. If some sites time out and
+   others ask for a human check, the report distinguishes the two.
+   Career-title screening rejects only explicitly unrelated titles; unseen titles survive
+   its preliminary request bound. Each batch of 150
    titles gets room for the model's thinking about every title besides its answer
    (`relevance.TITLE_ANSWER_TOKENS` on top of the effort's thinking room), so a batch isn't cut
    off and asked again. SuccessFactors sites,
