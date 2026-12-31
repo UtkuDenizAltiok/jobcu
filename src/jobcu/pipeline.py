@@ -553,7 +553,11 @@ def history_view(snapshot: dict) -> None:
     groups = {}
     for section in sections:
         for card in jobs[section]:
-            groups.setdefault(canonical[card["job_id"]], []).append((section, card))
+            root = canonical[card["job_id"]]
+            # New cards have no saved ID until the last site answers. Their shared
+            # placeholder (0) says nothing about whether they are the same vacancy.
+            key = (root, 0 if root else len(groups))
+            groups.setdefault(key, []).append((section, card))
 
     def too_old(card) -> bool:
         # Saved before "Posted within" became strict (filters._reason): ads sites listed late.
@@ -567,7 +571,7 @@ def history_view(snapshot: dict) -> None:
         return bool(started and start and first and first < started)
 
     if (len(groups) == len(cards) and all(canonical[c["job_id"]] == c["job_id"] for c in cards)
-            and not any(start and seen.get(root) and seen[root] < start for root in groups)
+            and not any(start and seen.get(root) and seen[root] < start for root, _ in groups)
             and not any(c.get("is_new") and started and seen.get(c["job_id"])
                         and seen[c["job_id"]] < started for c in cards)
             and not any(shown_before(seen.get(c["job_id"]), c) for c in cards)
@@ -576,7 +580,7 @@ def history_view(snapshot: dict) -> None:
     for section in sections:
         jobs[section] = []
     reposts, earlier, older, combined = 0, 0, 0, 0
-    for root, entries in groups.items():
+    for (root, _), entries in groups.items():
         first = seen.get(root)
         combined += len(entries) - 1
         # Listed as reposted on purpose (search._reposts_to_assess): Jobcu showed it long before.

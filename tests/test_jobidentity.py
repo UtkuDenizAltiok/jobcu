@@ -622,3 +622,40 @@ def test_shared_employer_landing_pages_cannot_transfer_job_marks():
     later = group("b2", "Dental Nurse", source="board", kind="job_board")
     later.link_from_web = "https://team2025.example.org/open-roles"
     assert jobstore.find_job_ids([later]) == [None]
+
+
+@pytest.mark.parametrize("with_older_card", [False, True])
+def test_preliminary_cards_keep_separate_scores_links_and_sections(with_older_card):
+    from jobcu import search_api
+
+    now = datetime.now(UTC)
+
+    def preview(number, *, dated=True):
+        return {
+            "job_id": 0, "title": "Clinic Coordinator", "score": 90 - number, "is_new": True,
+            "main_link": {"source": "Board", "url": f"https://careers.example/job/{number}"},
+            "also_on": [], "posted_at": now.isoformat() if dated else None,
+            "date_precision": "exact" if dated else "unknown",
+        }
+
+    jobs = {"preliminary": True, "cards": [preview(1), preview(2)],
+            "date_unknown": [preview(3, dated=False)], "location_unchecked": [preview(4)],
+            "hidden": [], "counts": {"shown": 4}, "new_count": 4}
+    if with_older_card:
+        # Force the history pass to rebuild the lists, including their counts.
+        jobs["cards"].append({**preview(5), "posted_at": (now - timedelta(days=5)).isoformat()})
+        jobs["counts"]["shown"] += 1
+        jobs["new_count"] += 1
+    snapshot = {"id": 5, "status": "running", "started_at": now.isoformat(),
+                "form": {"posted_within_hours": 24}, "result": {"jobs": jobs}}
+    for _ in range(2):  # polling must keep the same score and links every time
+        view = search_api._view(snapshot, latest=True)["result"]["jobs"]
+        assert [c["score"] for c in view["cards"]] == [89, 88]
+        assert [c["score"] for c in view["date_unknown"]] == [87]
+        assert [c["score"] for c in view["location_unchecked"]] == [86]
+        assert view["counts"]["shown"] == view["new_count"] == 4
+        assert not view["counts"].get("historical_copies_combined")
+        for number, card in enumerate(view["cards"] + view["date_unknown"]
+                                      + view["location_unchecked"], start=1):
+            assert card["job_id"] == 0 and not card["also_on"]
+            assert card["main_link"]["url"].endswith(f"/{number}")
