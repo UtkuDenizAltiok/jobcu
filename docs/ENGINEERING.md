@@ -147,7 +147,11 @@ happens before a new search is created or source collection begins, including wi
    Filton or Derby") is checked at each one (`travel.job_sites`: one view per town, up to four,
    with its own journey): it fits a condition about places when one of them does, and its card
    names that workplace. A job site's town against one other town in the ad is a contradiction
-   instead, and waits to be confirmed. Both are scored: scoring reads the ad, not a place.
+   instead, and waits to be confirmed. A short aggregator listing can have a plausible city
+   but a different workplace. When the vacancy URL path and its own sourced research notes
+   agree on a different single town in that country, the journey returns to pending even
+   for nearby towns. No link is followed for this check. A later employer page can resolve
+   the town. Both kinds of listing keep their scores.
    The profile states work rights per country once (now, and whether they last); scoring only
    reads an ad's right-to-work clause and code compares the two (`scoring.work_right`).
    Validated batch outcomes survive failures in later batches.

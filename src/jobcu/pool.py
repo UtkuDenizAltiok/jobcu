@@ -103,7 +103,8 @@ def group_from_dict(group: dict) -> JobGroup:
                     place_from_text=group.get("place_from_text"),
                     place_from_web=group.get("place_from_web"),
                     link_from_web=group.get("link_from_web"),
-                    found_elsewhere=group.get("found_elsewhere"))
+                    found_elsewhere=group.get("found_elsewhere"),
+                    other_workplace=group.get("other_workplace"))
 
 
 def _to_dict(pool: Pool) -> dict:

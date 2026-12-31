@@ -632,3 +632,65 @@ def test_online_posting_title_is_grounded_in_research_notes_and_kept_in_blockers
 
     bad = jobplace.find_online(Researcher([notes], [[ungrounded]]), jobs(("London", "GB")), [0])
     assert "online_title" not in bad.requirements[0].blockers
+
+
+def test_a_second_town_in_the_vacancy_and_its_address_reopens_a_checked_journey():
+    from jobcu import location, pipeline, pool, travel
+
+    group, = jobs(("Bristol", "GB"))
+    group.main.url = "https://jobs.test/gb-bath-nurse-11"
+    group.main.description_is_complete = False
+    plan = location.LocationPlan(
+        text="Near Bristol", understood_as="Near Bristol", countries=["GB"], places=[],
+        not_checked_yet=[], outside_supported_area=[], broad=False,
+        conditions=[location.Condition(
+            text="Near Bristol", understood_as="Near Bristol", status="applied", kind="near",
+            reference_status="applied", max_minutes=30, travel_mode="transit",
+            anchor=location.Anchor(named=[location.TownRef(name="Bristol", country="GB")]),
+        )],
+    )
+    plan.conditions[0].travel[travel.job_key(group)] = {
+        "minutes": {"Bristol": 0}, "by": "distance", "from": "town"}
+    assert not pipeline.unchecked_location_conditions(group, plan)
+    before = pool.group_to_dict(group)
+    saved = {}
+    reader = Researcher(["J0 Work in Bath."], [[{**online("J0", ["Bath"]), "country": "GB"}]])
+    jobplace.find_online(reader, [group], [0], on_evidence=lambda i, data: saved.update({i: data}))
+    replay = pool.group_from_dict(before)
+    jobplace.saved_lookups([replay], saved)
+    for checked in [group, pool.group_from_dict(pool.group_to_dict(group)), replay]:
+        assert pipeline.unchecked_location_conditions(checked, plan) == ["Near Bristol"]
+        assert travel.job_point(checked) is None
+        assert not jobplace.needs_looking_up(checked)
+        card = pipeline.build_card(checked, job_id=1, is_new=True, scored=None, state=None,
+                                   plan=plan, source_names={}, possible_duplicate_of=None,
+                                   started_at=NOW, posted_within_hours=24, location_pending=True)
+        assert any("Bath" in c["label"] and "Bristol" in c["label"]
+                   for c in card["location_checks"])
+        assert not pipeline.unchecked_location_conditions(checked, plan.model_copy(
+            update={"conditions": []}))
+    # The employer can still resolve the disagreement later.
+    from dataclasses import replace
+    group.copies.append(replace(group.main, source="career", location_text="Bath"))
+    group.source_kinds["career"] = "employer"
+    assert travel.job_point(group).town == "Bath"
+
+
+@pytest.mark.parametrize(("path", "notes", "country", "towns"), [
+    ("bath-role", "J0 Work here. https://jobs.test/bath-role", "GB", ["Bath"]),
+    ("bath-role", "J0 Town unclear.\nJ1 Work in Bath.", "GB", ["Bath"]),
+    ("role?near=Bath", "J0 Work in Bath.", "GB", ["Bath"]),
+    ("bathing-role", "J0 Work in Bath.", "GB", ["Bath"]),
+    ("bath-role", "J0 Work in Bath.", "US", ["Bath"]),
+    ("bath-role", "J0 Work in Bath or Bristol.", "GB", ["Bath", "Bristol"]),
+    ("bristol-role", "J0 Work in Bristol.", "GB", ["Bristol"]),
+])
+def test_unconfirmed_towns_do_not_displace_a_known_workplace(path, notes, country, towns):
+    from jobcu import travel
+
+    group, = jobs(("Bristol", "GB"))
+    group.main.url = "https://jobs.test/" + path
+    group.main.description_is_complete = False
+    reader = Researcher([notes], [[{**online("J0", towns), "country": country}]])
+    jobplace.find_online(reader, [group], [0])
+    assert travel.job_point(group).town == "Bristol"

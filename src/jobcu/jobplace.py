@@ -13,9 +13,11 @@ so Edit reuses the same evidence without another request.
 import hashlib
 import json
 import logging
+import re
 import threading
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
+from urllib.parse import unquote, urlsplit
 
 from pydantic import BaseModel, PrivateAttr
 
@@ -56,7 +58,8 @@ from jobcu.scoring import (
     years_grounded,
 )
 from jobcu.text import job_notes as _job_notes
-from jobcu.travel import job_country, job_point, several_workplaces, workplace_conflict
+from jobcu.text import normalise
+from jobcu.travel import distance, job_country, job_point, several_workplaces, workplace_conflict
 
 log = logging.getLogger(__name__)
 
@@ -178,6 +181,7 @@ class OnlineJob(BaseModel):
     _grounded_checks: list[dict] | None = PrivateAttr(default=None)
     _sponsorship_confirmed: bool = PrivateAttr(default=False)
     _grounded_posting_url: str = PrivateAttr(default="")
+    _other_workplace: str | None = PrivateAttr(default=None)
     role_and_skills: int | None = None
     role_words: str = ""
 
@@ -219,7 +223,8 @@ class LookedUp:
 def needs_looking_up(group: JobGroup) -> bool:
     """True when nothing Jobcu has says which town the job is in, and it hasn't been looked up."""
     return (group.place_from_web is None and job_country(group) is not None
-            and job_point(group) is None and not several_workplaces(group))
+            and not group.other_workplace and job_point(group) is None
+            and not several_workplaces(group))
 
 
 def needs_requirements(group: JobGroup, scored: dict | None) -> bool:
@@ -362,6 +367,7 @@ def find_online(client: AIClient, groups: list[JobGroup], indexes: list[int],
                         "grounded_checks": answer._grounded_checks if answer else None,
                         "sponsorship_confirmed": bool(answer and answer._sponsorship_confirmed),
                         "posting_url": answer._grounded_posting_url if answer else "",
+                        "other_workplace": answer._other_workplace if answer else None,
                     })
         done += len(batch)
         on_progress(done, len(indexes))
@@ -381,6 +387,8 @@ def _keep_answer(group, index: int, answer: OnlineJob | None, looked_up: LookedU
         looked_up.towns_found += bool(towns)
         if found and not towns:
             group.found_elsewhere = found_elsewhere(group, answer)
+    elif found and answer._other_workplace:
+        group.other_workplace = answer._other_workplace
     if found and answer._grounded_posting_url and not group.link_from_web:
         # Reuse a confirmed open posting URL found during full-ad research so livepostings.py
         # does not run a second web search for the exact same vacancy.
@@ -429,6 +437,7 @@ def saved_lookups(groups: list[JobGroup], evidence: dict[int, dict]) -> LookedUp
             answer._sponsorship_confirmed = stored.get("sponsorship_confirmed") is True
             answer._grounded_checks = stored.get("grounded_checks")
             answer._grounded_posting_url = str(stored.get("posting_url") or "")
+            answer._other_workplace = stored.get("other_workplace")
         _keep_answer(groups[index], index, answer, looked_up)
     return looked_up
 
@@ -505,6 +514,8 @@ def _look_up(client: AIClient, lines: list[str], jobs: int,
         job.requirement_checks = ([requirements.RequirementCheck.model_validate(c)
                                   for c in grounded] if grounded is not None else None)
         group = groups_by_id.get(job.id) if groups_by_id else None
+        if group and (reply.sources or getattr(reply, "search_results", None)):
+            job._other_workplace = _other_workplace(group, job, own_notes)
         url = job.posting_url.strip()
         if (job.found and group is not None and url
                 and livepostings.wants_posting_url(group)
@@ -523,6 +534,38 @@ def _look_up(client: AIClient, lines: list[str], jobs: int,
     if research_cache is not None:
         research_cache.pop(cache_key, None)
     return {job.id: job for job in answer.jobs}
+
+
+def _other_workplace(group: JobGroup, answer: OnlineJob, notes: str) -> str | None:
+    """A feed can assign a nearby city to a summary. Reopen its journey only when this job's
+    notes and the original vacancy path independently name the same single different town.
+    Never follow the link or use this as grounds to reject the job.
+    """
+    country = job_country(group)
+    if (not answer.found or not country or answer.country.strip().upper() != country
+            or group.best_description_copy.description_is_complete or group.place_from_text
+            or any(group.source_kinds.get(c.source) != "aggregator" for c in group.copies)
+            or len(answer.towns) != 1 or ";" in answer.towns[0]):
+        return None
+    towns = _real_towns(group, answer.towns)
+    point = job_point(group)
+    if not towns or not point or point.how != "town":
+        return None
+    town = place_list.locate(towns[0], country)
+    if not town or distance(point, town) < 5:
+        return None
+    word = f" {normalise(town.name)} "
+    ad = group.main
+    if word in f" {normalise(ad.title)} {normalise(ad.company)} ":
+        return None
+    try:
+        path = unquote(urlsplit(ad.url).path)
+    except ValueError:
+        return None
+    text = re.sub(r"https?://\S+", " ", notes, flags=re.I)
+    if word in f" {normalise(path)} " and word in f" {normalise(text)} ":
+        return town.name
+    return None
 
 
 def _names_other_country(name: str, listed: str | None) -> bool:
