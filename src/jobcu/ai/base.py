@@ -7,6 +7,7 @@ types, so the rest of Jobcu never needs to know which provider is in use.
 import re
 import threading
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -17,6 +18,22 @@ from jobcu.settings import Effort
 
 if TYPE_CHECKING:
     from jobcu.ai.request_recovery import RecoveryContext
+
+
+def unique_answers[T](rows: list[T], identify: Callable[[T], str]) -> tuple[dict[str, T], set[str]]:
+    """Fold identical repeats. Disagreeing rows are ambiguous even if a later row repeats."""
+    answers = {}
+    conflicts = set()
+    for row in rows:
+        key = identify(row)
+        if key in conflicts:
+            continue
+        if key in answers and answers[key] != row:
+            conflicts.add(key)
+            del answers[key]
+        else:
+            answers[key] = row
+    return answers, conflicts
 
 
 @dataclass

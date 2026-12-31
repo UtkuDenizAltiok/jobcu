@@ -27,6 +27,7 @@ from jobcu.ai.base import (
     AILimitReached,
     AIModelNotFound,
     AIQuotaExhausted,
+    unique_answers,
 )
 from jobcu.ai.client import AIClient, in_parallel
 from jobcu.dedupe import JobGroup
@@ -204,8 +205,10 @@ def quick_pass(
         unrelated = {ids[job_id] for job_id in answer.clearly_unrelated if job_id in ids
                      and not names_own_title(groups[ids[job_id]].main.title, own_titles or [],
                                              job_types)}
+        # A contradictory workplace stays eligible for the later location checks.
+        locations, _ = unique_answers(answer.places, lambda row: row.id)
         result.unrelated.extend(sorted(unrelated))
-        for found in answer.places:
+        for found in locations.values():
             index = ids.get(found.id)
             if index is None or index in unrelated:
                 continue

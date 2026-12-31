@@ -695,3 +695,50 @@ def test_unconfirmed_towns_do_not_displace_a_known_workplace(path, notes, countr
     reader = Researcher([notes], [[{**online("J0", towns), "country": country}]])
     jobplace.find_online(reader, [group], [0])
     assert travel.job_point(group).town == "Bristol"
+
+
+def test_conflicting_workplaces_are_rechecked_from_only_that_jobs_notes_without_searching_again():
+    groups = jobs(("Germany", "DE"), ("Germany", "DE"))
+    client = Researcher(["JOB J0\nMunich.\nJOB J1\nBremen."], [
+        [online("J0", ["Munich"]), online("J1", ["Munich"]), online("J1", ["Bremen"])],
+        [online("J1", ["Bremen"])]])
+    result = jobplace.find_online(client, groups, [0, 1])
+    assert result.asked == {0, 1} and groups[1].place_from_web == ["Bremen"]
+    assert len(client.prompts) == 1 and len(client.structure_prompts) == 2
+    assert "Munich" not in client.structure_prompts[-1] and "J0" not in client.structure_prompts[-1]
+
+
+def test_an_unresolved_conflict_is_never_saved_as_an_unsuccessful_lookup():
+    groups = jobs(("Germany", "DE"), ("Germany", "DE"))
+    rows = [online("J1", ["Bremen"]), online("J1", found=False)]
+    client = Researcher(["JOB J0\nMunich.\nJOB J1\nBremen."], [
+        [online("J0", ["Munich"]), *rows], rows])
+    saved = {}
+    result = jobplace.find_online(client, groups, [0, 1], on_evidence=saved.__setitem__)
+    assert result.asked == set(saved) == {0}
+    assert groups[1].place_from_web is None and groups[1].link_from_web is None
+    assert client.notifications == [jobplace.INCOMPLETE_CHECKS]
+
+
+def test_a_skipped_workplace_with_a_cited_paragraph_gets_one_more_chance():
+    groups = jobs(("Germany", "DE"))
+    client = Researcher(["JOB J0\nBremen. https://jobs.test/a"], [[], [online("J0", ["Bremen"])]])
+    jobplace.find_online(client, groups, [0])
+    assert groups[0].place_from_web == ["Bremen"] and len(client.prompts) == 1
+
+
+def test_an_outage_during_an_isolated_retry_preserves_other_answers_and_stops_new_calls():
+    class FailsOnRetry(Researcher):
+        def generate(self, output, **request):
+            if self.structure_prompts:
+                raise AIUnavailable("Offline")
+            return super().generate(output, **request)
+
+    groups = jobs(*[("Germany", "DE")] * 6)
+    client = FailsOnRetry(["JOB J0\nMunich.\nJOB J1\nBremen."], [
+        [online("J0", ["Munich"]), online("J1", ["Munich"]), online("J1", ["Bremen"])]])
+    saved, cache = {}, {}
+    jobplace.find_online(client, groups, list(range(6)), on_evidence=saved.__setitem__,
+                         research_cache=cache)
+    assert 0 in saved and 1 not in saved and 5 not in saved
+    assert len(client.prompts) == 1 and cache
