@@ -353,3 +353,77 @@ def test_recheck_compare_caches_profile_prefix_and_grounds_job_title_quotes():
     assert "Profile (data):" not in client.calls[0]["prompt"]
     assert "Ward nurse" in client.calls[0]["prompt"]
     assert job.scored["evidence"]["requirement_checks"][0]["status"] == "met"
+
+
+def _run():
+    return search.SearchRun(id=1, form=SearchForm(), started_at="2026-01-01T00:00:00Z")
+
+
+def test_the_automatic_repair_asks_only_for_a_rejected_quote_and_preserves_a_known_blocker():
+    job = saved([check("met", profile_words="An invented word"),
+                 check("unclear", ad_words="Ward care is required", name="Ward care"),
+                 check("not_met", ad_words="A specialist licence is required",
+                       profile_words="A specialist licence is not held.", name="Special licence")])
+    earlier = copy.deepcopy(job.scored)
+    client = Client([comparison(), comparison(id="R1"), comparison(id="R2")])
+    run = _run()
+    search._repair_rejected_quotes(run, client, PERSON, [job])
+    checks = job.scored["evidence"]["requirement_checks"]
+    assert [r["status"] for r in checks] == ["met", "unclear", "not_met"]
+    assert checks[1:] == earlier["evidence"]["requirement_checks"][1:]
+    assert job.scored["score"] == 55 and len(client.calls) == 1
+    assert "R0" in client.calls[0]["prompt"] and "R1" not in client.calls[0]["prompt"]
+    assert run.step("quotes").status == "done"
+
+
+def test_repair_checks_retained_proposals_locally_before_any_new_call():
+    job = saved([check("met", profile_words=FACT)])
+    job.scored["evidence"]["requirement_checks"][0].update(
+        status="unclear", grounding_issues=["profile_quote_unverified"])
+    client = Client()
+    search._repair_rejected_quotes(_run(), client, PERSON, [job])
+    assert not client.calls
+    assert job.scored["evidence"]["requirement_checks"][0]["status"] == "met"
+
+
+def test_uncertainty_missing_facts_and_summaries_do_not_buy_a_second_answer():
+    jobs = [saved([check("unclear")]), saved([check("met", profile_words="")]),
+            saved([check("met", profile_words="Invented")], complete=False)]
+    original = [copy.deepcopy(j.scored) for j in jobs]
+    run, client = _run(), Client()
+    search._repair_rejected_quotes(run, client, PERSON, jobs)
+    assert not client.calls and [j.scored for j in jobs] == original
+    assert not any(step.id == "quotes" for step in run.steps)
+
+
+@pytest.mark.parametrize("reply", [
+    [], [comparison(), comparison(status="not_met")],
+    [comparison(requirement="Another licence")],
+    [comparison(ad_words="Ward care is required")],
+    [comparison(profile_words="An invented profile statement")],
+])
+def test_an_unusable_second_comparison_cannot_change_a_score_or_loop(reply):
+    job = saved([check("met", profile_words="An invented word")])
+    original = copy.deepcopy(job.scored)
+    client = Client(reply)
+    for _ in range(2):
+        search._repair_rejected_quotes(_run(), client, PERSON, [job])
+    assert len(client.calls) == 1
+    assert job.scored == {**original, "comparison_retried": True}
+
+
+def test_one_connection_error_stops_the_automatic_comparison_queue():
+    jobs = [saved([check("not_met", profile_words="An unsupported quote")]) for _ in range(3)]
+    run, client = _run(), Client(failure=True)
+    search._repair_rejected_quotes(run, client, PERSON, jobs)
+    assert len(client.calls) == 1 and run.step("quotes").status == "interrupted"
+    assert all(j.scored["evidence"]["requirement_checks"][0]["status"] == "unclear" for j in jobs)
+
+
+def test_an_automatic_repair_never_starts_after_a_stop():
+    run, client = _run(), Client()
+    run.stop_requested = True
+    with pytest.raises(search.SearchStopped):
+        search._repair_rejected_quotes(run, client, PERSON, [
+            saved([check("met", profile_words="Invented fact")])])
+    assert not client.calls and run.step("quotes").status == "interrupted"

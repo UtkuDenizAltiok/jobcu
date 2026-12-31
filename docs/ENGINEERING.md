@@ -278,7 +278,13 @@ cover that continuation, while usage is cumulative.
   requirements section, is checked as a summary even if it is long. A forwarding link from
   FreeHire counts as a board link for the employer lookup. The redirect stays unopened.
 - Full-ad facts replace unsupported summary assumptions. Grounded mandatory requirements and
-  known blockers constrain scores; unknowns remain explicit. A years-of-experience limit needs
+  known blockers constrain scores; unknowns remain explicit.
+  For newly scored eligible full ads, `recheck.py` first revalidates retained proposals
+  locally. If quotes supporting a verdict still fail validation, or comparisons of one
+  requirement conflict, one focused comparison can repair them. It must preserve the
+  requirement name and any verified ad clause. A missing fact or ordinary uncertainty
+  triggers no request. A service failure stops the queue. No site is queried.
+  A years-of-experience limit needs
   the ad's own words stating an amount (`scoring.years_stated`): "strong experience" is none;
   a number from an online look-up needs such words in its own notes (`scoring.years_grounded`).
   The minimum must match the quoted amount, including the low end of a range. Research
