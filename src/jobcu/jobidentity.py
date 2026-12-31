@@ -62,15 +62,37 @@ def posting_url_key(url: str | None) -> str | None:
     return f"url:{canonical}"
 
 
+def _employer_vacancy(url: str | None) -> str | None:
+    """A numbered vacancy page on a career site, not a shared company landing page."""
+    if not url or (applications.middleman(url) and not applications.application_system(url)):
+        return None
+    key = posting_url_key(url)
+    if not key:
+        return None
+    # Ignore digits in hosts and tracking parameters. Include opaque IDs in a vacancy
+    # query or a long path segment, but never a fragment on a shared listing page.
+    parts = urlsplit("https://" + key.removeprefix("url:"))
+    if re.search(r"\d{5,}|[0-9a-f]{8}-[0-9a-f]{4}-|/(?:jobs?|openings?)/\d{3,}$"
+                 r"|/[0-9a-f]{10,}$", parts.path):
+        return key
+    if any(name.lower() in {"jobid", "job_id", "vacancyid", "requisitionid", "gh_jid"}
+           for name, _ in parse_qsl(parts.query)):
+        return key
+    return None
+
+
 def url_keys(group: JobGroup) -> list[str]:
-    """Canonical vacancy-URL keys for online-found or verified direct postings on `group`."""
+    """Vacancy URLs supplied by the employer, a board or the online posting check."""
     found: list[str] = []
     if group.link_from_web and (key := posting_url_key(group.link_from_web)):
         found.append(key)
     for copy in group.copies:
         if copy.source == "employer_page" and (key := posting_url_key(copy.url)):
             found.append(key)
-        elif (copy.employer_url and group.source_kinds.get(copy.source) != "employer"
+        elif group.source_kinds.get(copy.source) == "employer":
+            if key := _employer_vacancy(copy.employer_url) or _employer_vacancy(copy.url):
+                found.append(key)
+        elif (copy.employer_url
               and (not applications.middleman(copy.employer_url)
                    or applications.application_system(copy.employer_url))
               and (key := posting_url_key(copy.employer_url))):
@@ -289,7 +311,7 @@ class IdentityIndex:
                      if c.source_job_id and (key := copy_key(c.source, c.source_job_id))
                      in self.copies), None)
 
-    def _compatible(self, group: JobGroup, job_id: int, *, names_only: bool = False) -> bool:
+    def _compatible(self, group: JobGroup, job_id: int, *, check_country: bool = False) -> bool:
         employer_ids: dict[str, set[str]] = defaultdict(set)
         for copy in group.copies:
             if copy.source_job_id and group.source_kinds.get(copy.source) == "employer":
@@ -297,9 +319,16 @@ class IdentityIndex:
         for source, vacancies in employer_ids.items():
             stored = self.sources[job_id].get(source)
             if stored and not vacancies.issubset(stored):
+                # The verifier's ID is the page URL, not a requisition number. Two
+                # tracking variants must not veto an otherwise exact vacancy match.
+                if source == "employer_page":
+                    known = {posting_url_key(url) for url in stored}
+                    incoming = {posting_url_key(url) for url in vacancies}
+                    if None not in incoming and incoming <= known:
+                        continue
                 return False
         countries = {c.country.upper() for c in group.copies if c.country}
-        if names_only and countries and self.countries[job_id] and not (
+        if check_country and countries and self.countries[job_id] and not (
                 countries & self.countries[job_id]):
             return False
         return True
@@ -313,11 +342,11 @@ class IdentityIndex:
                 return job_id
         for key in url_keys(group):
             job_id = self.urls.get(key)
-            if job_id is not None and self._compatible(group, job_id):
+            if job_id is not None and self._compatible(group, job_id, check_country=True):
                 return job_id
         candidates = {job_id for key, _ in self.name_entries(group)
                       if key not in self.ambiguous_names[id(group)] for job_id in self.names[key]
-                      if self._compatible(group, job_id, names_only=True)}
+                      if self._compatible(group, job_id, check_country=True)}
         # A title/employer/town match is insufficient when several vacancies share it.
         if len(candidates) > 1:
             self.repeats[id(group)] = candidates
@@ -336,7 +365,7 @@ class IdentityIndex:
                     continue
                 if town in PLACEHOLDER_TOWNS or key[len(prefix):] in PLACEHOLDER_TOWNS:
                     candidates.update(job_id for job_id in job_ids
-                                      if self._compatible(group, job_id, names_only=True))
+                                      if self._compatible(group, job_id, check_country=True))
         return next(iter(candidates)) if len(candidates) == 1 else None
 
     def register(self, group: JobGroup, job_id: int) -> None:

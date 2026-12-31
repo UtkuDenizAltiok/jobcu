@@ -584,3 +584,41 @@ def test_saved_cards_direct_url_backfill_and_eligibility_title_suffix_match_memo
     with_suffix = group("c3", "Surgical Nurse (m/w/d) - For Local Resident Only",
                         source="jsearch", kind="aggregator", company="Northwind Health")
     assert jobstore.find_job_ids([with_suffix]) == ids
+
+
+def test_verifying_a_page_again_with_other_tracking_does_not_create_a_new_job():
+    url = "https://careers.example.org/jobs/5683/clinic-manager"
+    first = group(url + "?utm_source=feed", "Clinic Manager", source="employer_page")
+    first.main.url = first.main.source_job_id
+    later = group(url + "/?lang=en", "Clinic Manager", source="employer_page")
+    later.main.url = later.main.source_job_id
+    ids, _ = jobstore.remember([first], new_search())
+    assert jobstore.find_job_ids([later]) == ids
+    distinct = group(url + "-2", "Clinic Manager", source="employer_page")
+    distinct.main.url = distinct.main.source_job_id
+    assert jobstore.find_job_ids([distinct]) == [None]
+
+
+def test_an_employer_listing_is_remembered_for_a_later_reworded_board_copy():
+    first = group("req-a", "Clinic Manager")
+    first.main.url = "https://careers.example.org/opening/5683"
+    ids, _ = jobstore.remember([first], new_search())
+    later = group("b2", "Office Coordinator", source="board", kind="job_board", company="Agency")
+    later.link_from_web = first.main.url + "?utm_medium=news"
+    assert jobstore.find_job_ids([later]) == ids
+    later.main.country = "SE"
+    assert jobstore.find_job_ids([later]) == [None]
+
+    # A real requisition ID has priority even if the employer reused the old address.
+    another = group("req-b", "Clinic Manager")
+    another.main.url = first.main.url
+    assert jobstore.find_job_ids([another]) == [None]
+
+
+def test_shared_employer_landing_pages_cannot_transfer_job_marks():
+    first = group("req-a", "Veterinary Nurse")
+    first.main.url = "https://team2025.example.org/open-roles?utm_source=campaign888"
+    jobstore.remember([first], new_search())
+    later = group("b2", "Dental Nurse", source="board", kind="job_board")
+    later.link_from_web = "https://team2025.example.org/open-roles"
+    assert jobstore.find_job_ids([later]) == [None]
