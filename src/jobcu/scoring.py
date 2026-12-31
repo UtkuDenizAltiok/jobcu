@@ -275,10 +275,44 @@ years_required is null."""
 # Words that state an amount of experience (YEARS_RULES). Da Vinci's "Strong experience in the
 # development of power electronic components" was read as 3 years (search 18): the AI's number
 # counts only when the ad's own words, quoted, state an amount.
-YEARS_AMOUNT = re.compile(
-    r"\d|\b(?:two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|several|many|multiple|"
-    r"extensive|first|initial|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|mehrere|"
-    r"mehrjährig\w*|langjährig\w*|erste\w*|years?|jahre?n?|jährig\w*)\b")
+_NUMBER_WORDS = {
+    word: n for names in (
+        "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
+        "fifteen sixteen seventeen eighteen nineteen twenty",
+        "null ein zwei drei vier fünf sechs sieben acht neun zehn elf zwölf dreizehn vierzehn "
+        "fünfzehn sechzehn siebzehn achtzehn neunzehn zwanzig",
+    ) for n, word in enumerate(names.split())
+}
+_AMOUNT = r"(?:\d+(?:[.,]\d+)?|" + "|".join(_NUMBER_WORDS) + ")"
+_EXPERIENCE_TIME = re.compile(
+    rf"(?<![\w.,])(?P<low>{_AMOUNT})(?:\s*(?:[-–—/]|to|bis|à|a|tot)\s*{_AMOUNT})?"
+    r"\s*(?:\+|or more|oder mehr)?\s*(?:full[- ]time\s+|professional\s+)?-?\s*"
+    r"(?P<unit>years?|yrs?|jahre?n?|jährig\w*|ans?|années?|años?|anni|anos?|jaar|jaren|"
+    r"lat|lata|rok|roky|let|rokov|år|års|ár|ára|év|éves|vuotta|vuoden|aastat|gadi|gadu|"
+    r"metai|metų|ani|години|godin[ae]|έτη|χρόνια|yıl|yıllık|months?|monate?n?)\b")
+# Keep qualitative equivalents in step with YEARS_RULES. These are Jobcu's estimates.
+_ESTIMATED_YEARS = (
+    (5, re.compile(r"\b(?:many years|extensive|langjährig\w*)\b")),
+    (3, re.compile(r"\b(?:(?:several|multiple) years|mehrere[nr]? jahre[n]?|mehrjährig\w*)\b")),
+    (1, re.compile(r"\b(?:first|initial|erste\w*)\b.*(?:experience|erfahrung)")),
+)
+
+
+def _experience_amount(words: str) -> tuple[float | None, bool]:
+    """The lower end of a quoted range, and whether the rubric supplied the number."""
+    text = requirements.plain(words)
+    if stated := _EXPERIENCE_TIME.search(text):
+        low = stated["low"]
+        amount = _NUMBER_WORDS[low] if low in _NUMBER_WORDS else float(low.replace(",", "."))
+        if stated["unit"].startswith("mon"):
+            amount /= 12
+        return amount, False
+    for years, pattern in _ESTIMATED_YEARS:
+        if pattern.search(text):
+            return years, True
+    return None, False
+
+
 DOCTORATE_RULES = """\
 required_person_has_it or required_person_lacks_it only when the ad requires a doctorate (PhD); \
 not_required when it's a plus or not mentioned."""
@@ -550,8 +584,8 @@ def years_grounded(years: float | None, words: str, text: str) -> bool:
     if years is None:
         return True
     words = words.strip()
-    return bool(words) and requirements.quoted_in_ad(words, text) and bool(
-        YEARS_AMOUNT.search(requirements.plain(words)))
+    return (bool(words) and requirements.quoted_in_ad(words, text)
+            and _experience_amount(words)[0] == years)
 
 
 def _unconfirmed_expertise(evidence: dict) -> str:
@@ -762,10 +796,13 @@ def with_ad_read_online(result: dict, profile: Profile, languages: list[Language
                         years_required: float | None,
                         requirement_checks: list[dict] | None = None,
                         role_and_skills: int | None = None, role_words: str = "",
-                        sponsorship_confirmed: bool | None = None, **blockers: str) -> dict:
+                        sponsorship_confirmed: bool | None = None, years_words: str = "",
+                        **blockers: str) -> dict:
     """Reapply limits using researched evidence; research notes do not become a full ad."""
     evidence = {**result["evidence"], "languages_asked": [a.model_dump() for a in languages],
-                "years_required": years_required}
+                "years_required": years_required,
+                "years_words": years_words if years_required is not None else ""}
+    evidence.pop("years_unverified", None)
     evidence.update({key: value for key, value in blockers.items() if key in EVIDENCE})
     if (evidence.get("right_to_work_required") == "not_stated"
             and result["evidence"].get("right_to_work_required", "not_stated") != "not_stated"):
@@ -878,9 +915,13 @@ def other_limits(score: JobScore, profile: Profile, title: str | None = None) ->
         for years_short, at in LIMITS_YEARS:
             if score.years_required - have >= years_short:
                 full_time = f"{have:g} full-time" if have else "no full-time years yet"
-                limits.append({"at": at, "why": (
-                    f"Asks for {score.years_required:g}+ years of experience, you have "
-                    f"{full_time}")})
+                if _experience_amount(score.years_words)[1]:
+                    why = (f'Jobcu estimates {score.years_required:g} years from '
+                           f'“{score.years_words.strip()}”. You have {full_time}')
+                else:
+                    why = (f"Asks for {score.years_required:g}+ years of experience, you have "
+                           f"{full_time}")
+                limits.append({"at": at, "why": why})
                 break
     return limits
 

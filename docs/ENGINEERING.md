@@ -271,7 +271,10 @@ cover that continuation, while usage is cumulative.
 - Full-ad facts replace unsupported summary assumptions. Grounded mandatory requirements and
   known blockers constrain scores; unknowns remain explicit. A years-of-experience limit needs
   the ad's own words stating an amount (`scoring.years_stated`): "strong experience" is none;
-  a number from an online look-up needs such words in its own notes (`scoring.years_grounded`). Low-scoring jobs are retained.
+  a number from an online look-up needs such words in its own notes (`scoring.years_grounded`).
+  The minimum must match the quoted amount, including the low end of a range. Research
+  replaces the amount and its quote together. Qualitative wording such as "several years"
+  is shown with Jobcu's estimate. Low-scoring jobs are retained.
   A requirement check counts as met or not met only with the ad's words and the person's own
   words, both found as written (`requirements.ground`); punctuation between words doesn't count
   on either side, as a PDF's text glues list bullets to words.
