@@ -12,6 +12,7 @@ from jobcu import (
     applylink,
     jobplace,
     jobstore,
+    overlap,
     pipeline,
     recheck,
     search,
@@ -85,6 +86,7 @@ def _view(snapshot: dict, *, latest: bool) -> dict:
     pipeline.history_view(snapshot)
     vacancy_evidence.filter_snapshot(snapshot)
     pipeline.location_gate_view(snapshot)
+    overlap.add_earlier_results(snapshot)
     _refresh_states(snapshot)
     # The conditions can be corrected afterwards, and a stopped search continued, only for the
     # latest search while Jobcu keeps its jobs (search.SearchManager.reapply).

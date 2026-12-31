@@ -1,11 +1,11 @@
 """What Jobcu remembers about jobs between searches.
 
 Only this is remembered: which jobs were shown before (for the "New" badge, and so a job the
-person has seen with its score isn't listed again), which the user
+person has seen with its score need not be scored again), which the user
 marked Saved, Applied or Not interested, and the **text of ads already downloaded**, for a few
 days, so the same ad isn't fetched again. A job is recognised again through any
-of its copies, so if one copy was marked Not interested, every copy stays hidden. Scores and
-everything else about a search are always made fresh.
+of its copies, so if one copy was marked Not interested, every copy stays hidden. Overlapping
+searches can display earlier assessments within the chosen posting window (overlap.py).
 """
 
 import dataclasses

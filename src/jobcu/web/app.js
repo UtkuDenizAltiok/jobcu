@@ -1176,6 +1176,7 @@ function renderResults() {
   $("results-summary").textContent =
     `${shown} ${shown === 1 ? "job" : "jobs"} found` +
     (newCount ? `, ${newCount} new since your last search` : "") +
+    (jobs.counts.from_earlier ? `, ${jobs.counts.from_earlier} from earlier searches` : "") +
     postedWindow(state.search) +
     (jobs.preliminary ? " (so far — still retrying refused sites)" : "");
 
@@ -1327,6 +1328,12 @@ function renderCard(card) {
   const title = el("h3", { class: "job-title" }, document.createTextNode(card.title));
   if (card.is_new && !card.first_posted_at && view.list === "results") {
     title.append(el("span", { class: "badge new", text: "New" }));
+  }
+  if (card.earlier_search && view.list === "results") {
+    title.append(el("span", { class: "badge", text: "Seen before" }));
+    if (card.window_time_uncertain) {
+      title.append(el("span", { class: "badge", text: "Posting time unknown" }));
+    }
   }
   if (card.state.applied) title.append(el("span", { class: "badge applied", text: "Applied" }));
   else if (card.state.saved) title.append(el("span", { class: "badge saved", text: "Saved" }));
@@ -1699,7 +1706,10 @@ function renderDetails(search) {
       `${c.different_jobs} different jobs after ${titles ? "checking extra titles and " : ""}removing duplicates`,
       c.historical_copies_combined
         ? `${c.historical_copies_combined} duplicate cards combined from saved history` : null,
-      ...c.left_out.map((item) => `${item.count} left out: ${item.reason}`),
+      ...c.left_out.map((item) => item.reason === "Shown in an earlier search already"
+        ? `${item.count} previously assessed, so no repeat scoring`
+        : `${item.count} left out: ${item.reason}`),
+      c.from_earlier ? `${c.from_earlier} included from earlier searches within this window` : null,
       `${c.unrelated} left out as clearly unrelated to what you're looking for`,
       c.not_scored ? `${c.not_scored} not scored yet (scoring limit or an AI problem)` : null,
       c.location_unchecked ? `${c.location_unchecked} waiting for location evidence` : null,
