@@ -365,9 +365,12 @@ class CareerSystemSource(JobSource):
             if failed and len(failed) == len(employers):
                 if pending_retry:
                     ctx.report.status = "partial"
+                    noun = ("1 company's job list" if len(refused) == 1
+                            else f"{len(refused)} companies' job lists")
+                    pronoun = "it" if len(refused) == 1 else "them"
                     ctx.report.message = ((ctx.report.message + " ") if gone else "") + (
-                        f"{self.name}: {len(refused)} companies' job lists asked for a human "
-                        "check; Jobcu will try them again while the rest of the search runs."
+                        f"{self.name}: {noun} asked for a human check; Jobcu will try "
+                        f"{pronoun} again while the rest of the search runs."
                     )
                     return
                 if raise_on_all_failed:

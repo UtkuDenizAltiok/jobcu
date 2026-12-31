@@ -139,3 +139,12 @@ def test_a_title_that_only_adds_words_to_a_title_in_use_is_not_added():
     terms, dropped, added = learned_words(Writer("Junior Staff Nurse", "Charge Nurse"),
                                           "documents", TERMS, ["en"], ["GB"], PROFILE, now=NOW)
     assert added == ["Charge Nurse"]
+
+
+def test_learned_words_note_uses_singular_and_plural_grammar():
+    from jobcu.search import _learned_words_note
+
+    one = _learned_words_note(["Ward Sister"], ["Charge Nurse"])
+    assert "1 that found no job in your last 3 searches was replaced by 1" in one
+    many = _learned_words_note(["Ward Sister", "Matron"], ["Charge Nurse", "Theatre Nurse"])
+    assert "2 that found no job in your last 3 searches were replaced by 2" in many

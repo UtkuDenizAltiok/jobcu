@@ -772,6 +772,7 @@ def test_a_lasting_right_to_work_clause_is_compared_with_the_stated_work_rights(
     "Sr Staff Analog IC Design Engineer", "Staff Mixed-Signal Digital Design Engineer - Cork",
     "Teamleiter Hardware Entwicklung", "Abteilungsleiter Pflege", "Leiter Entwicklung",
     "Projektleitung Elektrotechnik", "Senior/Principal Design Engineer",
+    "Principal Engineer (Progression to Head of Engineering)",
 ])
 @pytest.mark.parametrize("seniority,years", [("graduate_or_entry", 0), ("junior", 2)])
 def test_a_leading_role_is_limited_for_someone_early_in_their_career(title, seniority, years):
@@ -784,6 +785,9 @@ def test_a_leading_role_is_limited_for_someone_early_in_their_career(title, seni
     "Senior Hardware Engineer", "Staff Nurse", "Head Office Administrator", "Print Head Engineer",
     "Lead-Acid Battery Engineer", "Lead Time Planner", "Halbleiter Entwickler",
     "Leiterplatten Designer", "Leitungsbau Monteur", "Principled Engineer",
+    "Senior Ward Nurse - Intensive Care / Technical Lead Progression",
+    "Senior Hardware Engineer (Progression to Technical Lead)",
+    "Junior Developer - Path to Team Lead",
 ])
 def test_other_titles_are_not_leading_roles(title):
     person = RIGHTS.model_copy(update={"seniority": "graduate_or_entry"})
