@@ -28,7 +28,7 @@ REPEATS_ADS = frozenset({
     "talent", "trabajo", "whatjobs",
 })
 REPEATS_ADS_DOMAINS = frozenset({
-    "drimble.nl", "expertini.com", "genaujobs.de", "jobbird.com", "jobilize.com",
+    "drimble.nl", "expertini.com", "freehire.me", "genaujobs.de", "jobbird.com", "jobilize.com",
     "jobs-im-allgaeu.de", "jobs.co.uk", "kimeta.de", "metaintro.com", "misujob.com", "recruit.net",
     "topstatecareers.com", "ujob.uk", "usemimi.com", "werkzoeken.nl", "yourjobs.co.uk",
 })

@@ -1046,3 +1046,16 @@ def test_jsearch_filters_out_jobs_outside_a_named_region(setup):
 def test_jsearch_strips_board_appended_job_in_location_title_suffix(raw, expected):
     job = jsearch.to_found_job(item("f-suffix", job_title=raw))
     assert job is not None and job.title == expected
+
+
+@pytest.mark.parametrize("footer", [
+    "Original Stellenanzeige auf Board.example ABC123_ZZ",
+    "Original job posting on Board.example ABC123",
+])
+def test_an_introduction_ending_in_a_reference_to_the_original_is_not_a_full_ad(footer):
+    intro = ("Our fictional clinic is expanding its patient support team. " * 14).strip()
+    assert len(intro) > jsearch.SHORT_TEXT
+    copy = jsearch.to_found_job(item(job_description=intro + footer))
+    assert not copy.description_is_complete
+    assert not jsearch.JSearchSource().details_may_complete(copy)
+    assert jsearch.to_found_job(item(job_description=FULL + "\n" + footer)).description_is_complete

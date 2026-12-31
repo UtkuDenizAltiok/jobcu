@@ -444,12 +444,29 @@ def _without_filler(text: str) -> str:
     )
 
 
+# Reposted introductions can run straight into a reference to the original ad and
+# a tracking code. Even a long introduction doesn't tell us the qualifications.
+_ORIGINAL_AD = re.compile(
+    r"\boriginal(?:e)?\s+(?:stellenanzeige\s+(?:auf|bei)|job\s+(?:ad|posting)\s+(?:on|at))"
+    r"\s+\S+[^\n]{0,100}\s*$", re.I,
+)
+_REQUIREMENTS = re.compile(
+    r"\b(?:requirements|qualifications|what you bring|you (?:must|need)|"
+    r"(?:dein|ihr) profil|anforderungen|voraussetzungen|qualifikationen|"
+    r"das bringst du mit|das bringen sie mit)\b", re.I,
+)
+
+
 def _complete_text(description: str | None, url: str | None = None) -> bool:
     if _is_rewritten_summary_page(url):
         return False
     text = (description or "").strip()
     if not text or text.endswith(("…", "...")):
         return False
+    if original := _ORIGINAL_AD.search(text):
+        text = text[:original.start()].rstrip()
+        if not _REQUIREMENTS.search(text):
+            return False
     return len(_without_filler(text)) >= SHORT_TEXT
 
 
