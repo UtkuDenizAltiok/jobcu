@@ -415,6 +415,15 @@ MIGRATIONS: list[str] = [
     """
     ALTER TABLE jobs ADD COLUMN last_assessed_at TEXT;
     """,
+    # 36: A recently checked workplace for this exact listing, independent of the search's
+    # travel rules, profile and scoring settings.
+    """
+    CREATE TABLE workplace_memory (
+        ad_key TEXT PRIMARY KEY,
+        towns TEXT NOT NULL,
+        checked_at TEXT NOT NULL
+    );
+    """,
 ]
 
 

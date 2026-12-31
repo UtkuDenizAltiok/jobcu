@@ -193,7 +193,10 @@ not receive these extra online checks.
 Jobcu uses workplace facts already provided by a source before looking them up online. Ashby
 employer ads include structured primary and secondary towns/countries as well as free-text
 locations. A known town can avoid an extra location check; a region or missing town still needs
-evidence. Recovering a workplace does not prove a route, another place condition or job fit.
+evidence. A recently sourced town can be reused for the same unchanged listing for 30 days.
+Jobcu checks it against your current travel rules. It saves online town searches for jobs
+with a fit of 50 or more before deductions. Lower scores can still use the ad and saved evidence.
+Clearing search data also clears remembered workplaces.
 
 The first source count says **ads collected before matching and duplicate removal**. It can
 be much larger than the final results: employer lists include other professions, and several

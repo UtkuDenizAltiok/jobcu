@@ -70,6 +70,7 @@ def populated(temporary_data_dir):
                      "(7,'Staff Nurse','en','job_title',3,1,2,2,1,0,82,'documents','GB')")
         conn.execute("INSERT INTO search_words_learned VALUES "
                      "('documents','GB','en','job_title','Ward Sister','dropped','2026-10-09')")
+        conn.execute("INSERT INTO workplace_memory VALUES ('ad','[]','2026-10-09')")
         conn.execute("INSERT INTO workday_facets VALUES "
                      "('https://fakeco.wd1.myworkdayjobs.com/external','locationCountry',"
                      "'{\"ie\":[\"IE\"]}','2026-10-09')")

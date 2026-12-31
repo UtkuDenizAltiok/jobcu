@@ -41,6 +41,7 @@ from jobcu import (
     source_answers,
     travel,
     wordyield,
+    workplace_memory,
 )
 from jobcu import pool as search_pool
 from jobcu.ai import budgets
@@ -1355,6 +1356,9 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
         exclude_remote=form.exclude_remote, countries=plan.countries,
     )
     candidates = [candidates[i] for i in detail_rules.kept]
+    # Full vacancy text and direct employer copies get the first say. A remembered
+    # workplace must still meet this search's travel and other location conditions.
+    workplace_memory.recall(groups, candidates)
     joined_now = _join_same_jobs(groups, job_pool, candidates, plan, points_before_details)
     candidates = [i for i in candidates if i not in joined_now]
     kept = set(candidates)
@@ -1847,6 +1851,8 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
         )
         for index in ruled_out[:MAX_RULED_OUT_SHOWN]
     ]
+    for index in shown:
+        workplace_memory.remember_employer(groups[index])
     jobstore.save_cards(cards)
     job_pool.reports = [asdict(report) for report in collected.reports]
     unique = pipeline.unique_counts(groups, shown)
@@ -2191,6 +2197,9 @@ def _assess_late_jobs(
         exclude_remote=form.exclude_remote, countries=plan.countries,
     )
     late_candidates = [late_candidates[i] for i in late_detail_rules.kept]
+    # Full vacancy text and direct employer copies get the first say. A remembered
+    # workplace must still meet this search's travel and other location conditions.
+    workplace_memory.recall(groups, late_candidates)
     # Join late employer copies with existing jobs (keeping already-scored ones) or with each other.
     joined_now = _join_same_jobs(groups, job_pool, [*existing_candidates, *late_candidates],
                                  plan, points_before_details)
