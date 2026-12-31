@@ -58,18 +58,49 @@ def needs_comparison(job: PoolJob) -> bool:
                             job.scored["evidence"].get("requirement_checks") or [])
 
 
-def compare(client: AIClient, job: PoolJob, profile: Profile) -> bool:
+def _rejected(check: dict) -> bool:
+    """A rejected verdict with a real quote differs from an absence of evidence."""
+    if check["status"] != "unclear":
+        return False
+    issues = check.get("grounding_issues") or []
+    return "conflicting_comparisons" in issues or (
+        check.get("proposed_status") in {"met", "not_met"}
+        and ("ad_quote_unverified" in issues and bool(check.get("ad_words", "").strip())
+             or "profile_quote_unverified" in issues
+             and bool(check.get("profile_words", "").strip())))
+
+
+def needs_repair(job: PoolJob) -> bool:
+    if not job.scored or job.scored.get("comparison_retried"):
+        return False
+    evidence = job.scored.get("evidence") or {}
+    return (bool(evidence.get("requirements_complete"))
+            and any(_rejected(c) for c in evidence.get("requirement_checks") or [])
+            and scoring._description(job.group)[1])
+
+
+def compare(client: AIClient, job: PoolJob, profile: Profile, *, automatic: bool = False) -> bool:
     """One bounded comparison; omissions/duplicate IDs cannot erase evidence or known blockers."""
-    if not needs_comparison(job):
+    if automatic:
+        if not needs_repair(job):
+            return True
+        refresh_validation(job, profile)
+        if not needs_repair(job):
+            return True
+        job.scored["comparison_retried"] = True
+    elif not needs_comparison(job):
         return True
     checks = job.scored["evidence"]["requirement_checks"]
-    pending = {f"R{i}": c for i, c in enumerate(checks) if c["status"] == "unclear"}
+    pending = {f"R{i}": c for i, c in enumerate(checks)
+               if c["status"] == "unclear" and (not automatic or _rejected(c))}
     person = comparison_facts(profile)
     text, _ = scoring._description(job.group)
     supplied_ad = _supplied_ad(job, text)
     try:
         answer = client.generate(
-            Comparisons, step="requirements", system=SYSTEM,
+            Comparisons, step="requirements",
+            system=SYSTEM + (" Keep each requirement name exactly as supplied."
+                             if automatic else ""),
             prompt_prefix=f"Profile (data):\n{person}\n\n",
             prompt=f"Full ad (data):\n{supplied_ad}\n\nUncertain comparisons (data):\n{pending}",
             max_output_tokens=4000 + 300 * len(pending),
@@ -83,10 +114,21 @@ def compare(client: AIClient, job: PoolJob, profile: Profile) -> bool:
         if row.id not in pending or counts[row.id] != 1:
             continue
         index = int(row.id[1:])
+        if automatic:
+            # Even a genuine quote from another clause in this ad cannot repair
+            # this comparison. Keep the requested name and any verified ad clause.
+            prior = checks[index]
+            if requirements.plain(row.requirement) != requirements.plain(prior["requirement"]):
+                continue
+            if (requirements.quoted_in_ad(prior["ad_words"], supplied_ad)
+                    and requirements.plain(row.ad_words) != requirements.plain(prior["ad_words"])):
+                continue
         # Keep the requested requirement's identity; a new label must not duplicate it.
         raw = requirements.RequirementCheck.model_validate({
             **row.model_dump(), "requirement": checks[index]["requirement"]})
         grounded = requirements.ground([raw], supplied_ad, person)[0]
+        if automatic and (grounded["grounding_issues"] or grounded["status"] == "unclear"):
+            continue
         if not grounded["grounding_issues"] and row.explanation.strip():
             grounded["explanation"] = row.explanation.strip()
         updated[index] = requirements.update_check(checks[index], grounded)

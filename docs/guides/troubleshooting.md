@@ -201,6 +201,11 @@ cards. It keeps that search's identity and does not collect new jobs. Its confir
 remaining AI use; after an interrupted request, check billing first. Completed online batches
 survive a later interruption and are reused. Missing or unvalidated evidence stays unchecked.
 
+If an AI answer gives contradictory comparisons or cites wording Jobcu cannot verify
+for a requirement, Jobcu can check that comparison once more against the full ad and
+your documents. This can use more AI. A missing fact stays unconfirmed. Jobcu keeps
+the job and does not keep asking the same question.
+
 The retry detail shows its number and limit, rather than an unnumbered repeating message.
 Reference-city facts are checked in groups of up to eight, with group progress. Every candidate
 remains represented: completed answers survive a later failed group, while unchecked cities

@@ -1849,6 +1849,13 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
                        f"{job_pool.ads_found} ads collected before matching and duplicate removal"
                        + sources_suffix)
 
+    if not stopped:
+        with until_stopped():
+            _repair_rejected_quotes(run, client, profile, [
+                job_pool.jobs[i] for i in candidates if i in scored_now
+                and i not in location_pending
+                and _ad_exclusion(groups[i], job_pool.jobs[i].scored, form) is None])
+
     # Facts only the ad text revealed can still rule a job out.
     left_out = Counter(job_pool.left_out)
     left_out.update(detail_rules.left_out)
@@ -2689,6 +2696,32 @@ def _prepare_saved_evidence_retry(job_pool) -> None:
         if jobplace.needs_place_retry(job.group):
             job.online_evidence = None
             job.group.place_from_web = None
+
+
+def _repair_rejected_quotes(run, client, profile, jobs) -> None:
+    """Repair only a rejected comparison from this pass. Ordinary unknowns need new facts."""
+    from jobcu import recheck
+
+    pending = [job for job in jobs if recheck.needs_repair(job)]
+    if not pending:
+        return
+    run.ensure_step("quotes", "Verifying quoted requirements")
+    repaired = 0
+    try:
+        for i, job in enumerate(pending):
+            run.update("quotes", "running", f"{i + 1} of {len(pending)} jobs")
+            _checkpoint(run)
+            if not recheck.compare(client, job, profile, automatic=True):
+                run.update("quotes", "interrupted", "Some comparisons remain unconfirmed")
+                return  # do not multiply a service outage
+            if not any(c.get("grounding_issues") for c in
+                       job.scored["evidence"]["requirement_checks"]):
+                repaired += 1
+        run.update("quotes", "done", f"Resolved the disputed evidence for "
+                   f"{repaired} of {len(pending)} jobs")
+    except (SearchStopped, RequestStopped):
+        run.update("quotes", "interrupted")
+        raise
 
 
 def _retry_requirements(run, client, job_pool, settings, *, indexes=None) -> None:
