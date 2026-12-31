@@ -119,6 +119,19 @@ class JobPosting:
 
 
 def find_job_posting(html: str) -> JobPosting | None:
+    return next(_postings(html), None)
+
+
+def single_posting(html: str) -> tuple[JobPosting | None, bool]:
+    """The vacancy and whether the page is ambiguous. Identical repeats count once."""
+    postings = _postings(html)
+    first = next(postings, None)
+    if any(other != first for other in postings):
+        return None, True
+    return first, False
+
+
+def _postings(html: str):
     for block in _JSON_LD.findall(html or ""):
         try:
             # strict=False: line breaks inside an ad's text are common and harmless.
@@ -127,8 +140,7 @@ def find_job_posting(html: str) -> JobPosting | None:
             continue
         for item in _items(data):
             if _is_job_posting(item):
-                return _read(item)
-    return None
+                yield _read(item)
 
 
 def _items(data) -> list[dict]:

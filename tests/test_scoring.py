@@ -1071,3 +1071,23 @@ def test_online_role_reassessment_reason_matches_role_band_granularity(role, exp
         role_words="Design fictional widgets and verify prototypes",
     )
     assert updated["reasons"] == [expected]
+
+
+@pytest.mark.parametrize("title,leading", [
+    ("Lead Clinical Nurse", True),
+    ("Clinical Nurse (Progression to Team Lead)", False),
+])
+def test_the_final_score_uses_the_employer_title_even_when_it_arrives_last(title, leading):
+    from jobcu.dedupe import JobGroup
+
+    person = RIGHTS.model_copy(update={"seniority": "graduate_or_entry",
+                                       "years_full_time_experience": 0})
+    summary = finish(JobScore.model_validate(score_json("J1", role=39)), person,
+                     ad_text="Short summary.", complete=False, country="DE", title="Clinical Nurse")
+    direct = FoundJob(source="employer_page", source_job_id="example", title=title, country="DE",
+                      url="https://careers.example/job/1", company="Oak Clinic")
+    group = JobGroup([direct], source_kinds={"employer_page": "employer"})
+    final = scoring.with_location_confidence(summary, person, PLAN, group)
+    assert summary["score"] > 80
+    assert final["score"] == (50 if leading else summary["score"])
+    assert scoring.with_location_confidence(final, person, PLAN, group) == final

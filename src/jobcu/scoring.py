@@ -699,6 +699,11 @@ def with_location_confidence(result: dict, profile: Profile, plan: LocationPlan,
         "location_preferences_proposed": result["evidence"].get(
             "location_preferences_proposed", result["parts"]["location_and_preferences"]),
     }
+    # A direct employer page can arrive after the score and the web research. Its
+    # actual title can reveal a leadership role even when a board omitted the level.
+    direct = next((c.title for c in group.copies if c.source == "employer_page"), None)
+    if direct and (not evidence.get("online_title") or is_leadership_title(direct)):
+        evidence["online_title"] = direct
     online = ONLINE_NOTE if ONLINE_NOTE in result.get("notes", []) else None
     updated = judge({**result, "evidence": evidence}, profile, note=online)
     updated["notes"] = list(dict.fromkeys(

@@ -227,8 +227,11 @@ cover that continuation, while usage is cumulative.
   middleman/pay-per-click job boards or `applylink.NEVER_READ` sites) to read real posting dates,
   closing dates and structured job data. Each redirect gets a fresh check of its destination,
   source permissions and robots rules. A failed page leaves the job and other checks intact.
-  `livepostings.py` records grounded online posting
-  dates from search notes and `jobidentity.py` remembers canonical direct vacancy URLs across
+  `livepostings.py` checks quoted dates against just that job's research notes. An employer's
+  own date takes precedence. A page listing several different vacancies or contradicting the
+  job's title or country supplies no deadline, age or replacement ad. The final scoring pass
+  checks late employer titles for leadership roles, carries over a journey to the same workplace
+  and checks a changed workplace again. `jobidentity.py` remembers canonical vacancy URLs across
   searches. A job site's older copy alone still proves a job old:
   sites list ads late and date them again. Saved results follow the same rules when opened.
   Modification timestamps and sitemap lastmod do not establish an original posting date.
