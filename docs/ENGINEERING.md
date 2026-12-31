@@ -12,7 +12,7 @@ itself as a newly edited checkout. State-changing routes require `X-Jobcu: 1`; C
 binding constrain browser access.
 
 `paths.py` locates private data outside every checkout. SQLite migrations are additive and
-numbered; `db.py` currently includes migration 34. The database runs in WAL mode, so the
+numbered; `db.py` currently includes migration 35. The database runs in WAL mode, so the
 many parts of a search that write at once (every source counts its requests) never wait for a
 reader, and a commit doesn't wait for the disk. Keys, settings, uploaded documents, logs,
 reviews and capture files stay private. Reset actions are explicit, scoped and protect usage
@@ -225,7 +225,9 @@ cover that continuation, while usage is cumulative.
   employer and ATS pages found online
   are politely verified via `onlinepostings.py` (following robots.txt and never visiting
   middleman/pay-per-click job boards or `applylink.NEVER_READ` sites) to read real posting dates,
-  closing dates and structured job data, while `livepostings.py` records grounded online posting
+  closing dates and structured job data. Each redirect gets a fresh check of its destination,
+  source permissions and robots rules. A failed page leaves the job and other checks intact.
+  `livepostings.py` records grounded online posting
   dates from search notes and `jobidentity.py` remembers canonical direct vacancy URLs across
   searches. A job site's older copy alone still proves a job old:
   sites list ads late and date them again. Saved results follow the same rules when opened.

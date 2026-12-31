@@ -14,7 +14,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 
@@ -24,7 +24,14 @@ from jobcu.freshness import day_at_utc, freshness, parse_closing, parse_iso, win
 from jobcu.jobposting import find_job_posting
 from jobcu.sources.base import FoundJob
 from jobcu.sources.careers import job_types_from_text, work_mode_from_text
-from jobcu.sources.http import Blocked, PoliteClient, RequestStopped, RobotsRules, terms_denial
+from jobcu.sources.http import (
+    Blocked,
+    PoliteClient,
+    RequestStopped,
+    RobotsRules,
+    public_web_url,
+    terms_denial,
+)
 from jobcu.text import html_to_text
 
 log = logging.getLogger(__name__)
@@ -35,6 +42,16 @@ VERIFY_TIMEOUT = 8.0
 MAX_VERIFY_CRAWL_DELAY = 5.0
 MAX_DATE_AGE_DAYS = 365 * 5
 MAX_FUTURE_DAYS = 2
+# An outside search can name these career pages even when their own reader is off.
+_OPT_IN_HOSTS = {
+    "siemens.com": "avature",
+    "siemens-energy.com": "avature",
+    "careers.abb": "phenom",
+    "abb.com": "phenom",
+    "smartrecruiters.com": "smartrecruiters",
+    "jobvite.com": "jobvite",
+    "gradcracker.com": "gradcracker",
+}
 
 _WORKDAY_PATH = re.compile(r"^/(?:[a-z]{2}(?:-[A-Z]{2})?/)?([^/]+)(/job/.+)$")
 _WORKDAY_DAYS = re.compile(r"posted\s+(\d+)\+?\s+days?\s+ago", re.I)
@@ -85,22 +102,21 @@ class VerifiedPosting:
     copy: FoundJob | None = None
 
 
-def can_read_directly(url: str | None) -> bool:
+def can_read_directly(url: str | None, accepted: frozenset[str] = frozenset()) -> bool:
     """True only for direct employer/ATS pages that Jobcu is allowed to read politely.
 
     Middleman job boards, pay-per-click redirects, UK-only portals, aggregators and NEVER_READ
     sites are never requested during a search.
     """
-    if not url:
+    if not public_web_url(url) or terms_denial(url):
         return False
-    try:
-        parts = urlsplit(url.strip())
-    except ValueError:
-        return False
+    parts = urlsplit(url.strip())
     host = (parts.hostname or "").lower().rstrip(".")
-    if parts.scheme not in {"http", "https"} or not host:
+    if any(source not in accepted and (host == domain or host.endswith("." + domain))
+           for domain, source in _OPT_IN_HOSTS.items()):
         return False
-    if terms_denial(url):
+    # An application form or a click counter is never a page to verify.
+    if re.search(r"/(?:apply|applynow|redirect|ats-redirect|out)(?:/|$)", parts.path, re.I):
         return False
     if (applications.blocked(url) or applications.uk_visitors_only(url)
             or applications.repeats_ads(url) or applications.search_link(url)
@@ -114,31 +130,32 @@ def can_read_directly(url: str | None) -> bool:
     return True
 
 
-def direct_url(group: JobGroup) -> str | None:
+def direct_url(group: JobGroup, accepted: frozenset[str] = frozenset()) -> str | None:
     """The direct employer/ATS page to verify for `group`, or None when none is safe to read.
 
     Checks verified web-found links (`link_from_web`), explicit employer links (`employer_url`),
     and known application-system URLs — never arbitrary unclassified job-board apply links that
     could be pay-per-click redirects.
     """
-    if group.link_from_web and can_read_directly(group.link_from_web):
+    if group.link_from_web and can_read_directly(group.link_from_web, accepted):
         return group.link_from_web
     for copy in group.copies:
-        if copy.employer_url and can_read_directly(copy.employer_url):
+        if copy.employer_url and can_read_directly(copy.employer_url, accepted):
             return copy.employer_url
         if (copy.url and applications.application_system(copy.url)
-                and can_read_directly(copy.url)):
+                and can_read_directly(copy.url, accepted)):
             return copy.url
     return None
 
 
-def needs_verification(group: JobGroup, scored: dict | None) -> bool:
+def needs_verification(group: JobGroup, scored: dict | None,
+                       accepted: frozenset[str] = frozenset()) -> bool:
     """A candidate without an employer copy yet that has a safe direct URL to verify."""
     if not scored or (scored.get("score") or 0) < MIN_SCORE:
         return False
     if any(group.source_kinds.get(copy.source) == "employer" for copy in group.copies):
         return False
-    return direct_url(group) is not None
+    return direct_url(group, accepted) is not None
 
 
 def workday_cxs_url(url: str) -> str | None:
@@ -238,57 +255,85 @@ def extract_labelled_date(html: str, reference: datetime) -> datetime | None:
 def _robots_allowed(url: str, http: PoliteClient, cache: dict[str, RobotsRules | None],
                     lock: threading.Lock) -> bool:
     parts = urlsplit(url)
-    host = (parts.hostname or "").lower()
+    host = parts.hostname or ""
+    origin = f"{parts.scheme}://{parts.netloc}"
     if not host or http.is_blocked(host):
         return False
     with lock:
-        if host in cache:
-            rules = cache[host]
+        if origin in cache:
+            rules = cache[origin]
             return rules is not None and rules.allows(url)
     rules: RobotsRules | None = None
     try:
-        response = http.get(
-            f"{parts.scheme}://{host}/robots.txt",
-            cache=True, retry_transport=False, blocks_host=False, timeout=VERIFY_TIMEOUT,
-        )
+        address = f"{origin}/robots.txt"
+        for _ in range(applylink.MAX_REDIRECTS + 1):
+            response = http.get(
+                address, cache=True, retry_transport=False, blocks_host=False,
+                follow_redirects=False, timeout=VERIFY_TIMEOUT, retry_response=lambda _: False,
+            )
+            if not response.has_redirect_location:
+                break
+            address = urljoin(address, response.headers["location"])
+            target = urlsplit(address)
+            if (target.path != "/robots.txt"
+                    or not can_read_directly(address, http.accepted_terms)
+                    or not http.public_host(target.hostname or "")):
+                return False
         if response.status_code == 200:
             parsed = RobotsRules(response.text)
-            if parsed.crawl_delay and parsed.crawl_delay > MAX_VERIFY_CRAWL_DELAY:
-                rules = None  # avoid stalling search end on slow crawl-delay hosts
-            else:
+            if not parsed.crawl_delay or parsed.crawl_delay <= MAX_VERIFY_CRAWL_DELAY:
                 if parsed.crawl_delay:
                     http.keep_pace(host, parsed.crawl_delay)
                 rules = parsed
-        elif 400 <= response.status_code < 500:
+        elif 400 <= response.status_code < 500 and response.status_code != 429:
             rules = RobotsRules("")
     except Blocked:
         rules = RobotsRules("")
-    except (httpx.HTTPError, RequestStopped, Exception):
+    except (httpx.HTTPError, httpx.InvalidURL, RequestStopped, ValueError):
         rules = None
     with lock:
-        cache.setdefault(host, rules)
-        rules = cache[host]
+        rules = cache.setdefault(origin, rules)
     return rules is not None and rules.allows(url)
+
+
+def _read_page(url: str, http: PoliteClient, cache: dict[str, RobotsRules | None],
+               lock: threading.Lock, *, workday: bool = False) -> httpx.Response | None:
+    """Check each destination before sending a request, including after a redirect."""
+    try:
+        seen = set()
+        for _ in range(applylink.MAX_REDIRECTS + 1):
+            url = str(httpx.URL(url))
+            if url in seen or not can_read_directly(url, http.accepted_terms):
+                return None
+            seen.add(url)
+            if not http.public_host(urlsplit(url).hostname or ""):
+                return None
+            if not _robots_allowed(url, http, cache, lock):
+                return None
+            response = http.get(
+                url, headers={"Accept": "application/json"} if workday else {},
+                cache=False, retry_transport=False, timeout=VERIFY_TIMEOUT,
+                retry_response=lambda _: False, follow_redirects=False,
+            )
+            if not response.has_redirect_location:
+                return response
+            url = urljoin(url, response.headers["location"])
+    except (Blocked, RequestStopped, httpx.HTTPError, httpx.InvalidURL, ValueError):
+        return None
+    return None
 
 
 def verify_one(url: str, group: JobGroup, http: PoliteClient, started_at: datetime,
                start: datetime, *, robots_cache: dict[str, RobotsRules | None],
                robots_lock: threading.Lock) -> VerifiedPosting | None:
     """Politely fetch one direct employer/ATS URL and return any verified posting/date facts."""
-    if not can_read_directly(url):
+    if not can_read_directly(url, http.accepted_terms):
         return None
     if cxs := workday_cxs_url(url):
         return _verify_workday(url, cxs, group, http, started_at, start,
                                robots_cache=robots_cache, robots_lock=robots_lock)
-    if not _robots_allowed(url, http, robots_cache, robots_lock):
-        return None
-    try:
-        response = http.get(
-            url, cache=False, retry_transport=False, blocks_host=False, timeout=VERIFY_TIMEOUT,
-        )
-    except (Blocked, RequestStopped, httpx.HTTPError):
-        return None
-    except Exception:
+    response = _read_page(url, http, robots_cache, robots_lock)
+    if response is None:
         return None
     if response.status_code in (404, 410):
         return VerifiedPosting(url=url, closed=True)
@@ -331,16 +376,8 @@ def _verify_workday(url: str, cxs_url: str, group: JobGroup, http: PoliteClient,
                     started_at: datetime, start: datetime, *,
                     robots_cache: dict[str, RobotsRules | None],
                     robots_lock: threading.Lock) -> VerifiedPosting | None:
-    if not _robots_allowed(cxs_url, http, robots_cache, robots_lock):
-        return None
-    try:
-        response = http.get(
-            cxs_url, headers={"Accept": "application/json"},
-            cache=False, retry_transport=False, blocks_host=False, timeout=VERIFY_TIMEOUT,
-        )
-    except (Blocked, RequestStopped, httpx.HTTPError):
-        return None
-    except Exception:
+    response = _read_page(cxs_url, http, robots_cache, robots_lock, workday=True)
+    if response is None:
         return None
     if response.status_code in (404, 410):
         return VerifiedPosting(url=url, closed=True)
@@ -400,7 +437,7 @@ def verify_postings(
     if http is None:
         return 0
     targets = [(index, url) for index in dict.fromkeys(indexes)
-               if (url := direct_url(groups[index])) is not None]
+               if (url := direct_url(groups[index], http.accepted_terms)) is not None]
     if not targets:
         return 0
     start = window_start(started_at, posted_within_hours)
@@ -411,8 +448,12 @@ def verify_postings(
         index, url = item
         if should_stop is not None and should_stop():
             return index, None
-        return index, verify_one(url, groups[index], http, started_at, start,
-                                 robots_cache=robots_cache, robots_lock=robots_lock)
+        try:
+            return index, verify_one(url, groups[index], http, started_at, start,
+                                     robots_cache=robots_cache, robots_lock=robots_lock)
+        except Exception as exc:  # A malformed optional page must never cost the search its cards.
+            log.warning("Could not verify a direct posting (%s)", type(exc).__name__)
+            return index, None
 
     with ThreadPoolExecutor(max_workers=PARALLEL, thread_name_prefix="verify-postings") as pool:
         results = list(pool.map(check, targets))

@@ -9,6 +9,7 @@
   without asking the site (source_answers.py)
 """
 
+import ipaddress
 import logging
 import random
 import re
@@ -135,6 +136,36 @@ class RequestStopped(Exception):
 
 class SourceTermsDenied(httpx.RequestError):
     """An explicitly restricted destination must not be requested, including on redirect."""
+
+
+def public_web_url(value) -> str:
+    """An ordinary web address supplied by a site, or empty for a private or malformed one."""
+    value = value.strip() if isinstance(value, str) else ""
+    try:
+        p = urlsplit(value)
+        host = (p.hostname or "").lower().rstrip(".")
+        if (
+            p.scheme not in {"https", "http"}
+            or not p.hostname
+            or "." not in p.hostname
+            or p.username is not None
+            or p.password is not None
+            or p.port not in {None, 443 if p.scheme == "https" else 80}
+            or host.endswith((".local", ".localhost", ".internal"))
+            or any(c.isspace() for c in value)
+            or "\\" in value
+        ):
+            return ""
+        try:
+            if not ipaddress.ip_address(host).is_global:
+                return ""
+        except ValueError:
+            # Browsers can interpret shortened/numeric IPv4 forms as local addresses.
+            if all(part.isdecimal() or part.lower().startswith("0x") for part in host.split(".")):
+                return ""
+        return value
+    except ValueError:
+        return ""
 
 
 def terms_denial(url: str, accepted: frozenset[str] = frozenset()) -> str | None:
@@ -296,6 +327,15 @@ class PoliteClient:
         self._replay = replay
         self.replayed_count: dict[str, int] = {}
 
+    def public_host(self, host: str) -> bool:
+        """Check every address before reading a host supplied by an outside search result."""
+        try:
+            answers = self._resolve(host)
+            return bool(answers) and all(ipaddress.ip_address(row[4][0]).is_global
+                                         for row in answers)
+        except (OSError, ValueError, IndexError, TypeError):
+            return False
+
     def close(self) -> None:
         self._client.close()
         if self._record is not None:
@@ -316,7 +356,7 @@ class PoliteClient:
                 **kwargs) -> httpx.Response:
         self._check_stop()
         key = (method, url, repr(sorted((kwargs.get("params") or {}).items())),
-               repr(kwargs.get("json")))
+               repr(kwargs.get("json")), kwargs.get("follow_redirects", True))
         if cache and key in self._cache:
             return self._cache[key]
         host = urlsplit(url).hostname or ""

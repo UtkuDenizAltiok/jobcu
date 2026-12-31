@@ -110,6 +110,14 @@ sitemaps' 28 requests and no page opened before the AI's check.
 
 ## Access and protocol records
 
+**Direct employer posting checks.** A direct vacancy URL supplied by a site or found online
+is checked through `PoliteClient` at its usual host pace. Each redirect (at most three) needs
+a permitted public host, the person's opt-in where applicable and a path allowed by that
+origin's robots.txt. Job boards, click counters, application forms and restricted sites are
+skipped. A redirect of robots.txt must itself lead to a permitted public robots.txt. An
+unavailable check leaves the original listing alone. Mocked redirects cover both a permitted
+change of host and refusals at the first and subsequent addresses.
+
 ### TU Berlin's job exchange (Stellenticket) and Dynex Semiconductor — 2026-11-26
 
 Stellenticket (`stellenticket.tu-berlin.de`) is TU Berlin's job exchange: its own posts (research

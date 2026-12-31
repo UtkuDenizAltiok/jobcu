@@ -1581,7 +1581,8 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
             found_online.append(
                 f"the employer's posting for {posted} of {len(need_posting)} jobs")
     need_verify = [i for i in candidates
-                   if onlinepostings.needs_verification(groups[i], job_pool.jobs[i].scored)]
+                   if onlinepostings.needs_verification(
+                       groups[i], job_pool.jobs[i].scored, accepted_terms(settings))]
     if need_verify and http is not None and not stopped:
         run.update("places", "running",
                    f"Verifying posting dates on {len(need_verify)} direct employer links")
@@ -2259,7 +2260,8 @@ def _assess_late_jobs(
             on_date=lambda idx, when: _record_first_posted_online(job_pool, idx, when),
         )
     late_verify = [i for i in late_candidates
-                   if onlinepostings.needs_verification(groups[i], job_pool.jobs[i].scored)]
+                   if onlinepostings.needs_verification(
+                       groups[i], job_pool.jobs[i].scored, accepted_terms(settings))]
     if late_verify and http is not None:
         onlinepostings.verify_postings(
             groups, late_verify, http, started_at, form.posted_within_hours,

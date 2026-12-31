@@ -4,6 +4,7 @@ import json
 from datetime import UTC, datetime, timedelta
 
 import httpx
+import pytest
 
 from jobcu import onlinepostings
 from jobcu.dedupe import JobGroup
@@ -23,6 +24,10 @@ def make_group(url="https://board.example/job/1", *, link_from_web=None, source=
     return JobGroup([copy], source_kinds={source: kind}, link_from_web=link_from_web)
 
 
+def public_addresses(host):
+    return [(None, None, None, None, ("8.8.8.8", 443))]
+
+
 def make_client(routes: dict[str, tuple[int, str]]):
     def handler(request: httpx.Request) -> httpx.Response:
         target = str(request.url)
@@ -35,6 +40,7 @@ def make_client(routes: dict[str, tuple[int, str]]):
 
     return PoliteClient(
         transport=httpx.MockTransport(handler),
+        resolve=public_addresses,
         min_intervals={},
         sleep=lambda _: None,
     )
@@ -161,3 +167,91 @@ def test_robots_disallow_and_404_dead_link_are_handled_cleanly():
     assert verified == 0
     assert g_disallowed.link_from_web == disallowed
     assert g_dead.link_from_web == ""
+
+
+@pytest.mark.parametrize("destination", [
+    "/private/job/2", "/job/1/apply", "https://www.indeed.com/viewjob?jk=abc",
+    "https://www.adzuna.co.uk/jobs/details/123456", "https://jobs.smartrecruiters.com/Acme/1",
+    "https://127.0.0.1/job/2", "https://internal.example/job/2",
+])
+def test_a_redirect_never_requests_a_disallowed_page_or_a_private_host(destination):
+    seen = []
+    url = "https://careers.example/job/1"
+
+    def resolve(host):
+        answers = public_addresses(host)
+        if host == "internal.example":
+            answers.append((None, None, None, None, ("127.0.0.1", 443)))
+        return answers
+
+    def answer(request):
+        seen.append(str(request.url))
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nDisallow: /private/")
+        return httpx.Response(302, headers={"Location": destination})
+
+    client = PoliteClient(transport=httpx.MockTransport(answer), resolve=resolve,
+                          sleep=lambda _: None)
+    group = make_group(link_from_web=url)
+    try:
+        assert onlinepostings.verify_postings([group], [0], client, NOW, 48) == 0
+    finally:
+        client.close()
+    assert seen == ["https://careers.example/robots.txt", url]
+    assert group.link_from_web == url and len(group.copies) == 1
+
+
+def test_a_move_to_an_allowed_career_site_checks_its_own_rules_first():
+    seen = []
+    url = "https://careers.example/job/1"
+    target = "https://jobs.smartrecruiters.com/Acme/1"
+
+    def answer(request):
+        seen.append(str(request.url))
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nAllow: /")
+        if str(request.url) == url:
+            return httpx.Response(301, headers={"Location": target})
+        return httpx.Response(200, text="<p>Post Date: December 30, 2026</p>")
+
+    client = PoliteClient(transport=httpx.MockTransport(answer), resolve=public_addresses,
+                          accepted_terms=frozenset({"smartrecruiters"}), sleep=lambda _: None)
+    try:
+        group = make_group(link_from_web=url)
+        assert onlinepostings.verify_postings([group], [0], client, NOW, 48) == 1
+    finally:
+        client.close()
+    assert seen == ["https://careers.example/robots.txt", url,
+                    "https://jobs.smartrecruiters.com/robots.txt", target]
+
+
+def test_a_robots_redirect_cannot_send_the_reader_to_an_application_link():
+    seen = []
+
+    def answer(request):
+        seen.append(str(request.url))
+        return httpx.Response(302, headers={"Location": "https://de.talent.com/redirect/1"})
+
+    client = PoliteClient(transport=httpx.MockTransport(answer), resolve=public_addresses,
+                          sleep=lambda _: None)
+    try:
+        group = make_group(link_from_web="https://careers.example/job/1")
+        assert onlinepostings.verify_postings([group], [0], client, NOW, 48) == 0
+    finally:
+        client.close()
+    assert seen == ["https://careers.example/robots.txt"]
+
+
+def test_unexpected_workday_fields_do_not_interrupt_the_other_checks():
+    url = "https://northwind.wd5.myworkdayjobs.com/Ext/job/Role_1"
+    valid = "https://careers.example/job/2"
+    groups = [make_group(link_from_web=page) for page in (url, valid)]
+    client = make_client({
+        onlinepostings.workday_cxs_url(url): (200, '{"jobPostingInfo":{"title":{"foo":"bar"}}}'),
+        valid: (200, "<p>Post Date: December 30, 2026</p>"),
+    })
+    try:
+        assert onlinepostings.verify_postings(groups, [0, 1], client, NOW, 48) == 1
+    finally:
+        client.close()
+    assert len(groups[0].copies) == 1

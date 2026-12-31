@@ -10,7 +10,6 @@ count unchanged) and are not counted.
 
 import dataclasses
 import hashlib
-import ipaddress
 import json
 import logging
 import re
@@ -47,7 +46,7 @@ from jobcu.sources.budget import (
     share_until,
 )
 from jobcu.sources.careers import job_types_from_text
-from jobcu.sources.http import KeyCheck, PoliteClient, RequestStopped
+from jobcu.sources.http import KeyCheck, PoliteClient, RequestStopped, public_web_url
 from jobcu.sources.matching import matches_places
 from jobcu.text import html_to_text
 
@@ -139,35 +138,6 @@ def _clean_title(title: str) -> str:
     return cleaned or title
 
 
-def _url(value) -> str:
-    value = _text(value)
-    try:
-        p = urlsplit(value)
-        host = (p.hostname or "").lower().rstrip(".")
-        if (
-            p.scheme not in {"https", "http"}
-            or not p.hostname
-            or "." not in p.hostname
-            or p.username is not None
-            or p.password is not None
-            or p.port not in {None, 443 if p.scheme == "https" else 80}
-            or host.endswith((".local", ".localhost", ".internal"))
-            or any(c.isspace() for c in value)
-            or "\\" in value
-        ):
-            return ""
-        try:
-            if not ipaddress.ip_address(host).is_global:
-                return ""
-        except ValueError:
-            # Browsers can interpret shortened/numeric IPv4 forms as local addresses.
-            if all(part.isdecimal() or part.lower().startswith("0x") for part in host.split(".")):
-                return ""
-        return value
-    except ValueError:
-        return ""
-
-
 def _direct(url: str, website: str) -> bool:
     parsed = urlsplit(url)
     host = (parsed.hostname or "").lower().rstrip(".")
@@ -204,14 +174,14 @@ def _country_of(job: FoundJob, asked: str) -> str | None:
 
 def to_found_job(item: dict) -> FoundJob | None:
     identity, title = _text(item.get("job_id")), _clean_title(_text(item.get("job_title")))
-    website = _url(item.get("employer_website"))
-    primary = _url(item.get("job_apply_link"))
+    website = public_web_url(item.get("employer_website"))
+    primary = public_web_url(item.get("job_apply_link"))
     options, direct = [], []
     if primary and item.get("job_apply_is_direct") is True and _direct(primary, website):
         direct.append(primary)
     raw_options = item.get("apply_options")
     for option in raw_options if isinstance(raw_options, list) else []:
-        if not isinstance(option, dict) or not (url := _url(option.get("apply_link"))):
+        if not isinstance(option, dict) or not (url := public_web_url(option.get("apply_link"))):
             continue
         options.append(
             {"source": "JSearch · " + (_text(option.get("publisher")) or "Job site"), "url": url}
