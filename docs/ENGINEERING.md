@@ -232,7 +232,10 @@ cover that continuation, while usage is cumulative.
   job's title or country supplies no deadline, age or replacement ad. The final scoring pass
   checks late employer titles for leadership roles, carries over a journey to the same workplace
   and checks a changed workplace again. `jobidentity.py` remembers canonical vacancy URLs across
-  searches. A job site's older copy alone still proves a job old:
+  searches. Numbered employer vacancies get those keys when first saved, so a later copy
+  with a reworded title can still match. Differences in tracking on a verified page do not
+  count as different requisitions. Real requisition IDs still take precedence over a shared URL.
+  A job site's older copy alone still proves a job old:
   sites list ads late and date them again. Saved results follow the same rules when opened.
   Modification timestamps and sitemap lastmod do not establish an original posting date.
   A date given only as a day is the whole day where it was written. A country's job service
