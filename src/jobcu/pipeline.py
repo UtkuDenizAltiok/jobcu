@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from datetime import datetime, timedelta
 
-from jobcu import applications, jobstore, travel, wordyield
+from jobcu import applications, jobplace, jobstore, travel, wordyield
 from jobcu import places as place_list
 from jobcu.countries import COUNTRIES
 from jobcu.dedupe import (
@@ -34,6 +34,7 @@ from jobcu.scoring import (
     PARTS,
     ROLE_REVIEW_NOTE,
     SPONSORSHIP_NOTE,
+    evidence_priority,
     person_levels,
 )
 from jobcu.sources import all_sources
@@ -898,6 +899,14 @@ def build_card(
                       f"this job is in, nor does its text, so {conditions} couldn't be checked"),
             "status": "unclear", "source": None, "detail": None, "whole_sentence": True,
         })
+        if (location_pending and not travel.workplace_conflict(group)
+                and not travel.found_places(group)):
+            if group.place_from_web == []:
+                checks[-1]["label"] += ". The online check couldn't confirm a town"
+            elif scored and evidence_priority(scored) < jobplace.MIN_SCORE:
+                checks[-1]["label"] += (
+                    f". Jobcu saves online town checks for jobs with a fit of at least "
+                    f"{jobplace.MIN_SCORE} before deductions")
     if location_pending:
         checks.extend({"label": text, "status": "unclear", "source": None}
                       for text in _unchecked_place_notes(plan))

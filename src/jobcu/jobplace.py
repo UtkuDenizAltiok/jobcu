@@ -21,7 +21,7 @@ from urllib.parse import unquote, urlsplit
 
 from pydantic import BaseModel, PrivateAttr
 
-from jobcu import livepostings, requirements
+from jobcu import livepostings, requirements, workplace_memory
 from jobcu import places as place_list
 from jobcu.ai.base import (
     ONE_ANSWER_PROBLEMS,
@@ -63,7 +63,7 @@ from jobcu.travel import distance, job_country, job_point, several_workplaces, w
 
 log = logging.getLogger(__name__)
 
-# Only jobs that could make the list are worth looking up, for their town or their full ad.
+# Only the online lookup needs this score. Free evidence is used for every job.
 MIN_SCORE = 50
 # Jobs per request: few enough for the model to look each one up properly.
 BATCH_SIZE = 5
@@ -182,6 +182,7 @@ class OnlineJob(BaseModel):
     _sponsorship_confirmed: bool = PrivateAttr(default=False)
     _grounded_posting_url: str = PrivateAttr(default="")
     _other_workplace: str | None = PrivateAttr(default=None)
+    _sourced_towns: list[str] = PrivateAttr(default_factory=list)
     role_and_skills: int | None = None
     role_words: str = ""
 
@@ -361,6 +362,9 @@ def find_online(client: AIClient, groups: list[JobGroup], indexes: list[int],
                     continue
                 answer = answers.get(f"J{index}")
                 _keep_answer(groups[index], index, answer, looked_up)
+                if (answer and answer._sourced_towns
+                        and groups[index].place_from_web == answer._sourced_towns):
+                    workplace_memory.remember(groups[index], answer._sourced_towns)
                 if on_evidence is not None:
                     on_evidence(index, {
                         "answer": answer.model_dump() if answer else None,
@@ -517,6 +521,16 @@ def _look_up(client: AIClient, lines: list[str], jobs: int,
         group = groups_by_id.get(job.id) if groups_by_id else None
         if group and (reply.sources or getattr(reply, "search_results", None)):
             job._other_workplace = _other_workplace(group, job, own_notes)
+            # Cross-search reuse needs a source for this particular vacancy and the
+            # workplace in its own paragraph, independently of any address in that text.
+            if (job.found and job.country.strip().upper() == job_country(group)
+                    and (jobs == 1 and reply.sources or any(
+                        s.url and s.url.split("?")[0] in own_notes for s in reply.sources))):
+                towns = _real_towns(group, job.towns)
+                text = " " + normalise(re.sub(r"https?://\S+", " ", own_notes)) + " "
+                if (len(towns) == len(job.towns)
+                        and all(f" {normalise(name)} " in text for name in towns)):
+                    job._sourced_towns = towns
         url = job.posting_url.strip()
         if (job.found and group is not None and url
                 and livepostings.wants_posting_url(group)
