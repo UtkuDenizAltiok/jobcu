@@ -2115,8 +2115,12 @@ def test_a_job_shown_a_week_before_and_posted_again_is_assessed_again_and_labell
     with db.connect() as conn:
         (stored,) = conn.execute("SELECT card_json FROM job_cards WHERE job_id = ?",
                                  (kept["job_id"],)).fetchone()
+        # A low score needs a matching breakdown or the saved total will be repaired.
+        previous = json.loads(stored)
+        previous.update(score=50, limits=[{"at": 50, "why": "Required experience"}],
+                        deductions=[])
         conn.execute("UPDATE job_cards SET card_json = ? WHERE job_id = ?",
-                     (json.dumps({**json.loads(stored), "score": 50}), kept["job_id"]))
+                     (json.dumps(previous), kept["job_id"]))
     manager.start(SearchForm(location_text="Germany"))
     assert wait_until_done(manager)["result"]["jobs"]["cards"] == []
 

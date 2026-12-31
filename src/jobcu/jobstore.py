@@ -389,21 +389,30 @@ def latest_results() -> tuple[int, str] | None:
 
 
 def saved_cards(job_ids: list[int]) -> dict[int, dict]:
-    """The best-scored saved card of each job, or of a job linked to it as the same vacancy."""
+    """Keep the latest assessment together. Never take the highest historical score."""
+    from jobcu import assessments
+
     if not job_ids:
         return {}
     with db.connect() as conn:
         linked = aliases(conn)
         family = family_ids(job_ids, linked)
-        found = [(row[0], json.loads(row[1])) for row in rows(
-            conn, "SELECT job_id, card_json FROM job_cards WHERE job_id IN ({})", family)]
-    best: dict[int, dict] = {}
-    for job_id, card in found:
-        root = linked.get(job_id, job_id)
-        if root not in best or (card.get("score") or 0) > (best[root].get("score") or 0):
-            best[root] = card
-    return {job_id: best[root] for job_id in job_ids
-            if (root := linked.get(job_id, job_id)) in best}
+        # Cards in the same save can have slightly different timestamps. A later
+        # search may use new documents and conditions, so never vote across searches.
+        records = list(rows(conn, """
+            SELECT c.job_id, c.card_json,
+                   COALESCE((SELECT MAX(s.id) FROM searches s
+                             WHERE julianday(s.started_at) <= julianday(c.updated_at)), 0)
+            FROM job_cards c WHERE c.job_id IN ({})
+        """, family))
+    grouped = defaultdict(lambda: defaultdict(list))
+    for job_id, body, search_id in records:
+        grouped[linked.get(job_id, job_id)][search_id].append(json.loads(body))
+    current = {}
+    for root, searches in grouped.items():
+        copies = searches[max(searches)]
+        current[root] = assessments.combine(copies, root)[1]
+    return {i: current[root] for i in job_ids if (root := linked.get(i, i)) in current}
 
 
 def save_cards(cards: list[dict]) -> None:
@@ -431,25 +440,11 @@ def marked_cards(kind: str) -> list[dict]:
         return []
     with db.connect() as conn:
         linked = aliases(conn)
-        rows = conn.execute(
-            f"SELECT c.card_json, s.saved, s.applied, s.dismissed FROM job_states s "
-            f"JOIN job_cards c ON c.job_id = s.job_id WHERE s.{kind} = 1 "
-            "ORDER BY s.updated_at DESC"
-        ).fetchall()
-        stored_cards = {row[0]: row[1] for row in conn.execute(
-            "SELECT job_id, card_json FROM job_cards WHERE job_id IN ("
-            "SELECT canonical_id FROM job_aliases)")}
-    cards = []
-    seen = set()
-    for row in rows:
-        card = json.loads(row[0])
-        root = linked.get(card["job_id"], card["job_id"])
-        if root in seen:
-            continue
-        seen.add(root)
-        card = json.loads(stored_cards[root]) if root in stored_cards else card
-        card["job_id"] = root
-        cards.append(card)
+        ordered = [linked.get(row[0], row[0]) for row in conn.execute(
+            f"SELECT job_id FROM job_states WHERE {kind} = 1 ORDER BY updated_at DESC")]
+    roots = list(dict.fromkeys(ordered))
+    saved = saved_cards(roots)
+    cards = [saved[root] for root in roots if root in saved]
     combined = states([c["job_id"] for c in cards])
     for card in cards:
         card["state"] = dataclasses.asdict(combined.get(card["job_id"], JobState()))
