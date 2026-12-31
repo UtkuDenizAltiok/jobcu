@@ -346,7 +346,13 @@ cover that continuation, while usage is cumulative.
   scoring run immediately during the retry wait and fold late-recovered jobs into the final
   results. While a retry is pending, the preliminary view keeps each unsaved card
   separate. The zero ID marks it as read-only and cannot establish a shared identity.
-  Confirmed aliases of saved jobs share one card. Opening or reporting a link on that card
+  Confirmed aliases of saved jobs share one card. In preview, results, history and marked
+  lists, `assessments.py` checks all five parts, limits and deductions before resolving
+  different scores. It prefers a checked location, complete scoring evidence and the full
+  ad, then agreement and the original record. It keeps one set of reasons and all available
+  links. Conflicting countries, mandatory limits or deductions block a combined score.
+  The original snapshots remain intact. Display and repair require no AI request.
+  Opening or reporting a link on that card
   requires its exact URL on a saved copy in the same confirmed group. Otherwise,
   for a person who uses FreeHire, FreeHire's copy of the same vacancy (one request: the title in
   the job's country; the same address, or the same employer and title; only a copy read from
@@ -808,7 +814,7 @@ CLAUDE.md imports it), LICENSE and Python/tool configuration.
 | Places/criteria | `countries.py`, `location.py`, `reference_places.py`, `reference_sources.py`, `reference_tables.py`, `places.py`, `placenames.py`, `travel.py`; supported geography, query interpretation, finite reference-city evidence, exact table calculations and measurements. |
 | Discovery | `keywords.py`, `wordyield.py`, `employers.py`; multilingual words, what each brought in each search (`search_word_yield`) and words replaced when they found nothing in three searches (`search_words_learned`), employers the person's AI finds every few weeks (a country's short answer, under `employers.SHORT_ANSWER` names, is asked once more for employers not yet named; also those whose careers page lists jobs as plain links: `listpages.recognise` finds the links' shape, kept when a job page carries job data), and employers' career sites learned from the links of each search's jobs. |
 | Evidence/matching | `text.py`, `jobposting.py`, `jobpage.py` (job pages without job data, read as text), `dedupe.py`, `filters.py`, `freshness.py`, `listmemory.py`, `relevance.py`, `jobplace.py`, `workplace_memory.py`, `requirements.py`, `recheck.py`, `scoring.py`; text extraction, filtering, dates (also from a job's first sight on its employer's list), research, grounded requirements, saved-ad recovery and fit. |
-| Results/evaluation | `applications.py`, `applylink.py`, `employerpostings.py`, `livepostings.py`, `onlinepostings.py`, `vacancy_evidence.py`, `jobidentity.py`, `jobstore.py`, `quality.py`, `quality_api.py`; application routes, apply links found on a click, employers' own postings of board-only jobs, polite direct-employer posting verification, verified original facts, remembered jobs, saved results and independent score checks. |
+| Results/evaluation | `applications.py`, `applylink.py`, `employerpostings.py`, `livepostings.py`, `onlinepostings.py`, `vacancy_evidence.py`, `jobidentity.py`, `jobstore.py`, `assessments.py`, `quality.py`, `quality_api.py`; application routes, apply links found on a click, employers' own postings of board-only jobs, polite direct-employer posting verification, verified original facts, remembered jobs, saved results and independent score checks. |
 | Private comparison capture | `review_capture.py`; explicitly armed one-run document/candidate/request/response evidence outside Git, without searches, timers or paid replay. `source_answers.py` keeps the job sites' answers for a twin search and gives them to it. |
 | `ai/` | `client.py` is the sole AI entry point; provider adapters, schemas, errors and token/web usage. `chatgpt_account.py` keeps the ChatGPT sign-in and `chatgpt_adapter.py` uses the person's ChatGPT plan; `claude_code.py` finds, checks and runs the person's own Claude Code and `claude_plan_adapter.py` uses their Claude plan through it; `antigravity_cli.py` finds, checks and runs the person's own Antigravity CLI (`agy`) and `gemini_plan_adapter.py` uses their Gemini plan through it. |
 | `sources/` | Isolated adapters and the registry. `base.py` defines `JobSource`; `http.py` applies polite requests/robots; `budget.py` tracks limits; `matching.py` matches lists; `careers.py` uses the directory; `careerlinks.py` recognizes career hosts. See [SOURCES](SOURCES.md). |

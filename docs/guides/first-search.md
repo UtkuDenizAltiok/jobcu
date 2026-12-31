@@ -303,9 +303,11 @@ workplace itself is known, the job is scored, so you can see which ones are wort
 yourself; a job without a known workplace is not scored from a guessed place. Research and travel checks can still
 use their normal service allowances, so this rule is not a provider spending cap.
 
-Confirmed duplicate copies share one card, assessment and set of marks. If historical copies
-were assessed separately and disagree, Jobcu says that a new assessment is needed; it does not
-pick the highest old score. Original saved assessments remain in the local history. A matched
+Confirmed copies share one card, assessment and set of marks. Jobcu checks the arithmetic
+and prefers a complete assessment from the full ad. When equally complete copies differ, it
+uses the assessment supported by more copies, then the original listing to break a tie.
+An unresolved conflict about requirements or country stays visible without a single score.
+Original assessments remain in the local history. A matched
 older copy or remembered earlier showing can rule out a repost despite a new board date. A job
 Jobcu showed you a week or more ago that is really posted again is checked and scored again with
 today's ad and appears with a "Reposted" label, unless you applied or marked it Not interested.

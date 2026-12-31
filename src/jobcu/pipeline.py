@@ -2,7 +2,6 @@
 scoring and the result cards. search.py runs these steps and reports progress."""
 
 import dataclasses
-import json
 import logging
 import math
 import re
@@ -13,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from datetime import datetime, timedelta
 
-from jobcu import applications, jobplace, jobstore, travel, wordyield
+from jobcu import applications, assessments, jobplace, jobstore, travel, wordyield
 from jobcu import places as place_list
 from jobcu.countries import COUNTRIES
 from jobcu.dedupe import (
@@ -553,7 +552,8 @@ def history_view(snapshot: dict) -> None:
     start = window_start(started, hours) if started and hours else None
     groups = {}
     for section in sections:
-        for card in jobs[section]:
+        for pos, card in enumerate(jobs[section]):
+            card = jobs[section][pos] = assessments.checked(card)
             root = canonical[card["job_id"]]
             # New cards have no saved ID until the last site answers. Their shared
             # placeholder (0) says nothing about whether they are the same vacancy.
@@ -595,31 +595,13 @@ def history_view(snapshot: dict) -> None:
         if all(too_old(card) for _, card in entries):
             older += 1
             continue
-        section, original = min(entries, key=lambda pair: (
-            applications.opaque((pair[1].get("main_link") or {}).get("url")),
-            pair[1].get("summary_only", True), pair[1]["job_id"] != root))
-        card = {**original, "job_id": root}
+        # Keep one coherent score from a usable, dated copy. An old score must not
+        # displace the current posting just because its application route is clearer.
+        fresh = [(section, c) for section, c in entries if not too_old(c)]
+        position, card = assessments.combine([c for _, c in fresh], root)
+        section = fresh[position][0]
         if started and first and first < started:
             card["is_new"] = False
-        if len(entries) > 1:
-            links = []
-            main = card.get("main_link") or {}
-            urls = {main.get("url")}
-            for _, copy in entries:
-                for link in [copy.get("main_link") or {}, *copy.get("also_on", [])]:
-                    if link.get("url") and link["url"] not in urls:
-                        urls.add(link["url"])
-                        links.append(link)
-            card["also_on"] = links
-            assessments = {json.dumps([c.get("score"), c.get("parts"), c.get("limits")],
-                                      sort_keys=True) for _, c in entries}
-            if len(assessments) > 1:
-                note = ("These copies were assessed separately. A new assessment is needed "
-                        "for one consistent match score.")
-                card.update(score=None, parts=None, limits=[], deductions=[], reasons=[],
-                            score_notes=[*card.get("score_notes", []), note],
-                            score_checks=[*card.get("score_checks", []),
-                                          {"text": note, "status": "unclear"}])
         jobs[section].append(card)
     counts = jobs.setdefault("counts", {})
     visible = [c for section in sections for c in jobs[section]]
@@ -637,6 +619,8 @@ def history_view(snapshot: dict) -> None:
         counts["left_out"] = [{"reason": reason, "count": count}
                               for reason, count in left_out.items() if count]
     if combined:
+        counts["not_scored"] = sum(c.get("score") is None and not c.get("location_pending")
+                                   for c in visible)
         counts["historical_copies_combined"] = (
             counts.get("historical_copies_combined", 0) + combined)
 
@@ -972,6 +956,10 @@ def build_card(
         # Others posting this title in this town the same day (same_vacancy_posters).
         "same_vacancy_posters": list(same_vacancy_posters or []),
         "summary_only": not best.description_is_complete,
+        "assessed_employer_ad": bool(scored and best.description_is_complete
+                                     and group.source_kinds.get(best.source) == "employer"
+                                     and scored.get("evidence", {}).get("requirements_complete")
+                                     and best.source != "employer_page"),
         "salary": best.salary_text or main.salary_text,
         "location_checks": checks,
     }

@@ -22,6 +22,7 @@ from typing import Literal
 
 from jobcu import (
     applications,
+    assessments,
     db,
     dedupe,
     documents,
@@ -1784,15 +1785,6 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
     job_ids, new_flags = jobstore.remember([groups[i] for i in shown], run.id)
     id_of = dict(zip(shown, job_ids, strict=True))
     new_of = dict(zip(shown, new_flags, strict=True))
-    # The job memory can take two jobs the duplicate rules kept apart for one (an agency's two
-    # summaries with the same title and town, search 10): one card, the better-scored, rather
-    # than two cards sharing Save and Applied.
-    best_of: dict[int, int] = {}
-    for index in shown:
-        kept = best_of.get(id_of[index])
-        if kept is None or _score(job_pool.jobs[index]) > _score(job_pool.jobs[kept]):
-            best_of[id_of[index]] = index
-    shown = [index for index in shown if best_of[id_of[index]] == index]
     same_posting = livepostings.same_postings(groups, shown,
                                               lambda index: _score(job_pool.jobs[index]))
     elsewhere = dedupe.same_ad_elsewhere(groups, shown)
@@ -1830,7 +1822,7 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
             same_vacancy_posters=posters.get(index),
         )
 
-    cards = [card(i) for i in shown]
+    shown, cards = assessments.combine_current(shown, [card(i) for i in shown])
     # Reposted cards kept by a search before reposts were assessed again (an interrupted pool);
     # a mark made since can still hide them.
     marks = jobstore.states([c["job_id"] for c in job_pool.reposted_cards])
@@ -1882,8 +1874,8 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
             "left_out": [{"reason": reasons[k], "count": v} for k, v in left_out.items() if v],
             "unrelated": len(unrelated),
             "unrelated_titles": sorted({groups[i].main.title for i in unrelated})[:200],
-            "not_scored": sum(1 for i in candidates if i not in location_pending
-                              and job_pool.jobs[i].scored is None),
+            "not_scored": sum(c.get("score") is None and not c.get("location_pending")
+                              for c in cards),
             "location_unchecked": sum(bool(c.get("location_pending")) for c in cards),
             "shown": len(cards),
         },
@@ -1943,15 +1935,6 @@ def _publish_preliminary_results(
     known_ids = jobstore.find_job_ids([groups[i] for i in shown])
     id_of = {index: (job_id or 0) for index, job_id in zip(shown, known_ids, strict=True)}
     new_of = {index: (job_id is None) for index, job_id in zip(shown, known_ids, strict=True)}
-    best_of: dict[int, int] = {}
-    for index in shown:
-        job_id = id_of[index]
-        if not job_id:
-            continue
-        kept = best_of.get(job_id)
-        if kept is None or _score(job_pool.jobs[index]) > _score(job_pool.jobs[kept]):
-            best_of[job_id] = index
-    shown = [index for index in shown if not id_of[index] or best_of[id_of[index]] == index]
     same_posting = livepostings.same_postings(groups, shown,
                                               lambda index: _score(job_pool.jobs[index]))
     elsewhere = dedupe.same_ad_elsewhere(groups, shown)
@@ -1991,7 +1974,7 @@ def _publish_preliminary_results(
             same_vacancy_posters=posters.get(index),
         )
 
-    cards = [card(i) for i in shown]
+    shown, cards = assessments.combine_current(shown, [card(i) for i in shown])
     ruled_out_cards = [
         pipeline.build_card(
             groups[index], job_id=0, is_new=False, state=None, scored=None, plan=plan,
@@ -2023,8 +2006,8 @@ def _publish_preliminary_results(
             "left_out": [{"reason": reasons[k], "count": v} for k, v in left_out.items() if v],
             "unrelated": len(unrelated),
             "unrelated_titles": sorted({groups[i].main.title for i in unrelated})[:200],
-            "not_scored": sum(1 for i in candidates if i not in location_pending
-                              and job_pool.jobs[i].scored is None),
+            "not_scored": sum(c.get("score") is None and not c.get("location_pending")
+                              for c in cards),
             "location_unchecked": sum(bool(c.get("location_pending")) for c in cards),
             "shown": len(cards),
         },
