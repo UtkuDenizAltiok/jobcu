@@ -557,3 +557,16 @@ def test_partial_or_conflicting_date_quotes_do_not_establish_an_age(day, quote, 
 
     now = datetime(2026, 10, 12, 16, tzinfo=UTC)
     assert livepostings.parse_online_date(day, quote, notes, now) is None
+
+
+def test_a_freehire_forwarding_link_still_needs_an_employer_posting():
+    from jobcu import onlinepostings
+
+    url = "https://freehire.me/api/v1/go/fictional-vacancy?src=api"
+    job = group(0, url)
+    assert livepostings.needs_posting(job, {"score": 77})
+    assert livepostings.wants_posting_url(job)
+    assert not onlinepostings.can_read_directly(url)
+    assert not livepostings.needs_posting(group(0, url, CAREERS.format(0)), {"score": 77})
+    job.link_from_web = CAREERS.format(0)
+    assert not livepostings.needs_posting(job, {"score": 77})

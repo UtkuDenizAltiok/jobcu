@@ -110,6 +110,13 @@ sitemaps' 28 requests and no page opened before the AI's check.
 
 ## Access and protocol records
 
+**Syndicated ads and forwarding links.** JSearch can return just the employer's introduction,
+immediately followed by a reference to the original posting on another board. A reference
+without a requirements section leaves the ad incomplete. A short introduction without an
+ellipsis still needs no paid detail call. FreeHire links on `freehire.me` count as job-site
+links when looking for the employer's own posting. Jobcu never follows those redirects
+automatically. A confirmed employer address supplied alongside one still wins.
+
 **Interrupted employer lists.** A failure or refusal on a later page no longer discards
 listings already returned by that employer or marks a working list as gone. Mocked later-page
 errors, a spent request allowance and a refusal followed by an allowed retry all retained
