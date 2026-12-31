@@ -395,6 +395,7 @@ def _keep_answer(group, index: int, answer: OnlineJob | None, looked_up: LookedU
     if found:
         looked_up.requirements[index] = Requirements(
             answer.languages_asked, answer.years_required, blockers={
+                "years_words": answer.years_words if answer.years_required is not None else "",
                 "doctorate": answer.doctorate,
                 "citizenship_or_clearance": answer.citizenship_or_clearance,
                 "citizenship_or_clearance_words": answer.citizenship_or_clearance_words,

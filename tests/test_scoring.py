@@ -1091,3 +1091,41 @@ def test_the_final_score_uses_the_employer_title_even_when_it_arrives_last(title
     assert summary["score"] > 80
     assert final["score"] == (50 if leading else summary["score"])
     assert scoring.with_location_confidence(final, person, PLAN, group) == final
+
+
+@pytest.mark.parametrize(("words", "right", "wrong"), [
+    ("3–5 years of product development", 3, 5),
+    ("at least five years", 5, 3),
+    ("mindestens drei Jahre Erfahrung", 3, 8),
+    ("0 to 2 years of experience", 0, 2),
+    ("mehrjährige Berufserfahrung", 3, 7),
+    ("extensive design experience", 5, 10),
+    ("1.5 years of experience", 1.5, 5),
+    ("18 months of experience", 1.5, 18),
+    ("5+ years of ISO 9001 work", 5, 9),
+    ("4 or more years", 4, 7),
+    ("3 à 5 ans d’expérience", 3, 5),
+    ("2 tot 4 jaar ervaring", 2, 4),
+])
+def test_the_minimum_must_agree_with_the_experience_quote(words, right, wrong):
+    assert scoring.years_grounded(right, words, words)
+    assert not scoring.years_grounded(wrong, words, words)
+
+
+@pytest.mark.parametrize("words", ["years of experience", "knowledge of ISO 9001", "C1 German"])
+def test_a_bare_unit_or_unrelated_number_cannot_be_a_minimum(words):
+    assert not scoring.years_grounded(3, words, words)
+
+
+def test_online_experience_keeps_its_own_words_and_explains_an_estimate():
+    first = finish(JobScore.model_validate(score_json(
+        "J0", role=39, years_required=8, years_words="8 years")),
+        PROFILE, ad_text="8 years", complete=False)
+    again = scoring.with_ad_read_online(first, PROFILE, [], 3, years_words="several years")
+    assert again["evidence"]["years_words"] == "several years"
+    assert again["score"] == 80
+    why = again["limits"][0]["why"]
+    assert "several years" in why and "estimates 3 years" in why
+    assert "Asks for 3+" not in why
+    removed = scoring.with_ad_read_online(again, PROFILE, [], None)
+    assert not removed["evidence"]["years_words"] and not removed["limits"]
