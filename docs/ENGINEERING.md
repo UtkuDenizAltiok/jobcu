@@ -214,9 +214,13 @@ cover that continuation, while usage is cumulative.
   site's own vacancy number, or the shared untranslated ad), and the search keeps the version
   the person reads best (`pipeline.prefer_language_versions`).
 - Original publication/closing dates and job memory distinguish fresh jobs from reposts. A job an
-  earlier search showed with its score and a checked place is left out ("Shown in an earlier
-  search already"), whatever its date: a date later than that showing is the same job dated
-  again, and daily searches started at different times share part of their windows. A job listed
+  previous search already assessed skips repeat scoring. At display time `overlap.py` combines
+  results of matching searches by the saved posting dates, including genuine reposts. Newer
+  decisions take precedence over earlier ones. Dismissals, closures, excluded routes, verified
+  dates and location checks still apply. The view never writes carried cards to history or
+  extends a posting window by the time it was last displayed. A later employer publication
+  that is newer than the last assessment across all dated copies can qualify immediately,
+  even with a low previous score. A job listed
   only while its place was still being checked, or without a score, is judged again when it
   comes back (`jobstore.first_assessed`), so an unfinished check never hides a job for good. "Posted within" is strict: an ad dated before the window is
   too old, also from sites that list ads days late (they look further back only to find
@@ -794,7 +798,7 @@ CLAUDE.md imports it), LICENSE and Python/tool configuration.
 | Local persistence | `paths.py` locates private data; `keystore.py` stores masked keys; `settings.py`/`settings_api.py` handle settings; `chatgpt_api.py` signs in with ChatGPT for plan usage and receives OpenAI's return; `claude_api.py` checks the person's own Claude Code for the Claude plan; `gemini_plan_api.py` checks the person's own Antigravity CLI for the Gemini plan; `db.py` owns SQLite migrations; `logs.py` masks keys in private logs; `reset.py` owns deliberate deletion and competing-write protection; `helpcopy.py` makes the copy for help a person can send in one click (database with every score's evidence, settings, documents, log, their optional note and `about.txt`; never keys or sign-ins). |
 | Documents/profile | `documents.py`, `documents_api.py`, `profile.py`; uploads, text and cached structured profiles. |
 | Search preparation | `preparation.py`; bounded private reuse of exact-input location readings, search-word groups and verified reference-city facts, excluding other research, scores and journeys. |
-| Search coordination | `search.py`, `search_api.py`, `pipeline.py`, `pool.py`, `selfaudit.py`; progress, collection, decisions, cards, condition reapplication and local post-search anomaly checks. |
+| Search coordination | `search.py`, `search_api.py`, `overlap.py`, `pipeline.py`, `pool.py`, `selfaudit.py`; progress, collection, decisions, cards, condition reapplication and local post-search anomaly checks. |
 | Places/criteria | `countries.py`, `location.py`, `reference_places.py`, `reference_sources.py`, `reference_tables.py`, `places.py`, `placenames.py`, `travel.py`; supported geography, query interpretation, finite reference-city evidence, exact table calculations and measurements. |
 | Discovery | `keywords.py`, `wordyield.py`, `employers.py`; multilingual words, what each brought in each search (`search_word_yield`) and words replaced when they found nothing in three searches (`search_words_learned`), employers the person's AI finds every few weeks (a country's short answer, under `employers.SHORT_ANSWER` names, is asked once more for employers not yet named; also those whose careers page lists jobs as plain links: `listpages.recognise` finds the links' shape, kept when a job page carries job data), and employers' career sites learned from the links of each search's jobs. |
 | Evidence/matching | `text.py`, `jobposting.py`, `jobpage.py` (job pages without job data, read as text), `dedupe.py`, `filters.py`, `freshness.py`, `listmemory.py`, `relevance.py`, `jobplace.py`, `requirements.py`, `recheck.py`, `scoring.py`; text extraction, filtering, dates (also from a job's first sight on its employer's list), research, grounded requirements, saved-ad recovery and fit. |

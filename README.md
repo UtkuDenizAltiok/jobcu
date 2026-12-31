@@ -22,7 +22,7 @@ your CV and cover letter, with the reasons. You decide where to apply: Jobcu nev
   requirements, place and wishes each get points and plain reasons, and Jobcu says when a
   requirement couldn't be confirmed or a gap limits the score.
 - **Keeps the list clean.** One card for a job that ten sites list, only ads from the window you
-  chose (the last 24 hours, for example), nothing you have seen before, and the employer's own
+  chose (the last 24 hours, for example), previous matches marked **Seen before**, and the employer's own
   link where it can find one.
 - **Keeps your data at home.** Your documents, keys and results stay on your computer. There is
   no Jobcu account and no tracking.
@@ -82,8 +82,8 @@ Each search shows these steps as it works, and keeps everything it found if you 
    you can keep using your computer.
 
 5. **Read your matches,** best first. **Open job** takes you to the ad; **Save** keeps a job,
-   **Applied** records your application and **Not interested** hides it. Search again tomorrow:
-   Jobcu shows only jobs you haven't seen.
+   **Applied** records your application and **Not interested** hides it. Jobs still inside your next search window
+   stay visible with a **Seen before** label.
 
 ## Write what you want in your own words
 

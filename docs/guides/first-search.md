@@ -6,7 +6,7 @@ You choose which jobs to read and apply for. Jobcu does not send applications fo
 **In short:** set up your AI once, add your CV and cover letter, write where you want to work,
 choose how recent the ads should be and which job types you want, and click **Find matching
 jobs**. Then read the matches, best first: each one shows its score, the reasons, and links to
-apply. Search again on another day and Jobcu shows only jobs you haven't seen. The sections below
+apply. Earlier jobs still in your posting window stay visible. The sections below
 explain each step.
 
 This guide starts after you have [opened Jobcu](install-and-start.md#start-jobcu).
@@ -306,6 +306,8 @@ pick the highest old score. Original saved assessments remain in the local histo
 older copy or remembered earlier showing can rule out a repost despite a new board date. A job
 Jobcu showed you a week or more ago that is really posted again is checked and scored again with
 today's ad and appears with a "Reposted" label, unless you applied or marked it Not interested.
+When the employer confirms a later publication and every dated copy is newer than your previous
+assessment, Jobcu can check it again immediately.
 
 If the ad and its feed name different workplaces, Jobcu keeps the conflict visible and does
 not score or measure a journey from a guessed town. Correct workplace evidence is needed.
@@ -572,6 +574,12 @@ new results. You only need to replace documents or change settings when somethin
 window. Pick one to see its results again as it finished; your marks (saved, applied, hidden) show
 as they are now. Changing conditions and retrying checks work on your latest search only. Jobcu
 keeps the results of your last 90 searches.
+
+When your profile and search conditions stay the same, **Seen before** marks an earlier
+job or repost whose date still fits the new window. It appears once, with its score and your
+current marks, even if the site no longer returned it. Jobcu checks the original saved date.
+A day that overlaps the cutoff is marked **Posting time unknown**. An undated job cannot
+carry forward. Earlier jobs with an unresolved workplace still wait for location evidence.
 
 **Settings → Review results** is optional (formerly the **Score check** tab). It keeps a sample
 for you to rate as a good, okay or poor fit before showing Jobcu's score. This helps compare its judgement with

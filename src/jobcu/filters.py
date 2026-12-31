@@ -26,7 +26,7 @@ from datetime import datetime, timedelta
 
 from jobcu import applications, travel, vacancy_evidence
 from jobcu.dedupe import JobGroup
-from jobcu.freshness import freshness, window_start
+from jobcu.freshness import earliest_possible, freshness, window_start
 from jobcu.jobstore import JobState
 from jobcu.location import fits
 from jobcu.placenames import names_an_office
@@ -100,6 +100,19 @@ def apply_rules(
     return outcome
 
 
+def employer_reposted(group: JobGroup, recent: datetime | None, now: datetime) -> bool:
+    """A later employer publication can establish a new posting even a day after a search.
+    The oldest dated copy must also be newer. Board refreshes and partial days cannot prove it.
+    """
+    if recent is None:
+        return False
+    first = earliest_possible(group.posted_at, group.date_precision)
+    return bool(first and recent < first <= now and any(
+        group.source_kinds.get(copy.source) == "employer"
+        and (when := earliest_possible(copy.posted_at, copy.date_precision)) is not None
+        and recent < when <= now for copy in group.copies))
+
+
 def _reason(group, state, start, wanted_types, exclude_remote, countries, conditions,
             now, shown=None, reported=None, *, last_shown=None) -> str | None:
     if state is not None and state.dismissed:
@@ -117,6 +130,8 @@ def _reason(group, state, start, wanted_types, exclude_remote, countries, condit
     # Shown again inside this window (including a repost already shown by yesterday's search):
     # it isn't new to the person, whatever its date or original first-seen date says.
     recent = last_shown if last_shown is not None else shown
+    if shown is not None and employer_reposted(group, recent, now):
+        return "repost"
     if recent is not None and start <= recent < now:
         return "shown_before"
     # Shown in an earlier search before the window began: the job existed then, whatever date

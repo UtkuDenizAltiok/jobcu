@@ -58,6 +58,7 @@ from jobcu.documents import DocumentError
 from jobcu.filters import (
     REASONS,
     apply_rules,
+    employer_reposted,
     fails_a_condition,
     fails_named_places,
     first_posted_by_employer,
@@ -1006,7 +1007,8 @@ def _find_and_score(run, settings, client, keys, http, profile, plan, query, che
 # A job Jobcu showed at least a week before and really posted again inside the window: the
 # employer is still looking. It's assessed again with today's ads, places and links, like a new job,
 # and labelled "Reposted", when its earlier assessment was worth a look and the person hasn't
-# applied (the owner, 2026-11-04). Overlaps with recent searches and re-datings stay hidden. Reusing
+# applied. An employer's verified later publication need not wait a week. Ordinary overlaps
+# reuse earlier scores at display time. Reusing
 # the earlier card instead (search 18) kept October's place checks and an Adzuna link ending on
 # CV-Library, and stopped the search on a card older than its fields.
 REPOSTED_AFTER = timedelta(days=7)
@@ -1017,17 +1019,23 @@ def _reposts_to_assess(groups, indexes, remembered, states, shown_at,
                        started_at, *, last_shown_at=None) -> dict[int, str]:
     """The reposted jobs to assess again, each with when Jobcu first showed it."""
     picked: dict[int, int] = {}
+    confirmed = set()
     for index in indexes:
         job_id, shown, state = remembered[index], shown_at[index], states[index]
         recent = (last_shown_at[index] if last_shown_at is not None else shown) or shown
-        if (job_id and shown and recent and started_at - recent >= REPOSTED_AFTER
-                and not (state and state.applied) and job_id not in picked.values()):
+        if employer_reposted(groups[index], recent, started_at):
+            confirmed.add(index)
+        if (job_id and shown and recent
+                and (index in confirmed or started_at - recent >= REPOSTED_AFTER)
+                and not (state and (state.applied or state.dismissed))
+                and job_id not in picked.values()):
             picked[index] = job_id
     saved = jobstore.saved_cards(list(picked.values()))
     return {index: shown_at[index].isoformat() for index, job_id in picked.items()
-            if (earlier := saved.get(job_id)) is not None
-            and (earlier.get("score") or 0) >= REPOSTED_MIN_SCORE
-            and not earlier.get("location_pending")}
+            if index in confirmed or (
+                (earlier := saved.get(job_id)) is not None
+                and (earlier.get("score") or 0) >= REPOSTED_MIN_SCORE
+                and not earlier.get("location_pending"))}
 
 
 def _shown_before_in_found_town(groups, job_pool, indexes, started_at,
@@ -1073,6 +1081,9 @@ def _shown_before_in_found_town(groups, job_pool, indexes, started_at,
             reasons[index] = "dismissed"
         elif first is None or first >= started_at:
             continue  # never shown with a score and a checked place, or shown by this search
+        elif employer_reposted(groups[index], recent, started_at):
+            reasons[index] = "repost"
+            before_window.append(position)
         elif recent is not None and start <= recent < started_at:
             reasons[index] = "shown_before"
         elif first < start:
@@ -1204,6 +1215,9 @@ def _filter_verified_postings(groups, job_pool, indexes, started_at,
             reasons[index] = "dismissed"
         elif first is None or first >= started_at:
             continue
+        elif employer_reposted(groups[index], recent, started_at):
+            reasons[index] = "repost"
+            before_window.append(position)
         elif recent is not None and start <= recent < started_at:
             reasons[index] = "shown_before"
         elif first < start:
@@ -1839,7 +1853,14 @@ def _decide(run, client, keys, http, settings, plan, job_pool, collected, hidden
     reasons = {**REASONS, "remote_text": "Fully remote, according to the ad text",
                "job_type_text": "A job type you didn't tick, according to the ad text"}
     run.set_result("location", plan.model_dump())
+    # The sample of rejected cards is capped for display. Keep every known rejected ID
+    # so an overlapping search cannot restore one that failed the current conditions.
+    excluded = [i for i in ruled_out if i < len(groups)]
+    excluded.extend(i for i, why in seen_again.items() if why != "shown_before")
+    excluded.extend(i for i in candidates if i not in id_of)
+    excluded_ids = jobstore.find_job_ids([groups[i] for i in set(excluded)]) if excluded else []
     jobs_result = {
+        "excluded_job_ids": sorted({i for i in excluded_ids if i}),
         "cards": pipeline.sort_cards([c for c in cards if c["date_known"]
                                       and not c.get("location_pending")]),
         "date_unknown": pipeline.sort_cards([c for c in cards if not c["date_known"]
