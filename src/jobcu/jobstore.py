@@ -343,6 +343,7 @@ def make_room_for_a_new_search(conn: sqlite3.Connection, search_id: int) -> int:
 def finish_search(search_id: int, status: str, result_json: str | None) -> None:
     """Commit the final results and search status together, before reporting completion."""
     with db.connect(write=True) as conn:
+        conn.execute("DELETE FROM search_progress WHERE search_id = ?", (search_id,))
         if result_json is not None:
             conn.execute(
                 "INSERT OR REPLACE INTO search_results (search_id, result_json) VALUES (?, ?)",

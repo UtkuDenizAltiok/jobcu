@@ -424,6 +424,15 @@ MIGRATIONS: list[str] = [
         checked_at TEXT NOT NULL
     );
     """,
+    # 37: Unpublished progress of a fresh search. One atomic write protects both
+    # the conditions and their candidates without displacing the last saved search.
+    """
+    CREATE TABLE search_progress (
+        search_id INTEGER PRIMARY KEY REFERENCES searches (id) ON DELETE CASCADE,
+        snapshot_json TEXT NOT NULL,
+        pool_json TEXT NOT NULL
+    );
+    """,
 ]
 
 

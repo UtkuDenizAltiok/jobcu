@@ -2938,3 +2938,153 @@ def test_orphaned_running_searches_are_closed_on_startup_and_before_starting_a_n
         ).fetchone()
     assert stale_row["status"] == "stopped" and stale_row["finished_at"] is not None
     assert new_row["status"] == "finished"
+
+
+def _simulate_abrupt_close(monkeypatch, during_scoring):
+    """Stop the calling thread without running any ordinary completion or exception saves."""
+    from jobcu import pool
+
+    class Closed(BaseException):
+        pass
+
+    form = SearchForm(location_text="Germany")
+    started = datetime.now(UTC).isoformat(timespec="seconds")
+    with db.connect(write=True) as conn:
+        key = conn.execute("INSERT INTO searches (started_at, status, form_json) "
+                           "VALUES (?, 'running', ?)", (started, form.model_dump_json())).lastrowid
+    run = search.SearchRun(id=key, form=form, started_at=started)
+    original = pool.save_progress
+
+    def close_after_save(jobs, snapshot):
+        original(jobs, snapshot)
+        if not during_scoring or any(j.scored for j in jobs.jobs):
+            raise Closed
+
+    with monkeypatch.context() as patch:
+        patch.setattr(pool, "save_progress", close_after_save)
+        original_score = search.scoring.score_groups
+
+        def singly(*args, **kwargs):
+            return original_score(*args, **{**kwargs, "batch_size": 1})
+
+        patch.setattr(search.scoring, "score_groups", singly)
+        with pytest.raises(Closed):
+            search.run_search(run)
+    return run
+
+
+@pytest.mark.parametrize("during_scoring", [False, True])
+def test_an_abrupt_close_recovers_the_last_saved_work_and_only_finishes_the_remaining_checks(
+        ready, monkeypatch, during_scoring):
+    from jobcu import pool
+
+    run = _simulate_abrupt_close(monkeypatch, during_scoring)
+    assert jobstore.latest_results() is None and not pool.exists(run.id)
+    assert search._close_orphaned_searches(keep_id=run.id) == 0
+    manager = search.SearchManager()
+    manager.continue_waiting_search()
+    key, body = jobstore.latest_results()
+    saved = json.loads(body)
+    assert key == run.id and saved["started_at"] == run.started_at
+    assert saved["status"] == "stopped" and saved["question"] is None
+    assert search.RECOVERED_NOTE in saved["notes"] and "jobs" not in saved["result"]
+    assert not any(step["status"] in {"waiting", "running"} for step in saved["steps"])
+    kept = pool.load(key)
+    assert len(kept.jobs) == 3 and kept.reports
+    done = {n for n, job in enumerate(kept.jobs) if job.scored}
+    assert bool(done) == during_scoring
+    with db.connect() as conn:
+        assert not conn.execute("SELECT * FROM search_progress").fetchall()
+    manager.continue_waiting_search()
+    assert jobstore.latest_results() == (key, body) and manager.current is None
+
+    def no_collection(*args, **kwargs):
+        pytest.fail("A continuation must not collect the sources again")
+
+    monkeypatch.setattr(pipeline, "collect", no_collection)
+    original_score = search.scoring.score_groups
+    called = []
+
+    def score(client, profile, plan, groups, indexes, *args, **kwargs):
+        called.extend(indexes)
+        return original_score(client, profile, plan, groups, indexes, *args, **kwargs)
+
+    monkeypatch.setattr(search.scoring, "score_groups", score)
+    manager.reapply(key, [], resume_only=True)
+    result = wait_until_done(manager)
+    assert result["status"] == "finished" and len(result["result"]["jobs"]["cards"]) == 2
+    assert not done.intersection(called) and len(done) + len(called) == 2
+    assert not any(search.RECOVERED_NOTE in note for note in result["notes"])
+
+
+@pytest.mark.parametrize("problem", ["corrupt", "wrong_job_list", "newer", "saved"])
+def test_a_stale_or_broken_recovery_copy_never_displaces_a_saved_result(
+        ready, monkeypatch, problem):
+    from jobcu import pool
+
+    run = _simulate_abrupt_close(monkeypatch, False)
+    with db.connect(write=True) as conn:
+        if problem == "corrupt":
+            conn.execute("UPDATE search_progress SET pool_json = 'broken'")
+        elif problem == "wrong_job_list":
+            body = json.loads(conn.execute("SELECT pool_json FROM search_progress").fetchone()[0])
+            body["search_id"] += 1
+            conn.execute("UPDATE search_progress SET pool_json = ?", (json.dumps(body),))
+        elif problem == "newer":
+            conn.execute("INSERT INTO searches (status, form_json) VALUES ('finished', '{}')")
+        else:
+            conn.execute("INSERT INTO search_results VALUES (?, '{}')", (run.id,))
+    assert search._close_orphaned_searches() == 1
+    assert not pool.exists(run.id)
+    assert jobstore.results_of(run.id) == ("{}" if problem == "saved" else None)
+
+
+def test_an_ordinary_finish_clears_the_recovery_copy_and_a_failed_checkpoint_does_not_stop_work(
+        ready, monkeypatch):
+    from jobcu import pool
+
+    save, attempts = pool.save_progress, []
+
+    def busy_once(jobs, snapshot):
+        attempts.append(jobs.search_id)
+        if len(attempts) == 1:
+            raise OSError("Temporary storage problem")
+        save(jobs, snapshot)
+
+    monkeypatch.setattr(pool, "save_progress", busy_once)
+    manager = search.SearchManager()
+    run = manager.start(SearchForm(location_text="Germany"))
+    result = wait_until_done(manager)
+    assert result["status"] == "finished" and len(attempts) > 1
+    assert search.PROGRESS_WARNING not in result["notes"]
+    assert len(result["result"]["jobs"]["cards"]) == 2 and pool.exists(run.id)
+    with db.connect() as conn:
+        assert not conn.execute("SELECT * FROM search_progress").fetchall()
+
+
+def test_a_failed_final_save_keeps_the_checkpoint_until_restart(ready, monkeypatch):
+    from jobcu import pool
+
+    real_save = jobstore.finish_search
+
+    def final_save_busy(key, status, result):
+        with db.connect(write=True) as conn:
+            conn.execute("""
+                CREATE TRIGGER reject_status BEFORE UPDATE OF status ON searches
+                BEGIN SELECT RAISE(FAIL, 'Simulated interruption'); END;
+            """)
+        real_save(key, status, result)
+
+    manager = search.SearchManager()
+    with monkeypatch.context() as patch:
+        patch.setattr(jobstore, "finish_search", final_save_busy)
+        run = manager.start(SearchForm(location_text="Germany"))
+        assert wait_until_done(manager)["status"] == "failed"
+    with db.connect(write=True) as conn:
+        conn.execute("DROP TRIGGER reject_status")
+        assert conn.execute("SELECT search_id FROM search_progress").fetchone()[0] == run.id
+    assert jobstore.latest_results() is None
+    manager = search.SearchManager()
+    manager.continue_waiting_search()
+    assert jobstore.latest_results()[0] == run.id
+    assert sum(job.scored is not None for job in pool.load(run.id).jobs) == 2
