@@ -261,7 +261,7 @@ def to_found_job(item: dict) -> FoundJob | None:
         posted_at=posted,
         date_precision=precision,
         description=description,
-        description_is_complete=_complete_text(description),
+        description_is_complete=_complete_text(description, primary),
         job_types=job_types_from_text(type_text),
         work_mode="remote" if item.get("job_is_remote") is True else None,
         employer_url=direct[0] if direct else None,
@@ -427,11 +427,60 @@ def remember_yield(q: Query, jobs: int) -> None:
 # cut mid-word at 250-400, while whole ads ran 2,000-4,000. Marked complete, they told the
 # scorer it had seen every requirement.
 SHORT_TEXT = 700
+# Generic call-to-action/SEO filler sentences that some job-board summaries append to a short
+# rewritten blurb so it looks longer than SHORT_TEXT without carrying requirements or seniority.
+_FILLER_LINE = re.compile(
+    r"^(?:"
+    r"please review the full job details above before applying\.?"
+    r"|if your experience matches this role,\s*we encourage you to apply\.?"
+    r"|all applications are reviewed carefully by our team\.?"
+    r"|we aim to respond to suitable candidates as soon as possible\.?"
+    r"|full responsibilities and requirements are described in the listing above\.?"
+    r"|learn more about the .+ in the description above\.?"
+    r"|the position is based in .+"
+    r"|this opportunity is part of our work in .+"
+    r"|this is a genuine opportunity to take on .+"
+    r"|are you ready to take on .+"
+    r"|step into the .+ role at .+"
+    r"|join us at .+ as our next .+"
+    r"|we invite applications for the .+"
+    r"|we would love to welcome a new .+"
+    r"|we are seeking a motivated .+ to join .+"
+    r"|the following role is for .+"
+    r"|our organisation is growing,\s*and we are hiring .+"
+    r"|this role is for the .+ role at .+"
+    r"|the .+ role at .+ is now open for applications .+"
+    r"|the advertised compensation is .+"
+    r")$",
+    re.IGNORECASE,
+)
 
 
-def _complete_text(description: str | None) -> bool:
+def _is_rewritten_summary_page(url: str | None) -> bool:
+    """Learn4Good UK pages carry rewritten summaries whose titles and requirements are altered."""
+    try:
+        parts = urlsplit(url or "")
+        host = (parts.hostname or "").lower().rstrip(".")
+    except ValueError:
+        return False
+    return ((host == "learn4good.com" or host.endswith(".learn4good.com"))
+            and "uk" in parts.path.lower().split("/"))
+
+
+def _without_filler(text: str) -> str:
+    return "\n".join(
+        line.strip() for line in text.splitlines()
+        if line.strip() and not _FILLER_LINE.match(line.strip())
+    )
+
+
+def _complete_text(description: str | None, url: str | None = None) -> bool:
+    if _is_rewritten_summary_page(url):
+        return False
     text = (description or "").strip()
-    return bool(text) and not text.endswith(("…", "...")) and len(text) >= SHORT_TEXT
+    if not text or text.endswith(("…", "...")):
+        return False
+    return len(_without_filler(text)) >= SHORT_TEXT
 
 
 class JSearchSource(JobSource):

@@ -765,6 +765,34 @@ def test_a_text_cut_with_an_ellipsis_still_asks_for_the_details(setup):
     assert jsearch.to_found_job(item()).description_is_complete
 
 
+def test_filler_padded_summary_and_learn4good_uk_pages_count_as_incomplete():
+    padded = (
+        "Northwind Bakery is hiring a baker to plan dough schedules, calibrate stone ovens, "
+        "manage starter cultures, and bake sourdough loaves in London, collaborating closely "
+        "with kitchen, delivery, and quality teams.\n\n"
+        "This is a genuine opportunity to take on the Baker role at Northwind Bakery.\n"
+        "Please review the full job details above before applying.\n"
+        "If your experience matches this role, we encourage you to apply.\n"
+        "All applications are reviewed carefully by our team.\n"
+        "The position is based in Greater London, England, United Kingdom.\n"
+        "This opportunity is part of our work in Hospitality.\n"
+        "Full responsibilities and requirements are described in the listing above.\n"
+        "Learn more about the Baker role in the description above.\n"
+    )
+    assert len(padded) >= jsearch.SHORT_TEXT
+    padded_job = jsearch.to_found_job(item(job_description=padded))
+    assert not padded_job.description_is_complete
+
+    # Learn4Good UK pages carry rewritten summaries even when long, so they trigger online checks.
+    uk_l4g = jsearch.to_found_job(item(
+        job_apply_link="https://www.learn4good.com/jobs/london/uk/hospitality/555/e/",
+        job_description=FULL,
+    ))
+    assert not uk_l4g.description_is_complete
+    # Genuine full ads on other sites remain complete.
+    assert jsearch.to_found_job(item(job_description=FULL)).description_is_complete
+
+
 def test_complete_known_date_does_not_buy_details_for_an_unsupported_deadline(setup):
     source, ctx, requests = setup()
     job = jsearch.to_found_job(item())

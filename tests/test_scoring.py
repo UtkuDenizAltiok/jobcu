@@ -814,6 +814,22 @@ def test_a_card_does_not_say_the_same_about_the_role_twice():
     assert "Daily tasks are only partly aligned" not in again["reasons"]
 
 
+def test_online_posting_title_revealing_a_leading_role_limits_an_early_career_score():
+    person = RIGHTS.model_copy(update={"seniority": "graduate_or_entry",
+                                       "years_full_time_experience": 0})
+    raw = JobScore.model_validate(score_json("J1", role=38, seniority=18, hard=15, loc=9, lang=15))
+    summary = finish(raw, person, ad_text="Rewritten summary without seniority.", complete=False,
+                     country="DE", title="Ward Nurse")
+    assert summary["score"] >= 80
+    updated = scoring.with_ad_read_online(
+        summary, person, languages=[], years_required=5.0,
+        online_title="Senior/Lead Ward Nurse",
+    )
+    assert updated["score"] <= 50
+    assert {"at": 50, "why": "A leading role, well above your experience"} in updated["limits"]
+    assert 'Posting title found online: "Senior/Lead Ward Nurse"' in updated["notes"]
+
+
 def _no_evidence():
     return {"citizenship_or_clearance": "no_such_requirement", "doctorate": "not_required",
             "years_required": None, "citizenship_or_clearance_words": ""}
