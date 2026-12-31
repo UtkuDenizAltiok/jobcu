@@ -242,10 +242,13 @@ To cancel a running search, click **Stop**. To try again, wait for it to stop, t
 
 If a job site asks Jobcu to pause, the progress notes explain the wait. It can last several
 minutes. Jobcu respects that site's delay while other sites continue; it keeps ads already
-found. **Stop** cancels readers waiting for a retry. A request already being sent can finish
+found. While Jobcu waits for a site, it can show the jobs it has scored so far.
+Each new job keeps its own score and links. You can save it once the search finishes.
+**Stop** cancels readers waiting for a retry. A request already being sent can finish
 before stopping completes. AI retry waits and queued AI requests are cancelled too; work
-already sent may finish and incur a charge. A site that refuses automated access is skipped
-without retries. Do not clear search data to fix a provider billing or connection problem.
+already sent may finish and incur a charge. Jobcu skips pages that disallow automated
+access. If a career site asks for a human check, Jobcu may try the list again later without
+answering the check. Keep your search data when fixing a billing or connection problem.
 
 An unrelated rejected AI request does not change your chosen reasoning level for later work.
 For built-in providers, Jobcu tries the model's own default once only if the provider explicitly

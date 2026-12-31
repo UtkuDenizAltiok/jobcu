@@ -325,7 +325,9 @@ cover that continuation, while usage is cumulative.
   shards (`wd1`, `wd3`, `wd5`, ...) with `parallel = 6`, and defers temporary human-check
   retries into a background thread (`Collected.pending_retries`) so filtering, details and
   scoring run immediately during the retry wait and fold late-recovered jobs into the final
-  results. Otherwise,
+  results. While a retry is pending, the preliminary view keeps each unsaved card
+  separate. The zero ID marks it as read-only and cannot establish a shared identity.
+  Confirmed aliases of saved jobs still share one card. Otherwise,
   for a person who uses FreeHire, FreeHire's copy of the same vacancy (one request: the title in
   the job's country; the same address, or the same employer and title; only a copy read from
   Workday itself or from another of the employer's own career systems, as FreeHire's source list
