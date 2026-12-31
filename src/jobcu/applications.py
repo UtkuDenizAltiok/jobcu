@@ -80,15 +80,21 @@ def saved_link(conn, job_id: int, url: str) -> dict:
         valid = False
     if not valid:
         raise ValueError("Choose an available job link.")
-    row = conn.execute("SELECT card_json FROM job_cards WHERE job_id = ?", (job_id,)).fetchone()
-    if row is None:
+    # History combines the routes of confirmed copies under one ID. The exact address
+    # must still be stored on one of those copies. Similar job names count for nothing.
+    from jobcu.jobidentity import aliases, family_ids, rows
+
+    known = False
+    for row in rows(conn, "SELECT card_json FROM job_cards WHERE job_id IN ({})",
+                    family_ids([job_id], aliases(conn))):
+        known = True
+        card = json.loads(row[0])
+        for link in [card.get("main_link") or {}, *card.get("also_on", [])]:
+            if link.get("url") == url:
+                return link
+    if not known:
         raise KeyError(job_id)
-    card = json.loads(row[0])
-    links = [card.get("main_link") or {}, *card.get("also_on", [])]
-    link = next((link for link in links if link.get("url") == url), None)
-    if not url or link is None:
-        raise ValueError("That link is no longer saved for this job. Refresh the job list.")
-    return link
+    raise ValueError("That link is no longer saved for this job. Refresh the job list.")
 
 
 def job_search(job_id: int) -> str:
